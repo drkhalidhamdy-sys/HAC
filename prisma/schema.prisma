@@ -1,0 +1,757 @@
+// ============================================================================
+// MEDICAL CENTER ERP ECOSYSTEM - POSTGRESQL DATABASE SCHEMA (PRISMA)
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+// ============================================================================
+// 1. الإعدادات والصلاحيات ولوحة التحكم الشخصية (ADMIN, RBAC & MY WORKSPACE)
+// ============================================================================
+
+enum RoleType {
+  SUPER_ADMIN     // مدير النظام (صلاحية المرتجعات وإعادة فتح الخزائن)
+  MANAGER         // مدير إداري
+  RECEPTIONIST    // موظف استقبال
+  ACCOUNTANT      // محاسب
+  DOCTOR          // طبيب
+  NURSE           // تمريض
+  STOREKEEPER     // أمين مخزن
+  HR_OFFICER      // موارد بشرية
+}
+
+model User {
+  id                String            @id @default(uuid())
+  username          String            @unique
+  passwordHash      String
+  fullName          String
+  phone             String?
+  role              RoleType          @default(RECEPTIONIST)
+  permissions       Json?             // صلاحيات تفصيلية دقيقة لكل شاشة وزر
+  dashboardWidgets  Json?             // تخصيص لوحة التحكم (Widgets) لكل موظف
+  quickActions      Json?             // الإجراءات السريعة المخصصة للمستخدم
+  isActive          Boolean           @default(true)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  // العلاقات
+  employee          Employee?
+  doctor            Doctor?
+  assignedTasks     DailyTask[]       @relation("AssignedTasks")
+  createdInvoices   Invoice[]         @relation("InvoiceCreator")
+  safeTransactions  SafeTransaction[]
+  safeClosings      SafeClosing[]
+  reopenedClosings  SafeClosing[]     @relation("ClosingReopener")
+  refunds           Refund[]
+  auditLogs         AuditLog[]
+  deletedLogs       DeletedLog[]
+  notifications     Notification[]
+}
+
+model CenterSettings {
+  id                String   @id @default("default")
+  centerName        String
+  logoUrl           String?
+  phone             String?
+  address           String?
+  taxNumber         String?
+  currency          String   @default("EGP")
+  defaultTaxRate    Decimal  @default(0) @db.Decimal(5, 2)
+  invoicePrefix     String   @default("INV-")
+  receiptPrefix     String   @default("REC-")
+  printTemplates    Json?    // إعدادات قوالب الطباعة (دفتر الاستقبال، الإيصالات، الروشتة)
+  updatedAt         DateTime @updatedAt
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  action      String   // CREATE, UPDATE, CANCEL, REOPEN_SAFE, REFUND
+  entity      String   // اسم الجدول (Invoice, Safe, Appointment...)
+  entityId    String
+  oldData     Json?
+  newData     Json?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+}
+
+model DeletedLog {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  entity      String
+  entityId    String
+  snapshot    Json     // نسخة كاملة من البيانات قبل الحذف
+  reason      String?
+  deletedAt   DateTime @default(now())
+}
+
+model Notification {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  title       String
+  message     String
+  type        String   // ALERT, TASK, APPROVAL, LICENSE_EXPIRY
+  isRead      Boolean  @default(false)
+  link        String?
+  createdAt   DateTime @default(now())
+}
+
+// ============================================================================
+// 2. العيادات والتخصصات والخدمات (CLINICS, SPECIALTIES & SERVICES)
+// ============================================================================
+
+model Specialty {
+  id            String        @id @default(uuid())
+  name          String        @unique
+  isDental      Boolean       @default(false) // لفصل خدمات الأسنان عن باقي التخصصات
+  isActive      Boolean       @default(true)
+  
+  rooms         ClinicRoom[]
+  services      Service[]
+  doctors       Doctor[]
+  appointments  Appointment[]
+  invoices      Invoice[]
+}
+
+model ClinicRoom {
+  id            String      @id @default(uuid())
+  name          String      // مثال: عيادة 1 - الدور الثاني
+  floor         String?
+  specialtyId   String?
+  specialty     Specialty?  @relation(fields: [specialtyId], references: [id])
+  isActive      Boolean     @default(true)
+
+  appointments  Appointment[]
+  equipments    MedicalEquipment[]
+  roomStocks    RoomStock[]
+}
+
+model Service {
+  id                  String              @id @default(uuid())
+  name                String
+  code                String?             @unique
+  price               Decimal             @db.Decimal(10, 2)
+  specialtyId         String              // إجباري: لا يمكن إضافة خدمة بدون تخصص
+  specialty           Specialty           @relation(fields: [specialtyId], references: [id])
+  isPackage           Boolean             @default(false)
+  sessionsCount       Int                 @default(1)
+  isActive            Boolean             @default(true)
+
+  doctorRates         DoctorServiceRate[]
+  consumables         ServiceConsumable[] // المستلزمات التي تُخصم تلقائياً عند تنفيذ الخدمة
+  invoiceItems        InvoiceItem[]
+  patientPackages     PatientPackage[]
+}
+
+// ============================================================================
+// 3. الأطباء ونسب الخدمات (DOCTORS & COMMISSIONS)
+// ============================================================================
+
+model Doctor {
+  id                    String              @id @default(uuid())
+  userId                String?             @unique
+  user                  User?               @relation(fields: [userId], references: [id])
+  fullName              String
+  phone                 String
+  specialtyId           String              // إجباري: ربط الطبيب بتخصصه
+  specialty             Specialty           @relation(fields: [specialtyId], references: [id])
+  licenseNumber         String?
+  licenseExpiry         DateTime?           // مرتبط بقسم المصالح الحكومية للتنبيه
+  deductConsumables     Boolean             @default(false) // خصم تكلفة الخامات قبل حساب النسبة
+  workSchedule          Json?               // جدول الدوام والأيام المتاحة
+  isActive              Boolean             @default(true)
+
+  serviceRates          DoctorServiceRate[]
+  appointments          Appointment[]
+  visits                MedicalVisit[]
+  invoices              Invoice[]           // إجباري في كل فاتورة
+  ledgerEntries         DoctorLedger[]
+}
+
+model DoctorServiceRate {
+  id              String   @id @default(uuid())
+  doctorId        String
+  doctor          Doctor   @relation(fields: [doctorId], references: [id])
+  serviceId       String   // يجب أن تنتمي لنفس تخصص الطبيب
+  service         Service  @relation(fields: [serviceId], references: [id])
+  commissionType  String   @default("PERCENTAGE") // PERCENTAGE أو FIXED
+  commissionValue Decimal  @db.Decimal(10, 2)
+
+  @@unique([doctorId, serviceId])
+}
+
+model DoctorLedger {
+  id          String   @id @default(uuid())
+  doctorId    String
+  doctor      Doctor   @relation(fields: [doctorId], references: [id])
+  invoiceId   String?
+  type        String   // EARNING (مستحق كشف), REFUND_DEDUCTION (خصم مرتجع), PAYOUT (صرف مستحقات)
+  amount      Decimal  @db.Decimal(10, 2)
+  notes       String?
+  createdAt   DateTime @default(now())
+}
+
+// ============================================================================
+// 4. المرضى والملف الطبي والباقات (PATIENTS, EMR & PACKAGES)
+// ============================================================================
+
+model Patient {
+  id              String           @id @default(uuid())
+  fileNumber      String           @unique
+  fullName        String
+  phone           String           @unique
+  gender          String?
+  birthDate       DateTime?
+  nationalId      String?
+  address         String?
+  allergies       String?          // لتنبيهات الذكاء الاصطناعي عند كتابة الروشتة
+  chronicDiseases String?
+  leadSource      String?          // مصدر المريض (فيسبوك، جوجل، ترشيح...)
+  corporateId     String?          // اتفاقيات الشركات والتأمين
+  corporate       CorporateDeal?   @relation(fields: [corporateId], references: [id])
+  loyaltyPoints   Int              @default(0)
+  createdAt       DateTime         @default(now())
+
+  appointments    Appointment[]
+  visits          MedicalVisit[]
+  dentalChart     DentalRecord[]
+  packages        PatientPackage[]
+  invoices        Invoice[]
+  consents        PatientConsent[]
+  feedbacks       ServiceFeedback[]
+}
+
+model MedicalVisit {
+  id              String       @id @default(uuid())
+  appointmentId   String?      @unique
+  appointment     Appointment? @relation(fields: [appointmentId], references: [id])
+  patientId       String
+  patient         Patient      @relation(fields: [patientId], references: [id])
+  doctorId        String
+  doctor          Doctor       @relation(fields: [doctorId], references: [id])
+  diagnosis       String?
+  notes           String?
+  prescription    Json?        // بيانات الروشتة والأدوية
+  aiSummary       String?      // ملخص الذكاء الاصطناعي للزيارة
+  visitDate       DateTime     @default(now())
+}
+
+model DentalRecord {
+  id          String   @id @default(uuid())
+  patientId   String
+  patient     Patient  @relation(fields: [patientId], references: [id])
+  toothNumber Int      // رقم السن (11 - 48)
+  condition   String   // تسوس، حشو، خلع، تركيبة
+  procedure   String?
+  notes       String?
+  updatedAt   DateTime @updatedAt
+}
+
+model PatientPackage {
+  id                String   @id @default(uuid())
+  patientId         String
+  patient           Patient  @relation(fields: [patientId], references: [id])
+  serviceId         String
+  service           Service  @relation(fields: [serviceId], references: [id])
+  totalSessions     Int
+  remainingSessions Int
+  status            String   @default("ACTIVE") // ACTIVE, COMPLETED, EXPIRED
+  createdAt         DateTime @default(now())
+}
+
+model PatientConsent {
+  id          String   @id @default(uuid())
+  patientId   String
+  patient     Patient  @relation(fields: [patientId], references: [id])
+  title       String   // إقرار موافقة على عملية / جلسة ليزر
+  content     String
+  signedAt    DateTime @default(now())
+}
+
+// ============================================================================
+// 5. الاستقبال والمواعيد (RECEPTION & APPOINTMENTS)
+// ============================================================================
+
+enum AppointmentStatus {
+  SCHEDULED   // محجوز
+  ARRIVED     // وصل (في قائمة الانتظار)
+  IN_PROGRESS // داخل غرفة الكشف
+  COMPLETED   // مكتمل (يفتح شاشة المتابعة تلقائياً)
+  CANCELLED   // ملغي
+  NO_SHOW     // لم يحضر
+}
+
+model Appointment {
+  id              String            @id @default(uuid())
+  patientId       String
+  patient         Patient           @relation(fields: [patientId], references: [id])
+  doctorId        String
+  doctor          Doctor            @relation(fields: [doctorId], references: [id])
+  specialtyId     String
+  specialty       Specialty         @relation(fields: [specialtyId], references: [id])
+  roomId          String?
+  room            ClinicRoom?       @relation(fields: [roomId], references: [id])
+  equipmentId     String?           // إذا كان الحجز مرتبط بجهاز طبي معين
+  equipment       MedicalEquipment? @relation(fields: [equipmentId], references: [id])
+  appointmentDate DateTime          // يُتحقق برمجياً من أنه >= اليوم عند الإنشاء
+  timeSlot        String
+  type            String            @default("EXAMINATION") // EXAMINATION أو FOLLOW_UP
+  status          AppointmentStatus @default(SCHEDULED)
+  notes           String?
+  createdAt       DateTime          @default(now())
+
+  visit           MedicalVisit?
+  invoice         Invoice?
+}
+
+model CallLog {
+  id          String   @id @default(uuid())
+  callerName  String
+  phone       String
+  inquiryType String
+  notes       String?
+  status      String   @default("PENDING") // PENDING, CONVERTED_TO_BOOKING, CLOSED
+  createdAt   DateTime @default(now())
+}
+
+// ============================================================================
+// 6. الحسابات والخزائن والفواتير والمرتجعات (ACCOUNTING, TREASURY & BILLING)
+// ============================================================================
+
+enum InvoiceStatus {
+  NEW         // جديدة
+  PAID        // مدفوعة بالكامل
+  PARTIAL     // مدفوعة جزئياً
+  DEFERRED    // مؤجلة (آجل)
+  CANCELLED   // ملغاة
+  REFUNDED    // مرتجع
+}
+
+model Safe {
+  id              String            @id @default(uuid())
+  name            String            @unique // الخزنة الرئيسية، خزنة الاستقبال، حساب بنكي...
+  currentBalance  Decimal           @default(0) @db.Decimal(12, 2)
+  isActive        Boolean           @default(true)
+
+  transactions    SafeTransaction[]
+  payments        Payment[]
+  refunds         Refund[]
+  expenses        Expense[]
+  closings        SafeClosing[]
+}
+
+model PaymentMethod {
+  id        String    @id @default(uuid())
+  name      String    @unique // كاش، فيزا، انستاباي، فودافون كاش
+  isActive  Boolean   @default(true)
+  payments  Payment[]
+}
+
+model Invoice {
+  id              String        @id @default(uuid())
+  invoiceNumber   String        @unique
+  patientId       String
+  patient         Patient       @relation(fields: [patientId], references: [id])
+  doctorId        String        // إجباري: لا يمكن حفظ فاتورة بدون طبيب
+  doctor          Doctor        @relation(fields: [doctorId], references: [id])
+  specialtyId     String
+  specialty       Specialty     @relation(fields: [specialtyId], references: [id])
+  appointmentId   String?       @unique
+  appointment     Appointment?  @relation(fields: [appointmentId], references: [id])
+  createdById     String
+  createdBy       User          @relation("InvoiceCreator", fields: [createdById], references: [id])
+  
+  subtotal        Decimal       @db.Decimal(10, 2)
+  discount        Decimal       @default(0) @db.Decimal(10, 2)
+  tax             Decimal       @default(0) @db.Decimal(10, 2)
+  totalAmount     Decimal       @db.Decimal(10, 2)
+  paidAmount      Decimal       @default(0) @db.Decimal(10, 2)
+  status          InvoiceStatus @default(NEW)
+  isLocked        Boolean       @default(true) // مقفلة ضد التعديل بعد الاعتماد
+  createdAt       DateTime      @default(now())
+
+  items           InvoiceItem[]
+  payments        Payment[]
+  refunds         Refund[]
+}
+
+model InvoiceItem {
+  id          String   @id @default(uuid())
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id])
+  serviceId   String   // يجب أن تتبع نفس تخصص الفاتورة
+  service     Service  @relation(fields: [serviceId], references: [id])
+  quantity    Int      @default(1)
+  unitPrice   Decimal  @db.Decimal(10, 2)
+  totalPrice  Decimal  @db.Decimal(10, 2)
+}
+
+model Payment {
+  id              String        @id @default(uuid())
+  receiptNumber   String        @unique
+  invoiceId       String
+  invoice         Invoice       @relation(fields: [invoiceId], references: [id])
+  safeId          String        // إجباري: لا يُسمح بحفظ دفعة بدون خزنة
+  safe            Safe          @relation(fields: [safeId], references: [id])
+  paymentMethodId String
+  paymentMethod   PaymentMethod @relation(fields: [paymentMethodId], references: [id])
+  amount          Decimal       @db.Decimal(10, 2)
+  paidAt          DateTime      @default(now())
+
+  refunds         Refund[]
+}
+
+model Refund {
+  id          String   @id @default(uuid())
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id])
+  paymentId   String?  // في حال كان مرتجع دفعة محددة
+  payment     Payment? @relation(fields: [paymentId], references: [id])
+  safeId      String   // تُخصم تلقائياً من الخزنة التي تم السداد إليها
+  safe        Safe     @relation(fields: [safeId], references: [id])
+  approvedBy  String   // مدير النظام فقط
+  approver    User     @relation(fields: [approvedBy], references: [id])
+  amount      Decimal  @db.Decimal(10, 2)
+  reason      String
+  createdAt   DateTime @default(now())
+}
+
+model ExpenseCategory {
+  id          String            @id @default(uuid())
+  name        String
+  parentId    String?           // لدعم المجموعات الرئيسية والفرعية
+  parent      ExpenseCategory?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children    ExpenseCategory[] @relation("CategoryTree")
+  isActive    Boolean           @default(true)
+
+  expenses    Expense[]
+}
+
+model Expense {
+  id          String          @id @default(uuid())
+  voucherNo   String          @unique
+  categoryId  String          // إجباري: اختيار من القائمة ومنع الكتابة الحرة
+  category    ExpenseCategory @relation(fields: [categoryId], references: [id])
+  safeId      String
+  safe        Safe            @relation(fields: [safeId], references: [id])
+  amount      Decimal         @db.Decimal(10, 2)
+  description String?
+  expenseDate DateTime        @default(now())
+}
+
+model SafeTransaction {
+  id            String   @id @default(uuid())
+  safeId        String
+  safe          Safe     @relation(fields: [safeId], references: [id])
+  userId        String
+  user          User     @relation(fields: [userId], references: [id])
+  type          String   // INCOME, EXPENSE, TRANSFER_IN, TRANSFER_OUT, REFUND, LOAN, SETTLEMENT
+  amount        Decimal  @db.Decimal(12, 2)
+  balanceBefore Decimal  @db.Decimal(12, 2)
+  balanceAfter  Decimal  @db.Decimal(12, 2)
+  referenceId   String?  // رقم الفاتورة أو المصروف أو المرتجع
+  notes         String?
+  createdAt     DateTime @default(now())
+}
+
+model SafeClosing {
+  id              String    @id @default(uuid())
+  safeId          String
+  safe            Safe      @relation(fields: [safeId], references: [id])
+  closingDate     DateTime
+  expectedBalance Decimal   @db.Decimal(12, 2)
+  actualBalance   Decimal   @db.Decimal(12, 2)
+  difference      Decimal   @db.Decimal(12, 2)
+  isClosed        Boolean   @default(true)
+  closedById      String
+  closedBy        User      @relation(fields: [closedById], references: [id])
+  reopenedById    String?   // مدير النظام فقط
+  reopenedBy      User?     @relation("ClosingReopener", fields: [reopenedById], references: [id])
+  reopenedAt      DateTime?
+
+  @@unique([safeId, closingDate])
+}
+
+// ============================================================================
+// 7. المخزن والمشتريات (INVENTORY & PROCUREMENT)
+// ============================================================================
+
+model InventoryItem {
+  id                String              @id @default(uuid())
+  name              String
+  sku               String?             @unique
+  unit              String              // علبة، قطعة، أمبول
+  minStockAlert     Int                 @default(5)
+  mainStockQty      Decimal             @default(0) @db.Decimal(10, 2)
+  unitCost          Decimal             @db.Decimal(10, 2)
+
+  serviceLinks      ServiceConsumable[]
+  roomStocks        RoomStock[]
+  movements         StockMovement[]
+}
+
+model ServiceConsumable {
+  id          String        @id @default(uuid())
+  serviceId   String
+  service     Service       @relation(fields: [serviceId], references: [id])
+  itemId      String
+  item        InventoryItem @relation(fields: [itemId], references: [id])
+  quantity    Decimal       @db.Decimal(10, 2) // الكمية المستهلكة تلقائياً عند تنفيذ الخدمة
+}
+
+model RoomStock {
+  id        String        @id @default(uuid())
+  roomId    String
+  room      ClinicRoom    @relation(fields: [roomId], references: [id])
+  itemId    String
+  item      InventoryItem @relation(fields: [itemId], references: [id])
+  quantity  Decimal       @db.Decimal(10, 2)
+
+  @@unique([roomId, itemId])
+}
+
+model StockMovement {
+  id          String        @id @default(uuid())
+  itemId      String
+  item        InventoryItem @relation(fields: [itemId], references: [id])
+  type        String        // PURCHASE (وارد), AUTO_DEDUCT (صرف خدمة), ROOM_TRANSFER (عهدة غرفة), ADJUSTMENT (جرد)
+  quantity    Decimal       @db.Decimal(10, 2)
+  referenceId String?
+  createdAt   DateTime      @default(now())
+}
+
+// ============================================================================
+// 8. الأجهزة الطبية والصيانة والتأجير (EQUIPMENT, MAINTENANCE & RENTAL)
+// ============================================================================
+
+model MedicalEquipment {
+  id                String               @id @default(uuid())
+  name              String
+  serialNumber      String?              @unique
+  roomId            String?
+  room              ClinicRoom?          @relation(fields: [roomId], references: [id])
+  purchaseDate      DateTime?
+  purchaseCost      Decimal?             @db.Decimal(12, 2)
+  warrantyExpiry    DateTime?
+  status            String               @default("OPERATIONAL") // OPERATIONAL, UNDER_MAINTENANCE, RENTED_OUT
+  isRentable        Boolean              @default(false)
+  hourlyRentRate    Decimal?             @db.Decimal(10, 2)
+
+  appointments      Appointment[]
+  maintenanceLogs   MaintenanceRecord[]
+  rentals           EquipmentRental[]
+}
+
+model MaintenanceRecord {
+  id            String           @id @default(uuid())
+  equipmentId   String
+  equipment     MedicalEquipment @relation(fields: [equipmentId], references: [id])
+  type          String           // PERIODIC (دورية), BREAKDOWN (بلاغ عطل)
+  vendorName    String?
+  cost          Decimal          @default(0) @db.Decimal(10, 2)
+  description   String
+  scheduledDate DateTime
+  completedDate DateTime?
+  status        String           @default("PENDING")
+}
+
+model EquipmentRental {
+  id            String           @id @default(uuid())
+  equipmentId   String
+  equipment     MedicalEquipment @relation(fields: [equipmentId], references: [id])
+  renterName    String
+  renterPhone   String
+  startTime     DateTime
+  endTime       DateTime
+  totalFee      Decimal          @db.Decimal(10, 2)
+  isPaid        Boolean          @default(false)
+}
+
+// ============================================================================
+// 9. المصالح الحكومية والتراخيص (GOVERNMENT COMPLIANCE & LICENSES)
+// ============================================================================
+
+model GovernmentLicense {
+  id              String   @id @default(uuid())
+  title           String   // ترخيص العلاج الحر، الدفاع المدني، اللوحات الإعلانية، عقد النفايات الطبية
+  category        String   // LICENSE, TAX, INSURANCE, MEDICAL_WASTE, SIGNAGE
+  licenseNumber   String?
+  issueDate       DateTime?
+  expiryDate      DateTime // لتفعيل التنبيهات المبكرة قبل الانتهاء
+  renewalCost     Decimal? @db.Decimal(10, 2)
+  notes           String?
+  status          String   @default("ACTIVE")
+}
+
+// ============================================================================
+// 10. الموارد البشرية والبصمة والـ KPI والمهام (HR, BIOMETRICS, KPI & TASKS)
+// ============================================================================
+
+model Employee {
+  id              String             @id @default(uuid())
+  userId          String             @unique
+  user            User               @relation(fields: [userId], references: [id])
+  employeeCode    String             @unique // رقم الموظف في جهاز البصمة (ZKTeco/Anviz)
+  department      String
+  jobTitle        String
+  baseSalary      Decimal            @db.Decimal(10, 2)
+  hireDate        DateTime
+
+  attendances     AttendanceRecord[]
+  kpiScores       EmployeeKpiScore[]
+  payrolls        PayrollRecord[]
+  loans           EmployeeLoan[]
+}
+
+model AttendanceRecord {
+  id              String   @id @default(uuid())
+  employeeId      String
+  employee        Employee @relation(fields: [employeeId], references: [id])
+  date            DateTime
+  checkIn         DateTime?
+  checkOut        DateTime?
+  lateMinutes     Int      @default(0)
+  overtimeMinutes Int      @default(0)
+  status          String   @default("PRESENT") // PRESENT, ABSENT, LEAVE
+  source          String   @default("BIOMETRIC_CSV") // MANUAL, BIOMETRIC_CSV, API
+
+  @@unique([employeeId, date])
+}
+
+model DailyTask {
+  id              String    @id @default(uuid())
+  assignedToId    String
+  assignedTo      User      @relation("AssignedTasks", fields: [assignedToId], references: [id])
+  title           String
+  description     String?
+  dueDate         DateTime
+  isCompleted     Boolean   @default(false)
+  completedAt     DateTime? // إثبات وقت التنفيذ
+  proofImageUrl   String?   // صورة إثبات التنفيذ إن وجدت
+  kpiWeight       Int       @default(1) // وزن المهمة في تقييم الـ KPI
+}
+
+model KpiTemplate {
+  id            String             @id @default(uuid())
+  jobTitle      String
+  metricName    String             // نسبة إنجاز المهام اليومية، معدل تحويل الاستفسارات...
+  targetValue   Decimal            @db.Decimal(10, 2)
+  maxBonus      Decimal            @db.Decimal(10, 2)
+  scores        EmployeeKpiScore[]
+}
+
+model EmployeeKpiScore {
+  id            String      @id @default(uuid())
+  employeeId    String
+  employee      Employee    @relation(fields: [employeeId], references: [id])
+  templateId    String
+  template      KpiTemplate @relation(fields: [templateId], references: [id])
+  month         Int
+  year          Int
+  achievedValue Decimal     @db.Decimal(10, 2)
+  earnedBonus   Decimal     @db.Decimal(10, 2)
+}
+
+model EmployeeLoan {
+  id          String   @id @default(uuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  amount      Decimal  @db.Decimal(10, 2)
+  status      String   @default("PENDING") // PENDING, APPROVED, DEDUCTED
+  requestDate DateTime @default(now())
+}
+
+model PayrollRecord {
+  id              String   @id @default(uuid())
+  employeeId      String
+  employee        Employee @relation(fields: [employeeId], references: [id])
+  month           Int
+  year            Int
+  baseSalary      Decimal  @db.Decimal(10, 2)
+  kpiBonus        Decimal  @default(0) @db.Decimal(10, 2)
+  overtimePay     Decimal  @default(0) @db.Decimal(10, 2)
+  lateDeductions  Decimal  @default(0) @db.Decimal(10, 2)
+  loanDeductions  Decimal  @default(0) @db.Decimal(10, 2)
+  netSalary       Decimal  @db.Decimal(10, 2)
+  isPaid          Boolean  @default(false)
+
+  @@unique([employeeId, month, year])
+}
+
+// ============================================================================
+// 11. التسويق والمبيعات والتقارير المخصصة (CRM, MARKETING & CUSTOM REPORTS)
+// ============================================================================
+
+model Lead {
+  id          String   @id @default(uuid())
+  fullName    String
+  phone       String
+  source      String   // فيسبوك، انستجرام، جوجل، واتساب
+  interest    String?  // الخدمة المهتم بها
+  status      String   @default("NEW") // NEW, CONTACTED, BOOKED, LOST
+  followUpAt  DateTime?
+  notes       String?
+  createdAt   DateTime @default(now())
+}
+
+model CorporateDeal {
+  id              String    @id @default(uuid())
+  companyName     String
+  discountPercent Decimal   @db.Decimal(5, 2)
+  contractExpiry  DateTime?
+  isActive        Boolean   @default(true)
+  patients        Patient[]
+}
+
+model ServiceFeedback {
+  id          String   @id @default(uuid())
+  patientId   String
+  patient     Patient  @relation(fields: [patientId], references: [id])
+  rating      Int      // 1 إلى 5 نجوم (1 أو 2 يرسل تنبيه فوري للمدير)
+  comment     String?
+  createdAt   DateTime @default(now())
+}
+
+model CustomReport {
+  id          String   @id @default(uuid())
+  title       String
+  module      String   // القسم التابع له التقرير (واحد من الـ 15 قسم)
+  queryConfig Json     // الأعمدة والفلاتر المحفوظة من صانع التقارير المخصص
+  createdAt   DateTime @default(now())
+}
+model Consultation {
+  id            String   @id @default(cuid())
+  appointmentId String   @unique
+  patientId     String
+  doctorId      String
+  vitals        String?
+  complaint     String?
+  diagnosis     String?
+  prescription  String?
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+
+model ShiftClosing {
+  id             String   @id @default(cuid())
+  safeId         String?
+  totalIncome    Float
+  totalExpenses  Float
+  totalRefunds   Float
+  netBalance     Float
+  actualCash     Float
+  variance       Float
+  notes          String?
+  createdAt      DateTime @default(now())
+}

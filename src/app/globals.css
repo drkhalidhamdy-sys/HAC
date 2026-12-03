@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    direction: rtl;
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+}
+
+/* === Hercules Clinical UI System === */
+:root {
+  --hercules-sky: #0284c7;
+  --hercules-sky-hover: #0369a1;
+  --hercules-sky-soft: #dff0fc;
+  --hercules-coral: #e11d48;
+  --hercules-coral-soft: #fff1f2;
+  --hercules-bg: #f8fafc;
+  --hercules-card: #f4f7f9;
+}
+
+body {
+  background-color: var(--hercules-bg) !important;
+  color: #0f172a !important;
+}
+
+/* توحيد ألوان الأزرار والروابط الأساسية */
+.bg-teal-600, .bg-emerald-600 {
+  background-color: var(--hercules-sky) !important;
+}
+.hover\:bg-teal-700:hover, .hover\:bg-emerald-700:hover {
+  background-color: var(--hercules-sky-hover) !important;
+}
+.text-teal-600, .text-teal-700, .text-teal-800 {
+  color: var(--hercules-sky) !important;
+}
+.bg-teal-50 {
+  background-color: var(--hercules-sky-soft) !important;
+}
+.border-teal-500, .border-teal-600 {
+  border-color: var(--hercules-sky) !important;
+}
+
+/* بطاقات هيركليز الناعمة */
+.hercules-tile {
+  background-color: var(--hercules-card);
+  border: 1px solid rgba(226, 232, 240, 0.85);
+  border-radius: 1.5rem;
+  transition: all 0.2s ease;
+}
+.hercules-tile:hover {
+  background-color: #ffffff;
+  border-color: #7dd3fc;
+  box-shadow: 0 8px 24px -6px rgba(2, 132, 199, 0.12);
+  transform: translateY(-2px);
+}
