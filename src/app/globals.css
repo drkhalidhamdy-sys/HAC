@@ -6,6 +6,50 @@
     background-color: #f8fafc;
     color: #0f172a;
   }
+
+  /* إبقاء خلايا الجداول في سطر واحد مع قابلية التمرير الأفقي للجدول */
+  table th,
+  table td {
+    white-space: nowrap;
+  }
+
+  /* السماح لعناوين الحقول والعناوين بالالتفاف الطبيعي داخل المربعات لمنع خروج النص */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  label,
+  legend,
+  caption,
+  dt {
+    white-space: normal;
+    overflow-wrap: break-word;
+    word-break: normal;
+    max-width: 100%;
+  }
+
+  /* احتواء مدخلات النصوص والأرقام والقوائم داخل حدودها دائماً */
+  input,
+  select,
+  textarea {
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  /* إبقاء روابط القوائم والتبويبات منسقة دون التسبب في خروج النص من البطاقات */
+  nav a,
+  nav button,
+  [role="tab"] {
+    white-space: nowrap;
+  }
+
+  button,
+  a {
+    max-width: 100%;
+  }
 }
 
 /* === Hercules Clinical UI System === */
@@ -13,32 +57,243 @@
   --hercules-sky: #0284c7;
   --hercules-sky-hover: #0369a1;
   --hercules-sky-soft: #dff0fc;
+  --hercules-sky-border: #bae6fd;
+  --hercules-sky-ring: rgba(2, 132, 199, 0.14);
   --hercules-coral: #e11d48;
   --hercules-coral-soft: #fff1f2;
   --hercules-bg: #f8fafc;
   --hercules-card: #f4f7f9;
+  --app-font-size: 16px;
+  --sidebar-main-font-size: 13px;
+  --submenu-font-size: 11px;
+  --numeral-font-scale: 1;
+  --app-font-family: var(--font-noto-arabic), var(--font-noto-sans), 'Segoe UI', Tahoma, sans-serif;
+  --app-effective-font-family: var(--font-inter), var(--font-noto-arabic), var(--font-noto-sans), 'Segoe UI', Tahoma, sans-serif;
+  --app-mono-font: var(--font-inter), var(--font-noto-arabic), var(--font-noto-sans), 'Segoe UI', Tahoma, sans-serif;
+}
+
+html {
+  font-size: var(--app-font-size, 16px);
 }
 
 body {
   background-color: var(--hercules-bg) !important;
   color: #0f172a !important;
+  font-family: var(--app-effective-font-family, var(--font-inter), var(--font-noto-arabic), var(--font-noto-sans), 'Segoe UI', Tahoma, sans-serif);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
 }
 
-/* توحيد ألوان الأزرار والروابط الأساسية */
-.bg-teal-600, .bg-emerald-600 {
+.font-mono {
+  font-family: var(--app-mono-font, var(--font-inter), var(--font-noto-arabic), var(--font-noto-sans), sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono:not(pre):not(textarea):not(div):not(p),
+.tabular-nums:not(pre):not(textarea):not(div):not(p):not(input) {
+  white-space: nowrap;
+}
+
+/* === مقاس خط الأرقام المخصص من إعدادات المظهر === */
+html[data-numeral-size]:not([data-numeral-size="md"]) :is(.tabular-nums, .font-mono):not(pre):not(textarea):not(input):not(select):not([data-numeral-size-exempt="true"]) {
+  font-size: calc(1em * var(--numeral-font-scale, 1));
+  line-height: 1.2;
+}
+
+html[data-numeral-size]:not([data-numeral-size="md"]) :is(.tabular-nums, .font-mono) :is(.tabular-nums, .font-mono):not([class*="text-"]):not([data-numeral-size-exempt="true"]) {
+  font-size: 1em;
+}
+
+html[data-numeral-size]:not([data-numeral-size="md"]) :is(.tabular-nums, .font-mono).text-\[10px\]:not([data-numeral-size-exempt="true"]) {
+  font-size: calc(10px * var(--numeral-font-scale, 1)) !important;
+}
+html[data-numeral-size]:not([data-numeral-size="md"]) :is(.tabular-nums, .font-mono).text-\[11px\]:not([data-numeral-size-exempt="true"]) {
+  font-size: calc(11px * var(--numeral-font-scale, 1)) !important;
+}
+html[data-numeral-size]:not([data-numeral-size="md"]) :is(.tabular-nums, .font-mono).text-xs:not([data-numeral-size-exempt="true"]) {
+  font-size: calc(0.75rem * var(--numeral-font-scale, 1)) !important;
+}
+html[data-numeral-size]:not([data-numeral-size="md"]) :is(.tabular-nums, .font-mono).text-sm:not([data-numeral-size-exempt="true"]) {
+  font-size: calc(0.875rem * var(--numeral-font-scale, 1)) !important;
+}
+html[data-numeral-size]:not([data-numeral-size="md"]) :is(.tabular-nums, .font-mono).text-base:not([data-numeral-size-exempt="true"]) {
+  font-size: calc(1rem * var(--numeral-font-scale, 1)) !important;
+}
+html[data-numeral-size]:not([data-numeral-size="md"]) :is(.tabular-nums, .font-mono).text-lg:not([data-numeral-size-exempt="true"]) {
+  font-size: calc(1.125rem * var(--numeral-font-scale, 1)) !important;
+}
+html[data-numeral-size]:not([data-numeral-size="md"]) :is(.tabular-nums, .font-mono).text-xl:not([data-numeral-size-exempt="true"]) {
+  font-size: calc(1.25rem * var(--numeral-font-scale, 1)) !important;
+}
+html[data-numeral-size]:not([data-numeral-size="md"]) :is(.tabular-nums, .font-mono).text-2xl:not([data-numeral-size-exempt="true"]) {
+  font-size: calc(1.5rem * var(--numeral-font-scale, 1)) !important;
+}
+html[data-numeral-size]:not([data-numeral-size="md"]) :is(.tabular-nums, .font-mono).text-3xl:not([data-numeral-size-exempt="true"]) {
+  font-size: calc(1.875rem * var(--numeral-font-scale, 1)) !important;
+}
+html[data-numeral-size]:not([data-numeral-size="md"]) :is(.tabular-nums, .font-mono).text-4xl:not([data-numeral-size-exempt="true"]) {
+  font-size: calc(2.25rem * var(--numeral-font-scale, 1)) !important;
+}
+
+/* === احتواء الأرقام والمبالغ داخل بطاقات المؤشرات ومنع خروجها من المربع مهما كبر الخط === */
+.grid > :is(div, a, article, section)[class*="rounded-"]:is([class*="bg-"], [class*="border"]):not(.w-fit):not(.w-auto),
+.hercules-tile {
+  min-width: 0;
+  container-type: inline-size;
+  overflow-wrap: break-word;
+}
+
+html:root :is(.grid > [class*="rounded-"], .hercules-tile) :is(.tabular-nums, .font-mono, [dir="ltr"]):is(.text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl):not([data-numeral-size-exempt="true"]) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.25;
+}
+
+html:root :is(.grid > [class*="rounded-"], .hercules-tile) :is(.tabular-nums, .font-mono, [dir="ltr"]).text-lg:not([data-numeral-size-exempt="true"]) {
+  font-size: min(calc(1.125rem * var(--numeral-font-scale, 1)), 8.5cqi) !important;
+}
+html:root :is(.grid > [class*="rounded-"], .hercules-tile) :is(.tabular-nums, .font-mono, [dir="ltr"]).text-xl:not([data-numeral-size-exempt="true"]) {
+  font-size: min(calc(1.25rem * var(--numeral-font-scale, 1)), 9cqi) !important;
+}
+html:root :is(.grid > [class*="rounded-"], .hercules-tile) :is(.tabular-nums, .font-mono, [dir="ltr"]).text-2xl:not([data-numeral-size-exempt="true"]) {
+  font-size: min(calc(1.5rem * var(--numeral-font-scale, 1)), 9.2cqi) !important;
+}
+html:root :is(.grid > [class*="rounded-"], .hercules-tile) :is(.tabular-nums, .font-mono, [dir="ltr"]).text-3xl:not([data-numeral-size-exempt="true"]) {
+  font-size: min(calc(1.875rem * var(--numeral-font-scale, 1)), 10cqi) !important;
+}
+html:root :is(.grid > [class*="rounded-"], .hercules-tile) :is(.tabular-nums, .font-mono, [dir="ltr"]).text-4xl:not([data-numeral-size-exempt="true"]) {
+  font-size: min(calc(2.25rem * var(--numeral-font-scale, 1)), 11cqi) !important;
+}
+
+.nav-main-link {
+  font-size: var(--sidebar-main-font-size, 13px);
+  line-height: 1.3;
+}
+
+.nav-submenu-link {
+  font-size: var(--submenu-font-size, 11px);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* === تقليل المسافات بين الأسطر والصفوف في كامل النظام === */
+@media screen {
+  p,
+  li,
+  dd,
+  dt {
+    line-height: 1.35;
+  }
+
+  .leading-relaxed {
+    line-height: 1.4 !important;
+  }
+
+  /* تقليل ارتفاع صفوف الجداول والمسافات الرأسية في جميع الشاشات */
+  table thead th {
+    padding-top: 0.42rem !important;
+    padding-bottom: 0.42rem !important;
+    line-height: 1.25 !important;
+  }
+
+  table tbody td:not([colspan]),
+  table tfoot td {
+    padding-top: 0.3rem !important;
+    padding-bottom: 0.3rem !important;
+    line-height: 1.25 !important;
+  }
+
+  table tbody td:not([colspan]) > div,
+  table tbody td:not([colspan]) > span {
+    line-height: 1.22;
+  }
+
+  table tbody td:not([colspan]) > div + div,
+  table tbody td:not([colspan]) > div + span {
+    margin-top: 0.08rem !important;
+  }
+
+  /* تقليل المسافات الرأسية في القوائم الجانبية */
+  aside nav a {
+    padding-top: 0.32rem !important;
+    padding-bottom: 0.32rem !important;
+    line-height: 1.25 !important;
+  }
+}
+
+/* توحيد ألوان الأزرار والروابط الأساسية (شاملةً فئات teal و sky و #0284c7) */
+.bg-teal-600,
+.bg-emerald-600,
+.bg-sky-600,
+.bg-sky-500,
+.bg-\[\#0284c7\] {
   background-color: var(--hercules-sky) !important;
 }
-.hover\:bg-teal-700:hover, .hover\:bg-emerald-700:hover {
+
+.hover\:bg-teal-700:hover,
+.hover\:bg-emerald-700:hover,
+.hover\:bg-sky-700:hover,
+.hover\:bg-sky-600:hover,
+.hover\:bg-\[\#0369a1\]:hover {
   background-color: var(--hercules-sky-hover) !important;
 }
-.text-teal-600, .text-teal-700, .text-teal-800 {
+
+.text-teal-600,
+.text-teal-700,
+.text-teal-800,
+.text-sky-600,
+.text-sky-700,
+.text-sky-800,
+.text-\[\#0284c7\],
+.hover\:text-teal-700:hover,
+.hover\:text-sky-700:hover,
+.hover\:text-sky-800:hover,
+.hover\:text-\[\#0284c7\]:hover {
   color: var(--hercules-sky) !important;
 }
-.bg-teal-50 {
+
+.text-\[\#0369a1\] {
+  color: var(--hercules-sky-hover) !important;
+}
+
+.bg-teal-50,
+.bg-teal-100,
+.bg-sky-50,
+.bg-sky-50\/70,
+.bg-sky-50\/90,
+.bg-sky-100,
+.bg-\[\#dff0fc\],
+.hover\:bg-teal-100:hover,
+.hover\:bg-sky-50:hover,
+.hover\:bg-sky-50\/50:hover,
+.hover\:bg-sky-100:hover,
+.hover\:bg-\[\#dff0fc\]:hover {
   background-color: var(--hercules-sky-soft) !important;
 }
-.border-teal-500, .border-teal-600 {
+
+.border-teal-500,
+.border-teal-600,
+.border-sky-500,
+.border-sky-600,
+.border-\[\#0284c7\],
+.focus\:border-teal-500:focus,
+.focus\:border-sky-500:focus,
+.focus\:border-\[\#0284c7\]:focus {
   border-color: var(--hercules-sky) !important;
+}
+
+.border-teal-100,
+.border-teal-200,
+.border-sky-100,
+.border-sky-200,
+.border-sky-300,
+.hover\:border-sky-200:hover,
+.border-\[\#0284c7\]\/40 {
+  border-color: var(--hercules-sky-border) !important;
 }
 
 /* بطاقات هيركليز الناعمة */
@@ -50,7 +305,111 @@ body {
 }
 .hercules-tile:hover {
   background-color: #ffffff;
-  border-color: #7dd3fc;
-  box-shadow: 0 8px 24px -6px rgba(2, 132, 199, 0.12);
+  border-color: var(--hercules-sky-border);
+  box-shadow: 0 8px 24px -6px var(--hercules-sky-ring);
   transform: translateY(-2px);
 }
+
+/* توحيد خلفية صفحات النظام مع اللون المختار من إعدادات المظهر */
+.bg-\[\#f8fafc\],
+.bg-\[\#f6f7fb\] {
+  background-color: var(--hercules-bg) !important;
+}
+
+/* === Clean Minimalist UI Mode (Scoped strictly to data-ui-layout="clean") === */
+html[data-ui-layout="clean"] body {
+  background-color: var(--hercules-bg) !important;
+}
+
+html[data-ui-layout="clean"] .clean-workspace-main {
+  background-color: var(--hercules-bg);
+}
+
+html[data-ui-layout="clean"] .clean-workspace-main > div {
+  max-width: 1440px;
+  margin-inline: auto;
+}
+
+html[data-ui-layout="clean"] .hercules-tile {
+  background-color: #ffffff;
+  border-color: #e2e8f0;
+  border-radius: 1rem;
+  box-shadow: none;
+}
+
+html[data-ui-layout="clean"] .hercules-tile:hover {
+  border-color: var(--hercules-sky-border);
+  box-shadow: 0 4px 16px -4px rgba(15, 23, 42, 0.06);
+  transform: translateY(-1px);
+}
+
+/* === Thermal Barcode Label & Invoice/Prescription Print Sheets === */
+#barcode-print-portal,
+#invoice-print-portal {
+  display: none;
+}
+
+@media print {
+  body.printing-barcode-labels > *:not(#barcode-print-portal) {
+    display: none !important;
+  }
+
+  body.printing-barcode-labels {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body.printing-barcode-labels #barcode-print-portal {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    background: #ffffff !important;
+  }
+
+  body.printing-invoice-sheet > *:not(#invoice-print-portal) {
+    display: none !important;
+  }
+
+  body.printing-invoice-sheet {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body.printing-invoice-sheet #invoice-print-portal {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    background: #ffffff !important;
+  }
+}
+
+/* === Mobile PWA Touch & Responsive Polish === */
+@media (max-width: 767px) {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    touch-action: manipulation;
+  }
+}
+
+/* === Preserve Soft Pastel Card & Report Colors on Print === */
+.pastel-kpi-card {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+

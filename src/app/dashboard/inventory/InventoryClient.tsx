@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { createInventoryItem } from '@/actions/inventory';
 import { Package, Plus, AlertTriangle } from 'lucide-react';
 
@@ -19,6 +20,7 @@ export default function InventoryClient({
   }[];
   currentUserId: string;
 }) {
+  const router = useRouter();
   const [showModal, setShowModal] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -39,6 +41,7 @@ export default function InventoryClient({
       await createInventoryItem({ ...form, userId: currentUserId });
       setShowModal(false);
       setForm({ name: '', sku: '', unit: 'علبة', currentStock: 10, minStock: 5, unitCost: 0 });
+      router.refresh();
     } catch (err: any) {
       setError(err.message || 'تعذر حفظ الصنف');
     } finally {

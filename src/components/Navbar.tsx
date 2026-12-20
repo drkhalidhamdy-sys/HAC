@@ -4,11 +4,14 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SYSTEM_NAVIGATION } from "@/lib/navigation";
+import { canAccessModule, canAccessSubModule, getRoleMeta } from "@/lib/permissions";
+import { useAuth } from "@/components/AuthProvider";
+import { PWAInstallButton } from "@/components/PWAInstallButton";
 import {
   LayoutDashboard, Briefcase, CalendarCheck, Users, Stethoscope,
   Building2, Megaphone, Calculator, Landmark, Package, Wrench,
   ShieldCheck, UserCog, Bot, Crown, BarChart3, Settings,
-  ChevronDown, ChevronLeft, Menu, X
+  ChevronDown, ChevronLeft, Menu, X, LogOut, Sparkles
 } from "lucide-react";
 
 const ICON_MAP: Record<string, any> = {
@@ -17,10 +20,40 @@ const ICON_MAP: Record<string, any> = {
   ShieldCheck, UserCog, Bot, Crown, BarChart3, Settings,
 };
 
-export default function Navbar() {
+export default function Navbar({
+  onSwitchToClean,
+  mobileOpen: externalMobileOpen,
+  onMobileOpenChange,
+}: {
+  onSwitchToClean?: () => void;
+  mobileOpen?: boolean;
+  onMobileOpenChange?: (open: boolean) => void;
+} = {}) {
   const pathname = usePathname();
+  const { user, dbUser, signOutUser } = useAuth();
   const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({});
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [internalMobileOpen, setInternalMobileOpen] = useState(false);
+
+  const mobileOpen =
+    externalMobileOpen !== undefined ? externalMobileOpen : internalMobileOpen;
+  const setMobileOpen = (open: boolean) => {
+    if (onMobileOpenChange) {
+      onMobileOpenChange(open);
+    } else {
+      setInternalMobileOpen(open);
+    }
+  };
+
+  const visibleNavigation = dbUser
+    ? SYSTEM_NAVIGATION.filter((item) =>
+        canAccessModule(dbUser.role, dbUser.permissions, item.id)
+      ).map((item) => ({
+        ...item,
+        children: item.children.filter((sub) =>
+          canAccessSubModule(dbUser.role, dbUser.permissions, item.id, sub.id)
+        ),
+      }))
+    : [];
 
   // فتح القائمة المنسدلة تلقائياً للقسم النشط حالياً
   useEffect(() => {
@@ -44,7 +77,7 @@ export default function Navbar() {
 
   const renderNavItems = () => (
     <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-      {SYSTEM_NAVIGATION.map((item) => {
+      {visibleNavigation.map((item) => {
         const Icon = ICON_MAP[item.iconName] || LayoutDashboard;
         const hasChildren = item.children.length > 0;
         const isMainActive =
@@ -71,7 +104,7 @@ export default function Navbar() {
                   }
                   setMobileOpen(false);
                 }}
-                className="flex-1 flex items-center gap-2.5 px-3 py-2.5 text-xs font-bold"
+                className="flex-1 flex items-center gap-2.5 px-3 py-2.5 nav-main-link font-bold min-w-0"
               >
                 <Icon className={`w-4 h-4 shrink-0 ${isMainActive ? "text-white" : "text-[#0284c7]"}`} />
                 <span className="truncate">
@@ -108,7 +141,7 @@ export default function Navbar() {
                       key={`${sub.id}-${sub.href}`}
                       href={sub.href}
                       onClick={() => setMobileOpen(false)}
-                      className={`block px-2.5 py-1.5 rounded-lg text-[11px] transition ${
+                      className={`block px-2.5 py-1.5 rounded-lg nav-submenu-link transition ${
                         isSubActive
                           ? "bg-teal-50 text-teal-800 font-bold"
                           : "text-slate-600 hover:bg-slate-50 hover:text-teal-700"
@@ -126,39 +159,113 @@ export default function Navbar() {
     </nav>
   );
 
+  const renderUserFooter = () =>
+    user ? (
+      <div className="p-3 border-t border-slate-100 flex items-center justify-between gap-2 bg-slate-50/70">
+        <Link
+          href="/dashboard/workspace"
+          onClick={() => setMobileOpen(false)}
+          className="flex items-center gap-2.5 min-w-0 flex-1 group"
+        >
+          <div className="w-9 h-9 rounded-full overflow-hidden border border-slate-200 bg-teal-50 text-teal-700 flex items-center justify-center shrink-0 text-xs font-black">
+            {dbUser?.avatarUrl ? (
+              <img
+                src={dbUser.avatarUrl}
+                alt={dbUser.fullName || "المستخدم"}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              (dbUser?.fullName || user.displayName || user.email || "م")
+                .trim()
+                .charAt(0)
+            )}
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-slate-800 group-hover:text-teal-700 truncate transition-colors">
+              {dbUser?.fullName || user.displayName || user.email}
+            </div>
+            <div className="text-[10px] text-slate-500 truncate">
+              {dbUser ? getRoleMeta(dbUser.role).label : user.email}
+            </div>
+          </div>
+        </Link>
+        <button
+          onClick={signOutUser}
+          title="تسجيل الخروج"
+          className="p-2 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition shrink-0"
+        >
+          <LogOut className="w-4 h-4" />
+        </button>
+      </div>
+    ) : null;
+
+  const renderCleanSwitch = () =>
+    onSwitchToClean ? (
+      <div className="px-3 py-2.5 border-t border-slate-100 bg-sky-50/50">
+        <button
+          type="button"
+          onClick={() => {
+            setMobileOpen(false);
+            onSwitchToClean();
+          }}
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-white hover:bg-sky-50 border border-sky-200 text-[#0284c7] text-xs font-bold transition cursor-pointer"
+        >
+          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+          <span>تفعيل الواجهة المبسطة النظيفة</span>
+        </button>
+      </div>
+    ) : null;
+
   return (
     <>
       {/* شريط الموبايل العلوي */}
-      <div className="lg:hidden flex items-center justify-between bg-white border-b border-slate-200 px-4 py-3 sticky top-0 z-40">
-        <span className="font-bold text-slate-800 text-sm">نظام إدارة المركز الطبي ERP</span>
-        <button
-          onClick={() => setMobileOpen(!mobileOpen)}
-          className="p-2 rounded-lg bg-slate-100 text-slate-700"
-        >
-          {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-        </button>
+      <div className="md:hidden print:hidden flex items-center justify-between gap-2 bg-white border-b border-slate-200 px-3.5 py-2.5 sticky top-0 z-40">
+        <span className="font-bold text-slate-800 text-sm truncate">المركز الطبي المتكامل ERP</span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <PWAInstallButton variant="header" />
+          <button
+            onClick={() => setMobileOpen(!mobileOpen)}
+            aria-label="فتح القائمة"
+            className="p-2 rounded-lg bg-slate-100 text-slate-700"
+          >
+            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
       </div>
 
-      {/* القائمة الجانبية للديسكتوب */}
-      <aside className="hidden lg:flex lg:flex-col w-72 bg-white border-l border-slate-200 h-screen sticky top-0 shrink-0">
+      {/* القائمة الجانبية للديسكتوب والشاشات المتوسطة */}
+      <aside className="hidden md:flex md:flex-col w-64 lg:w-72 bg-white border-l border-slate-200 h-screen sticky top-0 shrink-0 print:hidden">
         <div className="p-4 border-b border-slate-100">
           <div className="font-black text-base text-teal-700">المركز الطبي المتكامل</div>
           <div className="text-[11px] text-slate-400 mt-0.5">نظام ERP الطبي والإداري</div>
         </div>
         {renderNavItems()}
+        {renderCleanSwitch()}
+        {renderUserFooter()}
       </aside>
 
       {/* القائمة الجانبية للموبايل */}
       {mobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 bg-black/40 flex">
-          <aside className="w-72 bg-white h-full flex flex-col shadow-xl">
+        <div
+          className="md:hidden print:hidden fixed inset-0 z-50 bg-black/40 flex"
+          onClick={() => setMobileOpen(false)}
+        >
+          <aside
+            className="w-72 bg-white h-full flex flex-col shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="p-4 border-b flex justify-between items-center">
               <span className="font-bold text-teal-700 text-sm">القائمة الرئيسية</span>
-              <button onClick={() => setMobileOpen(false)}>
+              <button onClick={() => setMobileOpen(false)} aria-label="إغلاق القائمة">
                 <X className="w-5 h-5 text-slate-500" />
               </button>
             </div>
             {renderNavItems()}
+            {renderCleanSwitch()}
+            <div className="px-3 py-2 border-t border-slate-100">
+              <PWAInstallButton variant="sidebar" />
+            </div>
+            {renderUserFooter()}
           </aside>
         </div>
       )}

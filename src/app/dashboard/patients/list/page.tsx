@@ -1,13 +1,25 @@
 import { getPatients } from '@/actions/patients';
-import { prisma } from '@/lib/security';
+import { db } from '@/db/index.ts';
+import { users } from '@/db/schema.ts';
+import { eq } from 'drizzle-orm';
 import PatientsClient from './PatientsClient';
 
 export const dynamic = 'force-dynamic';
 
 export default async function PatientsPage() {
-  const adminUser = await prisma.user.findFirst({
-    where: { role: 'SUPER_ADMIN' },
-  });
+  let adminUser: { id: string } | undefined;
+  try {
+    [adminUser] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.role, 'SUPER_ADMIN'))
+      .limit(1);
+    if (!adminUser) {
+      [adminUser] = await db.select({ id: users.id }).from(users).limit(1);
+    }
+  } catch (error) {
+    console.error('PatientsPage adminUser lookup failed:', error);
+  }
 
   const patients = await getPatients();
 
@@ -17,8 +29,16 @@ export default async function PatientsPage() {
     fullName: p.fullName,
     phone: p.phone,
     gender: p.gender,
+    birthDate: p.birthDate ? new Date(p.birthDate).toISOString().slice(0, 10) : '',
+    nationalId: p.nationalId || '',
+    address: p.address || '',
+    leadSource: p.leadSource || '',
     allergies: p.allergies,
     medicalHistory: p.chronicDiseases,
+    totalBilled: p.totalBilled ?? 0,
+    totalPaid: p.totalPaid ?? 0,
+    balanceDue: p.balanceDue ?? 0,
+    createdAt: p.createdAt ? new Date(p.createdAt).toISOString() : null,
     _count: p._count,
   }));
 

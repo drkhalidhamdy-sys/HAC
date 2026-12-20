@@ -6,7 +6,7 @@ export default function AICopilotPage() {
       <div>
         <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
           <Bot className="w-7 h-7 text-teal-600" />
-          المساعد الذكي للمركز الطبي (AI Copilot)
+          المساعد الذكي للمركز الطبي
         </h1>
         <p className="text-slate-500 text-sm mt-1">
           المحلل المالي الذكي، مساعد الطبيب داخل غرفة الكشف، وتوقعات الذروة والمواعيد

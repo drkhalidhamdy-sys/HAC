@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { getAuthHeaders } from "@/lib/firebase";
 import { recordDoctorExpenseAction } from "./actions";
-import { ArrowRight, Percent, Calculator, CheckCircle2 } from "lucide-react";
+import { Percent, Calculator, CheckCircle2, AlertCircle } from "lucide-react";
 
 export default function DoctorExpensesClient({ doctors, safes, recentExpenses }: any) {
   const router = useRouter();
@@ -15,6 +15,7 @@ export default function DoctorExpensesClient({ doctors, safes, recentExpenses }:
   const [centerSharePercent, setCenterSharePercent] = useState("50");
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const numericTotal = Number(totalAmount || 0);
   const numericCenterPct = Math.min(100, Math.max(0, Number(centerSharePercent || 0)));
@@ -25,7 +26,9 @@ export default function DoctorExpensesClient({ doctors, safes, recentExpenses }:
     e.preventDefault();
     if (!doctorId || !title || numericTotal <= 0) return;
     setLoading(true);
+    setFeedback(null);
     try {
+      const headers = await getAuthHeaders();
       const res = await recordDoctorExpenseAction({
         doctorId,
         safeId,
@@ -33,16 +36,21 @@ export default function DoctorExpensesClient({ doctors, safes, recentExpenses }:
         totalAmount: numericTotal,
         centerSharePercent: numericCenterPct,
         notes,
+        authToken: headers.Authorization,
       });
-      alert(
-        `✅ تم تسجيل المصروف بنجاح!\n• حصة المركز (${numericCenterPct}%): ${res.centerAmount} ج.م\n• حصة الطبيب (${100 - numericCenterPct}%): ${res.doctorAmount} ج.م`
-      );
+      setFeedback({
+        type: "success",
+        text: `تم تسجيل المصروف بنجاح — حصة المركز (${numericCenterPct}%): ${res.centerAmount} ج.م | حصة الطبيب (${100 - numericCenterPct}%): ${res.doctorAmount} ج.م`,
+      });
       setTitle("");
       setTotalAmount("");
       setNotes("");
       router.refresh();
     } catch (err: any) {
-      alert(err.message);
+      setFeedback({
+        type: "error",
+        text: err?.message || "تعذر تسجيل مصروف الطبيب",
+      });
     } finally {
       setLoading(false);
     }
@@ -50,15 +58,6 @@ export default function DoctorExpensesClient({ doctors, safes, recentExpenses }:
 
   return (
     <div className="p-6 w-full space-y-6">
-      <div className="flex items-center justify-between">
-        <Link href="/dashboard/invoices" className="text-xs font-bold text-teal-700 hover:underline flex items-center gap-1">
-          <ArrowRight className="w-4 h-4" /> العودة إلى الحسابات
-        </Link>
-        <Link href="/dashboard/doctors/statement" className="text-xs font-bold bg-slate-800 text-white px-3.5 py-2 rounded-xl">
-          فتح كشف حساب الأطباء
-        </Link>
-      </div>
-
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
         <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
           <Percent className="w-6 h-6 text-teal-600" />
@@ -67,6 +66,23 @@ export default function DoctorExpensesClient({ doctors, safes, recentExpenses }:
         <p className="text-xs text-slate-500 mt-1">
           توزيع تلقائي للمصروف بين المركز والطبيب، مع خصم الإجمالي من الخزينة وتقييد نصيب الطبيب في كشف حسابه
         </p>
+
+        {feedback && (
+          <div
+            className={`mt-4 flex items-center gap-2 px-4 py-3 rounded-xl border text-xs font-bold ${
+              feedback.type === "success"
+                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                : "bg-red-50 border-red-200 text-red-800"
+            }`}
+          >
+            {feedback.type === "success" ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span>{feedback.text}</span>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           <div>

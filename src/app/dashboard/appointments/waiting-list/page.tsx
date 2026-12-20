@@ -1,154 +1,199 @@
-import { prisma } from "@/lib/security";
-import { Prisma } from "@prisma/client";
+import { db } from "@/db/index.ts";
+import { appointments } from "@/db/schema.ts";
+import { desc } from "drizzle-orm";
 import Link from "next/link";
-import { Users, Clock, CheckCircle2, PlusCircle, Calendar } from "lucide-react";
+import { Users, Clock, Stethoscope } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
+const WAITING_HALL_STATUSES = new Set(["ARRIVED", "WAITING", "CHECKED_IN"]);
+
+function getStatusBadge(status: string | null | undefined) {
+  const normalized = String(status || "").toUpperCase();
+  switch (normalized) {
+    case "ARRIVED":
+    case "WAITING":
+    case "CHECKED_IN":
+      return {
+        label: "في صالة الانتظار",
+        className: "bg-amber-50 text-amber-800 border border-amber-200",
+      };
+    case "IN_PROGRESS":
+      return {
+        label: "داخل العيادة",
+        className: "bg-teal-50 text-teal-800 border border-teal-200",
+      };
+    case "COMPLETED":
+      return {
+        label: "تم الكشف",
+        className: "bg-emerald-50 text-emerald-800 border border-emerald-200",
+      };
+    case "CANCELLED":
+      return {
+        label: "ملغي",
+        className: "bg-rose-50 text-rose-800 border border-rose-200",
+      };
+    case "NO_SHOW":
+      return {
+        label: "لم يحضر",
+        className: "bg-slate-100 text-slate-600 border border-slate-200",
+      };
+    case "CONFIRMED":
+      return {
+        label: "مؤكد",
+        className: "bg-blue-50 text-blue-800 border border-blue-200",
+      };
+    default:
+      return {
+        label: "مجدول",
+        className: "bg-slate-100 text-slate-700 border border-slate-200",
+      };
+  }
+}
+
 export default async function WaitingListPage() {
-  let appointments: any[] = [];
-  let doctors: any[] = [];
-
-  const aptModel = Prisma.dmmf.datamodel.models.find((m) => m.name === "Appointment");
-  const fieldNames = aptModel?.fields.map((f) => f.name) || [];
-
-  const includeObj: any = {};
-  if (fieldNames.includes("patient")) includeObj.patient = true;
-  if (fieldNames.includes("doctor")) includeObj.doctor = true;
-  if (fieldNames.includes("service")) includeObj.service = true;
-
-  const orderByObj: any = fieldNames.includes("createdAt")
-    ? { createdAt: "desc" }
-    : fieldNames.includes("appointmentDate")
-    ? { appointmentDate: "desc" }
-    : fieldNames.includes("date")
-    ? { date: "desc" }
-    : undefined;
+  let aptList: any[] = [];
 
   try {
-    appointments = await (prisma as any).appointment.findMany({
-      ...(Object.keys(includeObj).length > 0 ? { include: includeObj } : {}),
-      ...(orderByObj ? { orderBy: orderByObj } : {}),
-      take: 100,
+    aptList = await db.query.appointments.findMany({
+      with: {
+        patient: true,
+        doctor: {
+          with: {
+            specialty: true,
+          },
+        },
+        specialty: true,
+      },
+      orderBy: [desc(appointments.createdAt)],
+      limit: 200,
     });
-  } catch {
-    try {
-      appointments = await (prisma as any).appointment.findMany({ take: 100 });
-    } catch {}
+  } catch (error) {
+    console.error("WaitingListPage query error:", error);
   }
 
-  try {
-    doctors = await (prisma as any).user.findMany({ where: { role: "DOCTOR" } });
-  } catch {}
-
   const todayIso = new Date().toISOString().split("T")[0];
-  const todayList = appointments.filter((apt: any) => {
-    const raw = apt.date || apt.appointmentDate || apt.createdAt;
+  const todayList = aptList.filter((apt: any) => {
+    const raw = apt.appointmentDate || apt.createdAt;
     if (!raw) return true;
     return new Date(raw).toISOString().split("T")[0] === todayIso;
   });
 
-  const displayList = todayList.length > 0 ? todayList : appointments;
+  const displayList = todayList.length > 0 ? todayList : aptList;
+
+  // Patients currently waiting in the waiting hall to enter the doctor
+  const waitingPatients = aptList.filter((apt: any) =>
+    WAITING_HALL_STATUSES.has(String(apt.status || "").toUpperCase())
+  );
+
+  // Group waiting patients by specialty (only specialties with >= 1 waiting patient)
+  const specialtyMap = new Map<string, { id: string; name: string; count: number }>();
+  for (const apt of waitingPatients) {
+    const specObj = apt.specialty || apt.doctor?.specialty;
+    const specId = specObj?.id || apt.specialtyId || "general";
+    const specName = specObj?.name || "عيادة عامة";
+    const existing = specialtyMap.get(specId);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      specialtyMap.set(specId, { id: specId, name: specName, count: 1 });
+    }
+  }
+
+  const waitingBySpecialty = Array.from(specialtyMap.values()).sort((a, b) => {
+    if (b.count !== a.count) return b.count - a.count;
+    return a.name.localeCompare(b.name, "ar");
+  });
 
   return (
     <div className="p-6 w-full space-y-6">
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap justify-between items-center gap-4">
         <div>
           <h1 className="text-xl font-black text-slate-800 flex items-center gap-2">
-            <Users className="w-6 h-6 text-teal-600" />
+            <Users className="w-6 h-6 text-teal-600 shrink-0" />
             قائمة الانتظار الحية (الاستقبال والعيادات)
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             متابعة المرضى المتواجدين بالمركز وترتيب الدخول للعيادات لحظة بلحظة
           </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/dashboard/appointments/calendar"
-            className="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-2.5 rounded-xl flex items-center gap-1.5"
-          >
-            <Calendar className="w-4 h-4" />
-            عرض التقويم
-          </Link>
-          <Link
-            href="/dashboard/appointments/booking"
-            className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5"
-          >
-            <PlusCircle className="w-4 h-4" />
-            + إضافة لقائمة الانتظار
-          </Link>
-        </div>
       </div>
 
-      {/* إحصائيات سريعة */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
-          <div>
-            <div className="text-xs text-slate-500 font-bold">إجمالي الحالات بالقائمة</div>
-            <div className="text-2xl font-black text-slate-800 mt-1">{displayList.length}</div>
-          </div>
-          <Clock className="w-8 h-8 text-amber-500 bg-amber-50 p-1.5 rounded-xl" />
-        </div>
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
-          <div>
-            <div className="text-xs text-slate-500 font-bold">الأطباء المناوبون</div>
-            <div className="text-2xl font-black text-teal-700 mt-1">{doctors.length}</div>
-          </div>
-          <Users className="w-8 h-8 text-teal-600 bg-teal-50 p-1.5 rounded-xl" />
-        </div>
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
-          <div>
-            <div className="text-xs text-slate-500 font-bold">تم الكشف اليوم</div>
-            <div className="text-2xl font-black text-emerald-700 mt-1">
-              {displayList.filter((a: any) => a.status === "COMPLETED").length}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* البطاقة الرئيسية: إجمالي صالة الانتظار */}
+        <div className="bg-white p-4 rounded-2xl border border-amber-200 flex items-center justify-between gap-3 min-w-0 overflow-hidden">
+          <div className="min-w-0">
+            <div className="text-xs text-slate-600 font-bold">صالة الانتظار</div>
+            <div className="text-2xl font-black text-amber-700 tabular-nums mt-1">
+              {waitingPatients.length}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              إجمالي المنتظرين للدخول للطبيب
             </div>
           </div>
-          <CheckCircle2 className="w-8 h-8 text-emerald-600 bg-emerald-50 p-1.5 rounded-xl" />
+          <Clock className="w-8 h-8 shrink-0 text-amber-600 bg-amber-50 p-1.5 rounded-xl" />
         </div>
+
+        {/* بطاقات تلقائية لكل تخصص له مرضى في صالة الانتظار */}
+        {waitingBySpecialty.map((spec) => (
+          <div
+            key={spec.id}
+            className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between gap-3 min-w-0 overflow-hidden"
+          >
+            <div className="min-w-0">
+              <div className="text-xs text-slate-600 font-bold break-words">
+                {spec.name}
+              </div>
+              <div className="text-2xl font-black text-teal-700 tabular-nums mt-1">
+                {spec.count}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                منتظرون في صالة الانتظار
+              </div>
+            </div>
+            <Stethoscope className="w-8 h-8 shrink-0 text-teal-600 bg-teal-50 p-1.5 rounded-xl" />
+          </div>
+        ))}
       </div>
 
-      {/* بطاقات الانتظار */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         <div className="p-4 border-b bg-slate-50 font-bold text-sm text-slate-800">
-          المرضى في الانتظار ({displayList.length})
+          المرضى بالقائمة ({displayList.length})
         </div>
 
         {displayList.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-400">
-            لا يوجد مرضى في قائمة الانتظار حالياً. اضغط على «+ إضافة لقائمة الانتظار» لتسجيل حضور مريض.
+            لا يوجد مرضى في قائمة الانتظار حالياً.
           </div>
         ) : (
           <div className="divide-y">
             {displayList.map((apt: any, idx: number) => {
-              const patientName =
-                apt.patient?.name || apt.patient?.fullName || apt.patientName || "مريض";
-              const doctorName =
-                apt.doctor?.name || apt.doctor?.fullName || apt.doctorName || "طبيب العيادة";
+              const patientName = apt.patient?.fullName || apt.patient?.name || "مريض";
+              const doctorName = apt.doctor?.fullName || apt.doctor?.name || "طبيب العيادة";
+              const specialtyName = apt.specialty?.name || apt.doctor?.specialty?.name || "";
+              const badge = getStatusBadge(apt.status);
               return (
                 <div
                   key={apt.id}
                   className="p-4 flex flex-wrap items-center justify-between gap-4 hover:bg-slate-50"
                 >
-                  <div className="flex items-center gap-3">
-                    <span className="w-8 h-8 rounded-full bg-teal-600 text-white font-black text-xs flex items-center justify-center">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-8 h-8 shrink-0 rounded-full bg-teal-600 text-white font-black text-xs flex items-center justify-center tabular-nums">
                       {idx + 1}
                     </span>
-                    <div>
+                    <div className="min-w-0">
                       <div className="font-bold text-sm text-slate-800">{patientName}</div>
                       <div className="text-xs text-slate-500">
-                        د. {doctorName} {apt.time || apt.startTime ? `• ${apt.time || apt.startTime}` : ""}
+                        د. {doctorName}
+                        {specialtyName ? ` • ${specialtyName}` : ""}
+                        {apt.timeSlot ? ` • ${apt.timeSlot}` : ""}
                       </div>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                      {apt.status === "COMPLETED"
-                        ? "تم الكشف"
-                        : apt.status === "IN_PROGRESS"
-                        ? "داخل العيادة"
-                        : "في الانتظار"}
+                    <span className={`px-3 py-1 rounded-full text-xs font-bold ${badge.className}`}>
+                      {badge.label}
                     </span>
                     {apt.patientId && (
                       <Link
@@ -168,3 +213,4 @@ export default async function WaitingListPage() {
     </div>
   );
 }
+

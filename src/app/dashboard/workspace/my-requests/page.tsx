@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { ArrowRight, FilePlus2, Send } from "lucide-react";
+import { FilePlus2, Send } from "lucide-react";
 
 export default function MyRequestsPage() {
   const [requests, setRequests] = useState([
@@ -21,10 +20,6 @@ export default function MyRequestsPage() {
 
   return (
     <div className="p-6 w-full space-y-6">
-      <Link href="/dashboard/workspace" className="text-xs font-bold text-teal-700 hover:underline flex items-center gap-1">
-        <ArrowRight className="w-4 h-4" /> العودة إلى مساحتي
-      </Link>
-
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
         <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
           <FilePlus2 className="w-6 h-6 text-teal-600" />

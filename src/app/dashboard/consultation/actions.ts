@@ -1,7 +1,10 @@
 'use server';
 
-import { prisma } from "@/lib/security";
+import { db } from "@/db/index.ts";
+import { appointments, consultations, invoices, services } from "@/db/schema.ts";
+import { eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { generateNextInvoiceNumber } from "@/lib/numbering";
 
 export async function saveConsultationAction(data: {
   appointmentId: string;
@@ -14,56 +17,65 @@ export async function saveConsultationAction(data: {
   notes: string;
   selectedServiceIds: string[];
 }) {
-  await prisma.consultation.upsert({
-    where: { appointmentId: data.appointmentId },
-    update: {
-      vitals: data.vitals,
-      complaint: data.complaint,
-      diagnosis: data.diagnosis,
-      prescription: data.prescription,
-      notes: data.notes,
-    },
-    create: {
-      appointmentId: data.appointmentId,
-      patientId: data.patientId,
-      doctorId: data.doctorId,
-      vitals: data.vitals,
-      complaint: data.complaint,
-      diagnosis: data.diagnosis,
-      prescription: data.prescription,
-      notes: data.notes,
-    },
-  });
+  try {
+    await db
+      .insert(consultations)
+      .values({
+        appointmentId: data.appointmentId,
+        patientId: data.patientId,
+        doctorId: data.doctorId,
+        vitals: data.vitals,
+        complaint: data.complaint,
+        diagnosis: data.diagnosis,
+        prescription: data.prescription,
+        notes: data.notes,
+      })
+      .onConflictDoUpdate({
+        target: consultations.appointmentId,
+        set: {
+          vitals: data.vitals,
+          complaint: data.complaint,
+          diagnosis: data.diagnosis,
+          prescription: data.prescription,
+          notes: data.notes,
+          updatedAt: new Date(),
+        },
+      });
 
-  await prisma.appointment.update({
-    where: { id: data.appointmentId },
-    data: { status: "COMPLETED" },
-  });
+    await db
+      .update(appointments)
+      .set({ status: "COMPLETED" })
+      .where(eq(appointments.id, data.appointmentId));
 
-  if (data.selectedServiceIds && data.selectedServiceIds.length > 0) {
-    const services = await prisma.service.findMany({
-      where: { id: { in: data.selectedServiceIds } },
-    });
-    const total = services.reduce((acc, s: any) => acc + Number(s.price || 0), 0);
+    if (data.selectedServiceIds && data.selectedServiceIds.length > 0) {
+      const selectedServices = await db
+        .select()
+        .from(services)
+        .where(inArray(services.id, data.selectedServiceIds));
 
-    if (total > 0) {
-      await prisma.invoice.create({
-        data: {
-          invoiceNumber: "INV-" + Date.now().toString().slice(-6),
+      const total = selectedServices.reduce((acc, s) => acc + Number(s.price || 0), 0);
+
+      if (total > 0) {
+        const invoiceNumber = await generateNextInvoiceNumber(db);
+        await db.insert(invoices).values({
+          invoiceNumber,
           patientId: data.patientId,
           doctorId: data.doctorId,
+          subtotal: total,
           totalAmount: total,
-          netAmount: total,
           paidAmount: 0,
           status: "UNPAID",
-          notes: "خدمات محولة من عيادة الطبيب: " + services.map((s: any) => s.name).join(" + "),
-        } as any,
-      });
+          notes: "خدمات محولة من عيادة الطبيب: " + selectedServices.map((s) => s.name).join(" + "),
+        });
+      }
     }
-  }
 
-  revalidatePath("/dashboard/appointments");
-  revalidatePath("/dashboard/invoices");
-  revalidatePath("/dashboard/consultation");
-  return { success: true };
+    revalidatePath("/dashboard/appointments");
+    revalidatePath("/dashboard/invoices");
+    revalidatePath("/dashboard/consultation");
+    return { success: true };
+  } catch (error) {
+    console.error("Failed to save consultation:", error);
+    throw new Error("تعذر حفظ بيانات الكشف الطبي");
+  }
 }

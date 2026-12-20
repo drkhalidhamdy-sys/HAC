@@ -1,0 +1,104 @@
+import { NextResponse } from 'next/server';
+import { verifyFirebaseTokenOnly } from '@/lib/api-auth';
+import { findOrAutoLinkExistingUser } from '@/db/users.ts';
+import { resolveEffectivePermissions } from '@/lib/permissions';
+import { extractSafeAvatarUrl } from '@/lib/user-avatar';
+import {
+  getOnboardingState,
+  listUnlinkedEmployees,
+  rankEmployeesForApplicant,
+  upsertPendingAccessRequest,
+} from '@/lib/user-onboarding';
+
+export async function POST(req: Request) {
+  try {
+    const verified = await verifyFirebaseTokenOnly(req);
+    if ('errorResponse' in verified && verified.errorResponse) {
+      return verified.errorResponse;
+    }
+
+    const decoded = verified.decoded;
+    const email = (decoded.email || `${decoded.uid}@user.local`).trim().toLowerCase();
+    const displayName =
+      (typeof decoded.name === 'string' && decoded.name.trim()) ||
+      email.split('@')[0] ||
+      'مستخدم جديد';
+    const photoUrl =
+      typeof decoded.picture === 'string' ? decoded.picture : null;
+
+    const u = await findOrAutoLinkExistingUser(decoded.uid, email, displayName);
+
+    if (u) {
+      return NextResponse.json({
+        user: {
+          id: u.id,
+          uid: u.uid,
+          email: u.email,
+          fullName: u.fullName,
+          role: u.role,
+          department: u.department,
+          jobTitle: u.jobTitle,
+          isActive: u.isActive,
+          avatarUrl: extractSafeAvatarUrl(u.dashboardWidgets),
+          permissions: resolveEffectivePermissions(u.role, u.permissions),
+        },
+        onboarding: null,
+      });
+    }
+
+    // Unrecognized new user -> determine onboarding mode from system setting
+    const state = await getOnboardingState();
+
+    if (state.requireNewUserApproval) {
+      const savedReq = await upsertPendingAccessRequest({
+        uid: decoded.uid,
+        email,
+        displayName,
+        photoUrl,
+        resetRejected: false,
+      });
+
+      return NextResponse.json({
+        user: null,
+        onboarding: {
+          mode: 'APPROVAL_REQUIRED' as const,
+          status: savedReq.status,
+          email: savedReq.email,
+          displayName: savedReq.displayName,
+          requestedAt: savedReq.requestedAt,
+        },
+      });
+    }
+
+    // Approval toggle is OFF -> list active unlinked employees so user can verify & link their own account
+    const unlinked = await listUnlinkedEmployees({ includeSuperAdmin: false });
+    const ranked = rankEmployeesForApplicant({ displayName, email }, unlinked).map(
+      (emp) => ({
+        id: emp.id,
+        fullName: emp.fullName,
+        department: emp.department,
+        jobTitle: emp.jobTitle,
+        matchScore: emp.matchScore,
+      })
+    );
+
+    const existingReq = state.pendingRequests.find((r) => r.uid === decoded.uid);
+
+    return NextResponse.json({
+      user: null,
+      onboarding: {
+        mode: 'SELF_LINK_EMPLOYEE' as const,
+        email,
+        displayName,
+        employees: ranked,
+        pendingStatus: existingReq?.status ?? null,
+      },
+    });
+  } catch (error) {
+    console.error('POST /api/auth/sync error:', error);
+    return NextResponse.json(
+      { error: 'تعذر مزامنة بيانات الحساب مع الخادم' },
+      { status: 500 }
+    );
+  }
+}

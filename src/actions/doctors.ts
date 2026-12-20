@@ -1,6 +1,9 @@
 'use server';
 
-import { prisma, logAudit } from '@/lib/security';
+import { eq } from 'drizzle-orm';
+import { db } from '@/db/index.ts';
+import { doctors, doctorServiceRates, services } from '@/db/schema.ts';
+import { logAudit } from '@/lib/security';
 import { revalidatePath } from 'next/cache';
 
 export async function createDoctor(data: {
@@ -10,49 +13,77 @@ export async function createDoctor(data: {
   commissionType: string;
   commissionValue: number;
   userId: string;
+  linkedUserId?: string | null;
 }) {
   if (!data.fullName.trim() || !data.specialtyId) {
     throw new Error('اسم الطبيب والتخصص حقول إجبارية.');
   }
 
-  const doctor = await prisma.doctor.create({
-    data: {
-      fullName: data.fullName.trim(),
-      phone: data.phone?.trim() || "",
-      specialtyId: data.specialtyId,
-      isActive: true,
-    },
-  });
+  try {
+    const cleanLinkedUserId = data.linkedUserId?.trim() || null;
+    if (cleanLinkedUserId) {
+      const [existingDoc] = await db
+        .select({ id: doctors.id, fullName: doctors.fullName })
+        .from(doctors)
+        .where(eq(doctors.userId, cleanLinkedUserId))
+        .limit(1);
+      if (existingDoc) {
+        throw new Error(
+          `حساب المستخدم المختار مرتبط بالفعل بالطبيب (${existingDoc.fullName}).`
+        );
+      }
+    }
 
-  // ربط نسبة/قيمة العمولة الافتراضية بخدمات التخصص إن وُجدت
-  const specialtyServices = await prisma.service.findMany({
-    where: { specialtyId: data.specialtyId },
-  });
+    const [doctor] = await db
+      .insert(doctors)
+      .values({
+        fullName: data.fullName.trim(),
+        phone: data.phone?.trim() || '',
+        specialtyId: data.specialtyId,
+        userId: cleanLinkedUserId,
+        isActive: true,
+      })
+      .returning();
 
-  if (specialtyServices.length > 0 && Number(data.commissionValue) > 0) {
-    await prisma.doctorServiceRate.createMany({
-      data: specialtyServices.map((srv) => ({
-        doctorId: doctor.id,
-        serviceId: srv.id,
-        commissionType: data.commissionType as any,
-        commissionValue: Number(data.commissionValue),
-      })),
-      skipDuplicates: true,
-    });
+    const specialtyServices = await db
+      .select()
+      .from(services)
+      .where(eq(services.specialtyId, data.specialtyId));
+
+    if (specialtyServices.length > 0 && Number(data.commissionValue) > 0) {
+      await db.insert(doctorServiceRates).values(
+        specialtyServices.map((srv) => ({
+          doctorId: doctor.id,
+          serviceId: srv.id,
+          commissionType: data.commissionType || 'PERCENTAGE',
+          commissionValue: Number(data.commissionValue),
+        }))
+      );
+    }
+
+    if (data.userId) {
+      await logAudit({
+        userId: data.userId,
+        action: 'CREATE_DOCTOR',
+        entity: 'Doctor',
+        entityId: doctor.id,
+        newData: doctor,
+      });
+    }
+
+    revalidatePath('/dashboard/doctors');
+    revalidatePath('/dashboard/doctors/list');
+    revalidatePath('/dashboard/consultation');
+    revalidatePath('/dashboard/appointments');
+    revalidatePath('/dashboard/appointments/booking');
+    revalidatePath('/dashboard/invoices');
+    revalidatePath('/dashboard');
+    return doctor;
+  } catch (error) {
+    console.error('Database query failed:', error);
+    if (error instanceof Error && error.message.includes('مرتبط بالفعل')) {
+      throw error;
+    }
+    throw new Error('تعذر إضافة الطبيب. حاول مرة أخرى.', { cause: error });
   }
-
-  if (data.userId) {
-    await logAudit({
-      userId: data.userId,
-      action: 'CREATE_DOCTOR',
-      entity: 'Doctor',
-      entityId: doctor.id,
-      newData: doctor,
-    });
-  }
-
-  revalidatePath('/dashboard/doctors');
-  revalidatePath('/dashboard/appointments');
-  revalidatePath('/dashboard/invoices');
-  return doctor;
 }

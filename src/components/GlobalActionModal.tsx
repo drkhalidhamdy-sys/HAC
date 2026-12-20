@@ -2,11 +2,20 @@
 
 import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
+import { getAuthHeaders } from "@/lib/firebase";
+import type { ModalActionType } from "@/lib/quick-action-modal";
 import {
-  X, Loader2, AlertCircle, Search, Trash2
+  X, Loader2, AlertCircle, Search, Trash2, Receipt, CheckCircle2
 } from "lucide-react";
+import type {
+  DoctorFinanceSummary,
+  EmployeePayrollSummary,
+  SpecialExpenseTypeItem,
+} from "@/lib/special-expenses";
+import EmployeeSearchSelect from "@/components/EmployeeSearchSelect";
+import { filterAndRankByName } from "@/lib/name-search";
 
-export type ModalActionType = "patient" | "employee" | "invoice" | "appointment" | null;
+export type { ModalActionType };
 
 interface GlobalActionModalProps {
   actionType: ModalActionType;
@@ -30,6 +39,11 @@ export default function GlobalActionModal({
   const [servicesList, setServicesList] = useState<any[]>([]);
   const [appointmentsList, setAppointmentsList] = useState<any[]>([]);
   const [nursesList, setNursesList] = useState<any[]>([]);
+  const [expenseCategories, setExpenseCategories] = useState<any[]>([]);
+  const [safesList, setSafesList] = useState<any[]>([]);
+  const [expSpecialTypes, setExpSpecialTypes] = useState<SpecialExpenseTypeItem[]>([]);
+  const [expEmployees, setExpEmployees] = useState<EmployeePayrollSummary[]>([]);
+  const [expDoctors, setExpDoctors] = useState<DoctorFinanceSummary[]>([]);
 
   // حقول المريض
   const [patientName, setPatientName] = useState("");
@@ -60,73 +74,222 @@ export default function GlobalActionModal({
   const [invTaxRate, setInvTaxRate] = useState<number>(0);
   const [invDiscountValue, setInvDiscountValue] = useState<number>(0);
   const [invDiscountType, setInvDiscountType] = useState<"AMOUNT" | "PERCENT">("AMOUNT");
+  const [invPaidAmount, setInvPaidAmount] = useState<string>("");
   const [invNurse, setInvNurse] = useState("");
   const [invNotes, setInvNotes] = useState("");
 
-  // حقول الموعد
-  const [appPatientName, setAppPatientName] = useState("");
+  // حقول الكشف / الموعد الجديد
+  const [appPatientSearch, setAppPatientSearch] = useState("");
+  const [appSelectedPatientId, setAppSelectedPatientId] = useState("");
+  const [showAppPatientDropdown, setShowAppPatientDropdown] = useState(false);
   const [appPhone, setAppPhone] = useState("");
-  const [appDoctor, setAppDoctor] = useState("");
+  const [appDoctorId, setAppDoctorId] = useState("");
+  const [appTimeSlot, setAppTimeSlot] = useState("10:00 ص");
   const [appDate, setAppDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [appNotes, setAppNotes] = useState("");
+
+  // حقول المصروف الجديد
+  const [expSelectedSpecialId, setExpSelectedSpecialId] = useState("");
+  const [expSelectedDoctorId, setExpSelectedDoctorId] = useState("");
+  const [expSelectedEmployeeId, setExpSelectedEmployeeId] = useState("");
+  const [expOverrideCenterPct, setExpOverrideCenterPct] = useState("50");
+  const [expMainCatId, setExpMainCatId] = useState("");
+  const [expSubCatId, setExpSubCatId] = useState("");
+  const [expSafeId, setExpSafeId] = useState("");
+  const [expAmount, setExpAmount] = useState("");
+  const [expDate, setExpDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [expDescription, setExpDescription] = useState("");
 
   useEffect(() => {
     setError("");
-    if (actionType === "employee") {
-      fetch("/api/hr/departments")
-        .then((r) => r.json())
-        .then((data) => {
-          const list = Array.isArray(data) ? data : data.departments || [];
-          setDepartments(list);
-          if (list.length > 0 && !empDepartmentId) setEmpDepartmentId(list[0].id);
-        })
-        .catch(() => {});
+    let cancelled = false;
+
+    async function loadReferences() {
+      const authHeaders = await getAuthHeaders();
+      const safeJson = (r: Response) => (r.ok ? r.json() : null);
+
+      if (actionType === "employee") {
+        fetch("/api/hr/departments", { headers: authHeaders })
+          .then(safeJson)
+          .then((data) => {
+            if (cancelled || !data) return;
+            const list = Array.isArray(data) ? data : data.departments || [];
+            setDepartments(list);
+            if (list.length > 0 && !empDepartmentId) setEmpDepartmentId(list[0].id);
+          })
+          .catch(() => {});
+      }
+
+      if (actionType === "appointment") {
+        Promise.all([
+          fetch("/api/patients", { headers: authHeaders }).then(safeJson).catch(() => null),
+          fetch("/api/doctors", { headers: authHeaders }).then(safeJson).catch(() => null),
+        ]).then(([pts, docs]) => {
+          if (cancelled) return;
+          if (pts) setPatientsList(Array.isArray(pts) ? pts : pts.patients || []);
+          if (docs) {
+            const dList = Array.isArray(docs) ? docs : docs.doctors || [];
+            setDoctorsList(dList);
+            if (dList.length > 0 && !appDoctorId) {
+              setAppDoctorId(dList[0].id);
+            }
+          }
+        });
+      }
+
+      if (actionType === "expense") {
+        setExpSelectedSpecialId("");
+        fetch("/api/finance/expenses", { headers: authHeaders })
+          .then(safeJson)
+          .then((data) => {
+            if (cancelled || !data) return;
+            const cats = Array.isArray(data.categories) ? data.categories : [];
+            const safes = Array.isArray(data.safes) ? data.safes : [];
+            const specials = Array.isArray(data.specialExpenses) ? data.specialExpenses : [];
+            const emps = Array.isArray(data.employees) ? data.employees : [];
+            const docs = Array.isArray(data.doctors) ? data.doctors : [];
+            setExpenseCategories(cats);
+            setSafesList(safes);
+            setExpSpecialTypes(specials);
+            setExpEmployees(emps);
+            setExpDoctors(docs);
+            const firstMain = cats.find((c: any) => !c.parentId);
+            if (firstMain && !expMainCatId) setExpMainCatId(firstMain.id);
+            const firstSafe = safes.find((s: any) => s.isActive) || safes[0];
+            if (firstSafe && !expSafeId) setExpSafeId(firstSafe.id);
+            if (emps[0]?.id && !expSelectedEmployeeId) setExpSelectedEmployeeId(emps[0].id);
+            if (docs[0]?.id && !expSelectedDoctorId) setExpSelectedDoctorId(docs[0].id);
+          })
+          .catch(() => {});
+      }
+
+      if (actionType === "invoice") {
+        Promise.all([
+          fetch("/api/patients", { headers: authHeaders }).then(safeJson).catch(() => []),
+          fetch("/api/doctors", { headers: authHeaders }).then(safeJson).catch(() => []),
+          fetch("/api/services", { headers: authHeaders }).then(safeJson).catch(() => []),
+          fetch("/api/appointments", { headers: authHeaders }).then(safeJson).catch(() => []),
+          fetch("/api/hr/employees", { headers: authHeaders }).then(safeJson).catch(() => []),
+        ]).then(([pts, docs, srvs, apps, emps]) => {
+          if (cancelled) return;
+          setPatientsList(Array.isArray(pts) ? pts : pts?.patients || []);
+          setDoctorsList(Array.isArray(docs) ? docs : docs?.doctors || []);
+          const resolvedServices = Array.isArray(srvs) ? srvs : srvs?.services || [];
+          setServicesList(
+            resolvedServices.length > 0
+              ? resolvedServices
+              : [
+                  { id: "srv-1", name: "كشف استشاري", price: 300, specialty: "باطنة" },
+                  { id: "srv-2", name: "كشف أخصائي", price: 200, specialty: "جلدية" },
+                  { id: "srv-3", name: "استشارة / متابعة", price: 100, specialty: "عام" },
+                  { id: "srv-4", name: "جلسة علاجية / إجراءات", price: 250, specialty: "أسنان" },
+                ]
+          );
+          setAppointmentsList(Array.isArray(apps) ? apps : apps?.appointments || []);
+          const empArr = Array.isArray(emps) ? emps : emps?.employees || [];
+          setNursesList(
+            empArr.filter(
+              (e: any) =>
+                (e.role || e.jobTitle || "").includes("تمريض") ||
+                (e.role || e.jobTitle || "").includes("ممرض") ||
+                e.role === "NURSE"
+            )
+          );
+        });
+      }
     }
 
-    if (actionType === "invoice") {
-      Promise.all([
-        fetch("/api/patients").then((r) => r.json()).catch(() => []),
-        fetch("/api/doctors").then((r) => r.json()).catch(() => []),
-        fetch("/api/services").then((r) => r.json()).catch(() => []),
-        fetch("/api/appointments").then((r) => r.json()).catch(() => []),
-        fetch("/api/hr/employees").then((r) => r.json()).catch(() => []),
-      ]).then(([pts, docs, srvs, apps, emps]) => {
-        setPatientsList(Array.isArray(pts) ? pts : pts.patients || []);
-        setDoctorsList(Array.isArray(docs) ? docs : docs.doctors || []);
-        const resolvedServices = Array.isArray(srvs) ? srvs : srvs.services || [];
-        setServicesList(
-          resolvedServices.length > 0
-            ? resolvedServices
-            : [
-                { id: "srv-1", name: "كشف استشاري", price: 300, specialty: "باطنة" },
-                { id: "srv-2", name: "كشف أخصائي", price: 200, specialty: "جلدية" },
-                { id: "srv-3", name: "استشارة / متابعة", price: 100, specialty: "عام" },
-                { id: "srv-4", name: "جلسة علاجية / إجراءات", price: 250, specialty: "أسنان" },
-              ]
-        );
-        setAppointmentsList(Array.isArray(apps) ? apps : apps.appointments || []);
-        const empArr = Array.isArray(emps) ? emps : emps.employees || [];
-        setNursesList(
-          empArr.filter(
-            (e: any) =>
-              (e.role || e.jobTitle || "").includes("تمريض") ||
-              (e.role || e.jobTitle || "").includes("ممرض")
-          )
-        );
-      });
+    if (actionType) {
+      loadReferences();
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [actionType]);
 
   const filteredPatients = useMemo(() => {
-    const q = patientSearch.trim().toLowerCase();
-    if (!q) return patientsList.slice(0, 8);
-    return patientsList
-      .filter((p: any) => {
-        const n = (p.name || p.fullName || "").toLowerCase();
-        const ph = (p.phone || "").toLowerCase();
-        return n.includes(q) || ph.includes(q);
-      })
-      .slice(0, 8);
+    if (!patientSearch.trim()) return patientsList.slice(0, 8);
+    return filterAndRankByName(
+      patientsList,
+      patientSearch,
+      (p: any) => [p.name || p.fullName],
+      (p: any) => [p.phone, p.fileNumber]
+    ).slice(0, 8);
   }, [patientsList, patientSearch]);
+
+  const filteredAppPatients = useMemo(() => {
+    if (!appPatientSearch.trim()) return patientsList.slice(0, 8);
+    return filterAndRankByName(
+      patientsList,
+      appPatientSearch,
+      (p: any) => [p.name || p.fullName],
+      (p: any) => [p.phone, p.fileNumber]
+    ).slice(0, 8);
+  }, [patientsList, appPatientSearch]);
+
+  const expMainCategories = useMemo(
+    () => expenseCategories.filter((c: any) => !c.parentId),
+    [expenseCategories]
+  );
+
+  const expSubCategories = useMemo(
+    () => expenseCategories.filter((c: any) => c.parentId === expMainCatId),
+    [expenseCategories, expMainCatId]
+  );
+
+  const activeExpSpecialTypes = useMemo(
+    () => expSpecialTypes.filter((s) => s.isActive),
+    [expSpecialTypes]
+  );
+
+  const selectedExpSpecialType = useMemo(
+    () => expSpecialTypes.find((s) => s.id === expSelectedSpecialId) || null,
+    [expSpecialTypes, expSelectedSpecialId]
+  );
+
+  const selectedExpDoctorSummary = useMemo(
+    () => expDoctors.find((d) => d.id === expSelectedDoctorId) || null,
+    [expDoctors, expSelectedDoctorId]
+  );
+
+  const selectedExpEmployeeSummary = useMemo(
+    () => expEmployees.find((e) => e.id === expSelectedEmployeeId) || null,
+    [expEmployees, expSelectedEmployeeId]
+  );
+
+  const expNumericAmountPreview = Number(expAmount || 0);
+  const expEffectiveCenterPct = Math.min(
+    100,
+    Math.max(
+      0,
+      Number.isFinite(Number(expOverrideCenterPct))
+        ? Number(expOverrideCenterPct)
+        : selectedExpSpecialType?.centerSharePercent ?? 50
+    )
+  );
+  const expEffectiveDoctorPct = Number((100 - expEffectiveCenterPct).toFixed(2));
+  const expPreviewCenterShare = Number(
+    ((Math.max(0, expNumericAmountPreview) * expEffectiveCenterPct) / 100).toFixed(2)
+  );
+  const expPreviewDoctorShare = Number(
+    (Math.max(0, expNumericAmountPreview) - expPreviewCenterShare).toFixed(2)
+  );
+
+  const handleSelectExpSpecial = (nextId: string) => {
+    setExpSelectedSpecialId(nextId);
+    setError("");
+    const found = expSpecialTypes.find((s) => s.id === nextId);
+    if (found) {
+      setExpOverrideCenterPct(String(found.centerSharePercent));
+      if (!expSelectedDoctorId && expDoctors[0]?.id) {
+        setExpSelectedDoctorId(expDoctors[0].id);
+      }
+      if (!expSelectedEmployeeId && expEmployees[0]?.id) {
+        setExpSelectedEmployeeId(expEmployees[0].id);
+      }
+    }
+  };
 
   const specialties = useMemo(() => {
     const set = new Set<string>();
@@ -144,8 +307,35 @@ export default function GlobalActionModal({
 
   const filteredDoctors = useMemo(() => {
     if (!invSpecialty) return doctorsList;
-    return doctorsList.filter((d: any) => !d.specialty || d.specialty === invSpecialty);
+    return doctorsList.filter(
+      (d: any) => !d.specialty || String(d.specialty).trim() === invSpecialty.trim()
+    );
   }, [doctorsList, invSpecialty]);
+
+  const filteredServices = useMemo(() => {
+    const selectedDoc = doctorsList.find(
+      (d: any) => String(d.id) === String(invDoctorId)
+    );
+    const targetSpecName = (invSpecialty || selectedDoc?.specialty || "").trim();
+    const targetSpecId =
+      selectedDoc?.specialtyId &&
+      (!invSpecialty || String(selectedDoc.specialty || "").trim() === invSpecialty.trim())
+        ? String(selectedDoc.specialtyId)
+        : "";
+
+    if (!targetSpecName && !targetSpecId) return [];
+
+    return servicesList.filter((srv: any) => {
+      if (targetSpecId && srv.specialtyId && String(srv.specialtyId) === targetSpecId) {
+        return true;
+      }
+      const srvSpecName = String(srv.specialty || srv.specialtyName || "").trim();
+      if (targetSpecName && srvSpecName && srvSpecName === targetSpecName) {
+        return true;
+      }
+      return false;
+    });
+  }, [servicesList, doctorsList, invSpecialty, invDoctorId]);
 
   const totals = useMemo(() => {
     const subtotal = invItems.reduce((acc, item) => acc + item.price * item.qty, 0);
@@ -173,6 +363,31 @@ export default function GlobalActionModal({
       }
       return [...prev, { id: String(srv.id), name: srv.name, price: Number(srv.price || 0), qty: 1 }];
     });
+  };
+
+  const resetFormState = () => {
+    setPatientName("");
+    setPatientPhone("");
+    setPatientAge("");
+    setEmpName("");
+    setEmpPhone("");
+    setEmpSalary("");
+    setPatientSearch("");
+    setSelectedPatientId("");
+    setInvSpecialty("");
+    setInvDoctorId("");
+    setInvItems([]);
+    setInvPaidAmount("");
+    setInvNotes("");
+    setAppPatientSearch("");
+    setAppSelectedPatientId("");
+    setAppPhone("");
+    setAppNotes("");
+    setExpSelectedSpecialId("");
+    setExpOverrideCenterPct("50");
+    setExpAmount("");
+    setExpDescription("");
+    setExpSubCatId("");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -212,6 +427,17 @@ export default function GlobalActionModal({
         if (invItems.length === 0) throw new Error("يرجى إضافة خدمة واحدة على الأقل من القائمة");
         if (!invNurse.trim()) throw new Error("يرجى إدخال أو اختيار اسم التمريض");
 
+        const paidAmountNum =
+          invPaidAmount !== ""
+            ? Math.max(0, Number(invPaidAmount))
+            : totals.grandTotal;
+        const computedStatus =
+          paidAmountNum >= totals.grandTotal
+            ? "PAID"
+            : paidAmountNum > 0
+            ? "PARTIAL"
+            : "NEW";
+
         const selectedDoc = doctorsList.find((d: any) => String(d.id) === String(invDoctorId));
         endpoint = "/api/invoices";
         payload = {
@@ -228,25 +454,89 @@ export default function GlobalActionModal({
           discount: totals.discountAmount,
           tax: totals.taxAmount,
           totalAmount: totals.grandTotal,
+          paidAmount: paidAmountNum,
           amount: totals.grandTotal,
           nurseName: invNurse.trim(),
           notes: invNotes.trim(),
-          status: "PAID",
+          status: computedStatus,
         };
       } else if (actionType === "appointment") {
+        if (!appSelectedPatientId && (!appPatientSearch.trim() || !appPhone.trim())) {
+          throw new Error("يرجى اختيار مريض مسجل أو إدخال اسم المريض ورقم الهاتف");
+        }
+        const selectedDoc = doctorsList.find((d: any) => String(d.id) === String(appDoctorId));
         endpoint = "/api/appointments";
         payload = {
-          patientName: appPatientName,
-          patientPhone: appPhone,
-          doctorName: appDoctor,
+          patientId: appSelectedPatientId || undefined,
+          patientName: appPatientSearch.trim(),
+          patientPhone: appPhone.trim(),
+          doctorId: appDoctorId || undefined,
+          doctorName: selectedDoc?.name || selectedDoc?.fullName || "",
+          specialtyId: selectedDoc?.specialtyId || undefined,
+          appointmentDate: appDate,
           date: appDate,
+          timeSlot: appTimeSlot,
+          notes: appNotes.trim() || undefined,
           status: "SCHEDULED",
         };
+      } else if (actionType === "expense") {
+        const numericAmount = Number(expAmount);
+        if (!(numericAmount > 0)) throw new Error("يرجى إدخال مبلغ صحيح أكبر من الصفر");
+
+        if (selectedExpSpecialType) {
+          if (
+            selectedExpSpecialType.kind === "EMPLOYEE_ADVANCE" &&
+            !expSelectedEmployeeId
+          ) {
+            throw new Error("يرجى اختيار الموظف لصرف السلفة");
+          }
+          if (
+            (selectedExpSpecialType.kind === "DOCTOR_PAYOUT" ||
+              selectedExpSpecialType.kind === "SHARED_SPLIT") &&
+            !expSelectedDoctorId
+          ) {
+            throw new Error("يرجى اختيار الطبيب المرتبط بالمصروف");
+          }
+        } else {
+          if (!expMainCatId) throw new Error("يرجى اختيار البند الرئيسي للمصروف");
+          if (!expDescription.trim()) throw new Error("يرجى كتابة بيان / سبب المصروف");
+        }
+
+        endpoint = "/api/finance/expenses";
+        payload = selectedExpSpecialType
+          ? {
+              specialExpenseId: selectedExpSpecialType.id,
+              doctorId:
+                selectedExpSpecialType.kind !== "EMPLOYEE_ADVANCE"
+                  ? expSelectedDoctorId
+                  : undefined,
+              employeeId:
+                selectedExpSpecialType.kind === "EMPLOYEE_ADVANCE"
+                  ? expSelectedEmployeeId
+                  : undefined,
+              centerSharePercent:
+                selectedExpSpecialType.kind === "SHARED_SPLIT"
+                  ? expEffectiveCenterPct
+                  : undefined,
+              safeId: expSafeId || null,
+              amount: numericAmount,
+              expenseDate: expDate,
+              description: expDescription.trim(),
+            }
+          : {
+              categoryId: expMainCatId,
+              subCategoryId: expSubCatId || undefined,
+              safeId: expSafeId || null,
+              amount: numericAmount,
+              expenseDate: expDate,
+              description: expDescription.trim(),
+            };
       }
 
+      const authHeaders = await getAuthHeaders();
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify(payload),
       });
 
@@ -255,6 +545,7 @@ export default function GlobalActionModal({
         throw new Error(errData.error || errData.message || "تعذر حفظ البيانات، تأكد من الحقول المطلوبة");
       }
 
+      resetFormState();
       router.refresh();
       if (onSuccess) onSuccess();
       onClose();
@@ -271,16 +562,34 @@ export default function GlobalActionModal({
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-[24px] border border-slate-200 shadow-2xl w-full max-w-lg my-auto overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className={`bg-white rounded-3xl border border-slate-200 shadow-2xl w-full ${
+          actionType === "expense" ? "max-w-xl" : "max-w-lg"
+        } my-auto overflow-hidden animate-in fade-in zoom-in-95 duration-150`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-[#f8fafc]">
-          <h2 className="text-base font-black text-slate-800">
-            {actionType === "invoice" && "فاتورة جديدة"}
-            {actionType === "patient" && "تسجيل مريض جديد"}
-            {actionType === "employee" && "إضافة موظف جديد"}
-            {actionType === "appointment" && "حجز موعد جديد"}
-          </h2>
+        <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/70">
+          {actionType === "expense" ? (
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center">
+                <Receipt className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-black text-slate-900">
+                  إضافة مصروف جديد
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  تسجيل سند صرف وخصم القيمة من الخزينة المختارة
+                </p>
+              </div>
+            </div>
+          ) : (
+            <h2 className="text-base font-black text-slate-800">
+              {actionType === "invoice" && "فاتورة جديدة"}
+              {actionType === "patient" && "تسجيل مريض جديد"}
+              {actionType === "employee" && "إضافة موظف جديد"}
+              {actionType === "appointment" && "حجز كشف / موعد جديد"}
+            </h2>
+          )}
 
           <button
             type="button"
@@ -345,7 +654,27 @@ export default function GlobalActionModal({
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">التخصص</label>
                   <select
                     value={invSpecialty}
-                    onChange={(e) => setInvSpecialty(e.target.value)}
+                    onChange={(e) => {
+                      const nextSpec = e.target.value;
+                      setInvSpecialty(nextSpec);
+                      if (nextSpec && invDoctorId) {
+                        const doc = doctorsList.find(
+                          (d: any) => String(d.id) === String(invDoctorId)
+                        );
+                        if (doc?.specialty && String(doc.specialty).trim() !== nextSpec.trim()) {
+                          setInvDoctorId("");
+                        }
+                      }
+                      setInvItems((prev) =>
+                        prev.filter((item) => {
+                          const srv = servicesList.find(
+                            (s: any) => String(s.id) === String(item.id)
+                          );
+                          const srvSpec = String(srv?.specialty || srv?.specialtyName || "").trim();
+                          return nextSpec ? srvSpec === nextSpec.trim() : false;
+                        })
+                      );
+                    }}
                     className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold bg-[#f8fafc] outline-none focus:border-[#0284c7]"
                   >
                     <option value="">اختر التخصص</option>
@@ -360,7 +689,26 @@ export default function GlobalActionModal({
                   <select
                     required
                     value={invDoctorId}
-                    onChange={(e) => setInvDoctorId(e.target.value)}
+                    onChange={(e) => {
+                      const nextDocId = e.target.value;
+                      setInvDoctorId(nextDocId);
+                      const doc = doctorsList.find(
+                        (d: any) => String(d.id) === String(nextDocId)
+                      );
+                      if (doc?.specialty && String(doc.specialty).trim() !== invSpecialty.trim()) {
+                        const nextSpec = String(doc.specialty).trim();
+                        setInvSpecialty(nextSpec);
+                        setInvItems((prev) =>
+                          prev.filter((item) => {
+                            const srv = servicesList.find(
+                              (s: any) => String(s.id) === String(item.id)
+                            );
+                            const srvSpec = String(srv?.specialty || srv?.specialtyName || "").trim();
+                            return srvSpec === nextSpec;
+                          })
+                        );
+                      }
+                    }}
                     className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold bg-[#f8fafc] outline-none focus:border-[#0284c7]"
                   >
                     <option value="">اختر الطبيب</option>
@@ -401,19 +749,28 @@ export default function GlobalActionModal({
               </div>
 
               <div className="space-y-2">
-                <div className="flex justify-between items-center">
+                <div className="flex justify-between items-center gap-2">
                   <label className="text-xs font-bold text-slate-700">البنود</label>
                   <select
                     value=""
+                    disabled={!invSpecialty || filteredServices.length === 0}
                     onChange={(e) => handleAddServiceItem(e.target.value)}
-                    className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold bg-[#f8fafc] text-[#0284c7] outline-none focus:border-[#0284c7]"
+                    className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold bg-[#f8fafc] text-[#0284c7] outline-none focus:border-[#0284c7] disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    <option value="">+ إضافة من الخدمات</option>
-                    {servicesList.map((srv: any) => (
-                      <option key={srv.id} value={srv.id}>
-                        {srv.name} ({Number(srv.price || 0).toFixed(2)} EGP)
-                      </option>
-                    ))}
+                    {!invSpecialty ? (
+                      <option value="">اختر التخصص أولاً لعرض خدماته</option>
+                    ) : filteredServices.length === 0 ? (
+                      <option value="">لا توجد خدمات مسجلة لهذا التخصص</option>
+                    ) : (
+                      <>
+                        <option value="">+ إضافة من خدمات {invSpecialty}</option>
+                        {filteredServices.map((srv: any) => (
+                          <option key={srv.id} value={srv.id}>
+                            {srv.name} ({Number(srv.price || 0).toFixed(2)} EGP)
+                          </option>
+                        ))}
+                      </>
+                    )}
                   </select>
                 </div>
 
@@ -500,14 +857,29 @@ export default function GlobalActionModal({
                 </datalist>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">ملاحظات</label>
-                <textarea
-                  rows={2}
-                  value={invNotes}
-                  onChange={(e) => setInvNotes(e.target.value)}
-                  className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-xs outline-none focus:border-[#0284c7]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">المبلغ المدفوع (اتركه فارغاً للسداد الكامل)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={invPaidAmount}
+                    onChange={(e) => setInvPaidAmount(e.target.value)}
+                    placeholder={totals.grandTotal.toFixed(2)}
+                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#0284c7]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">ملاحظات</label>
+                  <input
+                    type="text"
+                    value={invNotes}
+                    onChange={(e) => setInvNotes(e.target.value)}
+                    placeholder="اختياري..."
+                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs outline-none focus:border-[#0284c7]"
+                  />
+                </div>
               </div>
 
               <div className="bg-[#f4f7f9] rounded-2xl p-4 space-y-1.5 text-xs">
@@ -647,30 +1019,80 @@ export default function GlobalActionModal({
 
           {actionType === "appointment" && (
             <>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">اسم المريض *</label>
-                <input
-                  type="text"
-                  required
-                  value={appPatientName}
-                  onChange={(e) => setAppPatientName(e.target.value)}
-                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#0284c7]"
-                />
+              <div className="relative">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">المريض *</label>
+                <div className="relative flex items-center">
+                  <Search className="w-4 h-4 text-slate-400 absolute right-3.5 pointer-events-none" />
+                  <input
+                    type="text"
+                    required
+                    value={appPatientSearch}
+                    onFocus={() => setShowAppPatientDropdown(true)}
+                    onChange={(e) => {
+                      setAppPatientSearch(e.target.value);
+                      setAppSelectedPatientId("");
+                      setShowAppPatientDropdown(true);
+                    }}
+                    placeholder="ابحث عن مريض مسجل أو اكتب اسماً جديداً..."
+                    className="w-full border-2 border-slate-200 focus:border-[#0284c7] rounded-xl pr-10 pl-3.5 py-2.5 text-xs font-bold outline-none transition"
+                  />
+                </div>
+                {showAppPatientDropdown && filteredAppPatients.length > 0 && (
+                  <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-lg max-h-40 overflow-y-auto">
+                    {filteredAppPatients.map((p: any) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setAppPatientSearch(p.name || p.fullName);
+                          setAppSelectedPatientId(p.id);
+                          setAppPhone(p.phone || "");
+                          setShowAppPatientDropdown(false);
+                        }}
+                        className="w-full text-right px-3.5 py-2 text-xs hover:bg-[#dff0fc]/50 flex justify-between items-center border-b border-slate-50 last:border-0 cursor-pointer"
+                      >
+                        <span className="font-bold text-slate-800">{p.name || p.fullName}</span>
+                        <span className="text-slate-400 font-mono">{p.phone || ""}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">رقم الهاتف *</label>
                   <input
                     type="tel"
-                    required
+                    required={!appSelectedPatientId}
                     dir="ltr"
                     value={appPhone}
                     onChange={(e) => setAppPhone(e.target.value)}
+                    placeholder="01xxxxxxxxx"
                     className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs font-mono text-left outline-none focus:border-[#0284c7]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">تاريخ الموعد *</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">الطبيب المعالج *</label>
+                  <select
+                    required
+                    value={appDoctorId}
+                    onChange={(e) => setAppDoctorId(e.target.value)}
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-xs font-bold bg-white outline-none focus:border-[#0284c7]"
+                  >
+                    <option value="">اختر الطبيب</option>
+                    {doctorsList.map((d: any) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name || d.fullName} {d.specialty ? `(${d.specialty})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">تاريخ الكشف *</label>
                   <input
                     type="date"
                     required
@@ -679,36 +1101,502 @@ export default function GlobalActionModal({
                     className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#0284c7]"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">الفترة / الموعد</label>
+                  <input
+                    type="text"
+                    value={appTimeSlot}
+                    onChange={(e) => setAppTimeSlot(e.target.value)}
+                    placeholder="10:00 ص"
+                    className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#0284c7]"
+                  />
+                </div>
               </div>
+
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">الطبيب المعالج</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">ملاحظات الكشف</label>
                 <input
                   type="text"
-                  value={appDoctor}
-                  onChange={(e) => setAppDoctor(e.target.value)}
+                  value={appNotes}
+                  onChange={(e) => setAppNotes(e.target.value)}
+                  placeholder="اختياري..."
                   className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#0284c7]"
                 />
               </div>
             </>
           )}
 
-          <div className="flex items-center gap-3 pt-3 border-t border-slate-100">
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-6 py-2.5 rounded-xl text-xs font-black bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-60 text-white flex items-center gap-1.5 shadow-xs transition cursor-pointer"
-            >
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-              {actionType === "invoice" ? "إنشاء الفاتورة" : "حفظ البيانات"}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
-            >
-              إلغاء
-            </button>
-          </div>
+          {actionType === "expense" && (
+            <>
+              {/* Main Category (Regular + Special Expenses) & Sub Category */}
+              <div
+                className={`grid grid-cols-1 ${
+                  selectedExpSpecialType ? "" : "sm:grid-cols-2"
+                } gap-4`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label className="text-xs font-bold text-slate-700">
+                      البند الرئيسي *
+                    </label>
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          router.push("/dashboard/invoices/expenses");
+                        }}
+                        className="text-[11px] font-bold text-[#0284c7] hover:underline cursor-pointer"
+                      >
+                        + إدارة البنود
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          router.push("/dashboard/invoices/expenses");
+                        }}
+                        className="text-[11px] font-bold text-[#0284c7] hover:underline cursor-pointer"
+                      >
+                        + المصروفات الخاصة
+                      </button>
+                    </div>
+                  </div>
+                  <select
+                    required
+                    value={
+                      expSelectedSpecialId
+                        ? `special:${expSelectedSpecialId}`
+                        : expMainCatId
+                          ? `cat:${expMainCatId}`
+                          : ""
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val.startsWith("special:")) {
+                        handleSelectExpSpecial(val.slice("special:".length));
+                      } else if (val.startsWith("cat:")) {
+                        handleSelectExpSpecial("");
+                        setExpMainCatId(val.slice("cat:".length));
+                        setExpSubCatId("");
+                      } else {
+                        handleSelectExpSpecial("");
+                        setExpMainCatId("");
+                        setExpSubCatId("");
+                      }
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0284c7] outline-none text-sm font-semibold text-slate-800"
+                  >
+                    <optgroup label="المصروفات المعتادة">
+                      {expMainCategories.map((c: any) => (
+                        <option key={c.id} value={`cat:${c.id}`}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                    {activeExpSpecialTypes.length > 0 && (
+                      <optgroup label="المصروفات الخاصة">
+                        {activeExpSpecialTypes.map((sp) => (
+                          <option key={sp.id} value={`special:${sp.id}`}>
+                            {sp.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                </div>
+
+                {!selectedExpSpecialType && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      البند الفرعي
+                    </label>
+                    <select
+                      value={expSubCatId}
+                      onChange={(e) => setExpSubCatId(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0284c7] outline-none text-sm font-semibold text-slate-800"
+                    >
+                      <option value="">بدون</option>
+                      {expSubCategories.map((sub: any) => (
+                        <option key={sub.id} value={sub.id}>
+                          {sub.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* Dynamic Special Expense Contextual Controls */}
+              {selectedExpSpecialType && (
+                <div className="p-4 rounded-2xl bg-[#f8fafc] border border-slate-200 space-y-3">
+                  {selectedExpSpecialType.kind === "EMPLOYEE_ADVANCE" && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                          الموظف *
+                        </label>
+                        <EmployeeSearchSelect
+                          employees={expEmployees}
+                          value={expSelectedEmployeeId}
+                          onChange={(empId) => setExpSelectedEmployeeId(empId)}
+                          placeholder="اختر الموظف من القائمة أو ابحث بالاسم..."
+                          showSalaryHint
+                          size="md"
+                        />
+                      </div>
+
+                      {selectedExpEmployeeSummary && (
+                        <div className="grid grid-cols-3 gap-2 text-center bg-white rounded-xl border border-slate-200/80 p-2.5">
+                          <div>
+                            <div className="text-[10px] text-slate-500 font-semibold">
+                              الراتب الأساسي
+                            </div>
+                            <div
+                              className="text-xs font-black text-slate-900 font-mono mt-0.5 tabular-nums"
+                              dir="ltr"
+                            >
+                              EGP {selectedExpEmployeeSummary.baseSalary.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                            </div>
+                          </div>
+                          <div className="border-x border-slate-100">
+                            <div className="text-[10px] text-slate-500 font-semibold">
+                              سلف هذا الشهر
+                            </div>
+                            <div
+                              className="text-xs font-black text-amber-600 font-mono mt-0.5 tabular-nums"
+                              dir="ltr"
+                            >
+                              EGP {selectedExpEmployeeSummary.currentMonthAdvances.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] text-slate-500 font-semibold">
+                              صافي بعد السلفة
+                            </div>
+                            <div
+                              className={`text-xs font-black font-mono mt-0.5 tabular-nums ${
+                                selectedExpEmployeeSummary.remainingSalary -
+                                  Math.max(0, expNumericAmountPreview) <
+                                0
+                                  ? "text-rose-600"
+                                  : "text-emerald-600"
+                              }`}
+                              dir="ltr"
+                            >
+                              EGP{" "}
+                              {(
+                                selectedExpEmployeeSummary.remainingSalary -
+                                Math.max(0, expNumericAmountPreview)
+                              ).toLocaleString("en-US", {
+                                minimumFractionDigits: 2,
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {selectedExpSpecialType.kind === "DOCTOR_PAYOUT" && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                          الطبيب *
+                        </label>
+                        <select
+                          value={expSelectedDoctorId}
+                          onChange={(e) => setExpSelectedDoctorId(e.target.value)}
+                          required
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white focus:border-[#0284c7] outline-none text-sm font-semibold text-slate-800"
+                        >
+                          {expDoctors.length === 0 ? (
+                            <option value="">لا يوجد أطباء</option>
+                          ) : (
+                            expDoctors.map((doc) => (
+                              <option key={doc.id} value={doc.id}>
+                                د. {doc.fullName}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </div>
+
+                      {selectedExpDoctorSummary && (
+                        <div className="bg-white rounded-xl border border-slate-200/80 p-3 space-y-2.5">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                            <div>
+                              <div className="text-[10px] text-slate-500 font-semibold">
+                                إجمالي الإيراد
+                              </div>
+                              <div
+                                className="text-xs font-black text-slate-900 font-mono mt-0.5 tabular-nums"
+                                dir="ltr"
+                              >
+                                EGP {selectedExpDoctorSummary.totalRevenue.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] text-slate-500 font-semibold">
+                                نسبة الطبيب
+                              </div>
+                              <div className="text-xs font-black text-[#0284c7] font-mono mt-0.5 tabular-nums">
+                                {selectedExpDoctorSummary.commissionRate}%
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] text-slate-500 font-semibold">
+                                المستحق المكتسب
+                              </div>
+                              <div
+                                className="text-xs font-black text-emerald-700 font-mono mt-0.5 tabular-nums"
+                                dir="ltr"
+                              >
+                                EGP {selectedExpDoctorSummary.doctorEarnedShare.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] text-slate-500 font-semibold">
+                                خصومات ودفعات
+                              </div>
+                              <div
+                                className="text-xs font-black text-rose-600 font-mono mt-0.5 tabular-nums"
+                                dir="ltr"
+                              >
+                                EGP{" "}
+                                {(
+                                  selectedExpDoctorSummary.totalDoctorExpensesShare +
+                                  selectedExpDoctorSummary.totalPaidOut
+                                ).toLocaleString("en-US", {
+                                  minimumFractionDigits: 2,
+                                })}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                            <div className="text-xs font-bold text-slate-700">
+                              صافي المستحق للصرف:{" "}
+                              <span
+                                className="font-mono font-black text-[#0284c7] tabular-nums"
+                                dir="ltr"
+                              >
+                                EGP {selectedExpDoctorSummary.netBalanceDue.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                              </span>
+                            </div>
+                            {selectedExpDoctorSummary.netBalanceDue > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpAmount(
+                                    String(selectedExpDoctorSummary.netBalanceDue)
+                                  )
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-[#dff0fc] hover:bg-[#cde7fa] text-[#0369a1] text-[11px] font-bold transition cursor-pointer"
+                              >
+                                تعبئة صافي المستحق
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {selectedExpSpecialType.kind === "SHARED_SPLIT" && (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                            الطبيب *
+                          </label>
+                          <select
+                            value={expSelectedDoctorId}
+                            onChange={(e) => setExpSelectedDoctorId(e.target.value)}
+                            required
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:border-[#0284c7] outline-none text-xs font-semibold text-slate-800"
+                          >
+                            {expDoctors.length === 0 ? (
+                              <option value="">لا يوجد أطباء</option>
+                            ) : (
+                              expDoctors.map((doc) => (
+                                <option key={doc.id} value={doc.id}>
+                                  د. {doc.fullName}
+                                </option>
+                              ))
+                            )}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                            نسبة تحمل المركز (%) — الطبيب {expEffectiveDoctorPct}%
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="0.5"
+                            value={expOverrideCenterPct}
+                            onChange={(e) => setExpOverrideCenterPct(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:border-[#0284c7] outline-none text-xs font-black text-slate-800 font-mono"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-center bg-white rounded-xl border border-slate-200/80 p-2.5">
+                        <div>
+                          <div className="text-[10px] text-slate-500 font-semibold">
+                            يتحمله المركز ({expEffectiveCenterPct}%)
+                          </div>
+                          <div
+                            className="text-xs font-black text-[#0284c7] font-mono mt-0.5 tabular-nums"
+                            dir="ltr"
+                          >
+                            EGP {expPreviewCenterShare.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                          </div>
+                        </div>
+                        <div className="border-r border-slate-100">
+                          <div className="text-[10px] text-slate-500 font-semibold">
+                            يُخصم من الطبيب ({expEffectiveDoctorPct}%)
+                          </div>
+                          <div
+                            className="text-xs font-black text-rose-600 font-mono mt-0.5 tabular-nums"
+                            dir="ltr"
+                          >
+                            EGP {expPreviewDoctorShare.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* Safe */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  الخزينة المصروف منها
+                </label>
+                <select
+                  value={expSafeId}
+                  onChange={(e) => setExpSafeId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0284c7] outline-none text-sm font-semibold text-slate-800"
+                >
+                  {safesList
+                    .filter((s: any) => s.isActive)
+                    .map((s: any) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({Number(s.currentBalance ?? 0).toLocaleString()} ج.م)
+                      </option>
+                    ))}
+                  <option value="">بدون خصم من خزينة</option>
+                </select>
+              </div>
+
+              {/* Amount & Date */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    المبلغ (ج.م) *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={expAmount}
+                    onChange={(e) => setExpAmount(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0284c7] outline-none text-sm font-black text-rose-700"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    تاريخ المصروف *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={expDate}
+                    onChange={(e) => setExpDate(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0284c7] outline-none text-sm font-semibold text-slate-800"
+                  />
+                </div>
+              </div>
+
+              {/* Description */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  {selectedExpSpecialType
+                    ? "ملاحظات إضافية (اختياري)"
+                    : "البيان / سبب الصرف *"}
+                </label>
+                <textarea
+                  rows={2}
+                  required={!selectedExpSpecialType}
+                  value={expDescription}
+                  onChange={(e) => setExpDescription(e.target.value)}
+                  placeholder={
+                    selectedExpSpecialType?.kind === "EMPLOYEE_ADVANCE"
+                      ? "مثال: سلفة تخصم من راتب الشهر الحالي"
+                      : selectedExpSpecialType?.kind === "DOCTOR_PAYOUT"
+                        ? "مثال: تصفية حساب عيادة الأسبوع الأول"
+                        : selectedExpSpecialType?.kind === "SHARED_SPLIT"
+                          ? "مثال: فاتورة معمل أسنان رقم 42"
+                          : "مثال: سداد فاتورة الكهرباء لشهر ديسمبر أو شراء مستلزمات تعقيم"
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0284c7] outline-none text-sm font-semibold text-slate-800 resize-none"
+                />
+              </div>
+            </>
+          )}
+
+          {actionType === "expense" ? (
+            <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="px-6 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 transition shadow-sm cursor-pointer"
+              >
+                {loading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4" />
+                )}
+                {loading ? "جاري الحفظ..." : "اعتماد وصرف المصروف"}
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 pt-3 border-t border-slate-100">
+              <button
+                type="submit"
+                disabled={loading}
+                className="px-6 py-2.5 rounded-xl text-xs font-black bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-60 text-white flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+              >
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                {actionType === "invoice"
+                  ? "إنشاء الفاتورة"
+                  : actionType === "appointment"
+                  ? "تأكيد حجز الكشف"
+                  : "حفظ البيانات"}
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
+          )}
         </form>
       </div>
     </div>

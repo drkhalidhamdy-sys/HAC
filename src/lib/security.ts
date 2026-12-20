@@ -1,18 +1,16 @@
-import { PrismaClient, RoleType } from '@prisma/client';
+import { db } from '@/db/index.ts';
+import { auditLogs, deletedLogs } from '@/db/schema.ts';
 
-const globalForPrisma = global as unknown as { prisma: PrismaClient };
+export type RoleType =
+  | 'SUPER_ADMIN'
+  | 'MANAGER'
+  | 'RECEPTIONIST'
+  | 'ACCOUNTANT'
+  | 'DOCTOR'
+  | 'NURSE'
+  | 'STOREKEEPER'
+  | 'HR_OFFICER';
 
-export const prisma =
-  globalForPrisma.prisma ||
-  new PrismaClient({
-    log: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
-  });
-
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma;
-
-// ============================================================================
-// 1. مصفوفة الصلاحيات الحرجة (Critical RBAC Guard)
-// ============================================================================
 export const CRITICAL_PERMISSIONS = {
   CREATE_REFUND: ['SUPER_ADMIN'] as const,
   REOPEN_SAFE: ['SUPER_ADMIN'] as const,
@@ -21,7 +19,7 @@ export const CRITICAL_PERMISSIONS = {
 
 export type CriticalAction = keyof typeof CRITICAL_PERMISSIONS;
 
-export function enforceCriticalPermission(userRole: RoleType, action: CriticalAction) {
+export function enforceCriticalPermission(userRole: string, action: CriticalAction) {
   const allowedRoles: readonly string[] = CRITICAL_PERMISSIONS[action];
   if (!allowedRoles.includes(userRole)) {
     throw new Error(
@@ -30,9 +28,6 @@ export function enforceCriticalPermission(userRole: RoleType, action: CriticalAc
   }
 }
 
-// ============================================================================
-// 2. محرك سجل التدقيق والرقابة (Immutable Audit Trail)
-// ============================================================================
 export async function logAudit(params: {
   userId: string;
   action: string;
@@ -41,21 +36,26 @@ export async function logAudit(params: {
   oldData?: any;
   newData?: any;
 }) {
-  return prisma.auditLog.create({
-    data: {
-      userId: params.userId,
-      action: params.action,
-      entity: params.entity,
-      entityId: params.entityId,
-      oldData: params.oldData ?? undefined,
-      newData: params.newData ?? undefined,
-    },
-  });
+  if (!params.userId) return null;
+  try {
+    const [entry] = await db
+      .insert(auditLogs)
+      .values({
+        userId: params.userId,
+        action: params.action,
+        entity: params.entity,
+        entityId: params.entityId,
+        oldData: params.oldData ?? null,
+        newData: params.newData ?? null,
+      })
+      .returning();
+    return entry;
+  } catch (error) {
+    console.error('Database audit log failed:', error);
+    return null;
+  }
 }
 
-// ============================================================================
-// 3. محرك سجل الحذف الآمن (Safe Delete & Recycle Log)
-// ============================================================================
 export async function logDeletion(params: {
   userId: string;
   entity: string;
@@ -63,13 +63,21 @@ export async function logDeletion(params: {
   snapshot: any;
   reason?: string;
 }) {
-  return prisma.deletedLog.create({
-    data: {
-      userId: params.userId,
-      entity: params.entity,
-      entityId: params.entityId,
-      snapshot: params.snapshot,
-      reason: params.reason ?? 'حذف من النظام',
-    },
-  });
+  if (!params.userId) return null;
+  try {
+    const [entry] = await db
+      .insert(deletedLogs)
+      .values({
+        userId: params.userId,
+        entity: params.entity,
+        entityId: params.entityId,
+        snapshot: params.snapshot ?? {},
+        reason: params.reason ?? 'حذف من النظام',
+      })
+      .returning();
+    return entry;
+  } catch (error) {
+    console.error('Database deletion log failed:', error);
+    return null;
+  }
 }

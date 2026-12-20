@@ -1,8 +1,7 @@
 'use client';
 
 import { useState } from "react";
-import Link from "next/link";
-import { ArrowRight, Sparkles, Send } from "lucide-react";
+import { Sparkles, Send } from "lucide-react";
 
 export default function AiCopilotPage() {
   const [prompt, setPrompt] = useState("");
@@ -30,14 +29,10 @@ export default function AiCopilotPage() {
 
   return (
     <div className="p-6 w-full space-y-6">
-      <Link href="/dashboard/ai" className="text-xs font-bold text-teal-700 hover:underline flex items-center gap-1">
-        <ArrowRight className="w-4 h-4" /> العودة إلى المساعد الذكي
-      </Link>
-
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
         <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
           <Sparkles className="w-6 h-6 text-teal-600" />
-          المساعد الذكي للمركز الطبي (AI Copilot)
+          المساعد الذكي للمركز الطبي
         </h1>
 
         <div className="bg-slate-50 rounded-2xl p-4 space-y-3 max-h-[380px] overflow-y-auto">

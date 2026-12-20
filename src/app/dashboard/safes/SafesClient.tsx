@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   createSafe,
   recordSafeMovement,
@@ -50,6 +51,7 @@ export default function SafesClient({
   currentUserId: string;
   currentUserRole: string;
 }) {
+  const router = useRouter();
   // حالة إنشاء خزينة جديدة
   const [safeName, setSafeName] = useState('');
   const [safeType, setSafeType] = useState<'CASH' | 'BANK' | 'POS'>('CASH');
@@ -57,6 +59,12 @@ export default function SafesClient({
 
   // حالة تسجيل حركة مالية
   const [selectedSafeId, setSelectedSafeId] = useState(initialSafes[0]?.id || '');
+
+  useEffect(() => {
+    if (!selectedSafeId && initialSafes.length > 0) {
+      setSelectedSafeId(initialSafes[0].id);
+    }
+  }, [initialSafes, selectedSafeId]);
   const [moveType, setMoveType] = useState<'DEPOSIT' | 'WITHDRAWAL'>('DEPOSIT');
   const [moveAmount, setMoveAmount] = useState('');
   const [moveDesc, setMoveDesc] = useState('');
@@ -79,15 +87,17 @@ export default function SafesClient({
     setLoading(true);
     setMessage(null);
     try {
-      await createSafe({
+      const created = await createSafe({
         name: safeName,
         type: safeType,
         initialBalance: Number(initialBalance),
         userId: currentUserId,
       });
+      if (!selectedSafeId && created?.id) setSelectedSafeId(created.id);
       setSafeName('');
       setInitialBalance('0');
       setMessage({ type: 'success', text: 'تم إنشاء الخزينة وتوثيق رصيدها الافتتاحي بنجاح.' });
+      router.refresh();
     } catch (err: any) {
       setMessage({ type: 'error', text: err.message });
     } finally {
@@ -110,6 +120,7 @@ export default function SafesClient({
       setMoveAmount('');
       setMoveDesc('');
       setMessage({ type: 'success', text: 'تم تسجيل القيد المالي وتحديث رصيد الخزينة بنجاح.' });
+      router.refresh();
     } catch (err: any) {
       setMessage({ type: 'error', text: err.message });
     } finally {
@@ -137,6 +148,7 @@ export default function SafesClient({
           ? 'الجرد مطابق تماماً للرصيد الدفتري (0.00).'
           : `تنبيه: يوجد فرق جرد بمقدار ${res.variance > 0 ? '+' : ''}${res.variance.toFixed(2)}.`;
       setMessage({ type: 'success', text: `تم إغلاق الخزينة بنجاح. ${varianceText}` });
+      router.refresh();
     } catch (err: any) {
       setMessage({ type: 'error', text: err.message });
     } finally {
@@ -158,6 +170,7 @@ export default function SafesClient({
       setReopeningSafeId(null);
       setReopenReason('');
       setMessage({ type: 'success', text: 'تم إعادة فتح الخزينة بصلاحية المدير العام وتوثيق السبب.' });
+      router.refresh();
     } catch (err: any) {
       setMessage({ type: 'error', text: err.message });
     } finally {

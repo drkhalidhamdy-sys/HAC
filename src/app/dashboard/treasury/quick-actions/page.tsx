@@ -1,5 +1,5 @@
 import QuickActionsGridView from "@/components/QuickActionsGridView";
 
 export default function ModuleQuickActionsPage() {
-  return <QuickActionsGridView moduleId="safes" />;
+  return <QuickActionsGridView moduleId="invoices" />;
 }

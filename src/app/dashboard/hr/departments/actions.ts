@@ -1,8 +1,13 @@
 'use server';
 
-import { prisma } from "@/lib/security";
-import { Prisma } from "@prisma/client";
+import { db } from "@/db/index.ts";
+import { centerSettings, departments } from "@/db/schema.ts";
+import { desc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import {
+  sanitizeJobPositions,
+  type DepartmentJobPosition,
+} from "@/lib/job-duties";
 
 const INITIAL_DEPARTMENTS = [
   { id: "dept-1", name: "الاستقبال وخدمة العملاء", managerName: "مشرف الاستقبال", description: "استقبال المرضى وتنظيم المواعيد" },
@@ -13,33 +18,40 @@ const INITIAL_DEPARTMENTS = [
 ];
 
 export async function getDepartmentsList() {
-  const models = Prisma.dmmf.datamodel.models;
-  const deptModel = models.find((m) => m.name === "Department");
+  try {
+    const rows = await db
+      .select()
+      .from(departments)
+      .orderBy(desc(departments.createdAt));
 
-  if (deptModel) {
-    try {
-      const rows = await (prisma as any).department.findMany({
-        orderBy: { createdAt: "desc" },
-      });
-      if (rows.length > 0) return rows;
-    } catch {}
-  }
-
-  const settingModel = models.find((m) => m.name === "SystemSetting" || m.name === "Setting");
-  if (settingModel) {
-    const delegate = settingModel.name.charAt(0).toLowerCase() + settingModel.name.slice(1);
-    try {
-      const rec = await (prisma as any)[delegate].findUnique({
-        where: { key: "HR_DEPARTMENTS" },
-      });
-      if (rec?.value) {
-        const parsed = JSON.parse(rec.value);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {}
+    if (rows.length > 0) return rows;
+  } catch (error) {
+    console.error("Failed to fetch departments:", error);
   }
 
   return INITIAL_DEPARTMENTS;
+}
+
+export async function getJobPositionsList(): Promise<DepartmentJobPosition[]> {
+  try {
+    const [row] = await db
+      .select({ printTemplates: centerSettings.printTemplates })
+      .from(centerSettings)
+      .where(eq(centerSettings.id, "default"))
+      .limit(1);
+
+    const templates =
+      row?.printTemplates &&
+      typeof row.printTemplates === "object" &&
+      !Array.isArray(row.printTemplates)
+        ? (row.printTemplates as Record<string, unknown>)
+        : {};
+
+    return sanitizeJobPositions(templates.hrJobPositions);
+  } catch (error) {
+    console.error("Failed to fetch job positions:", error);
+    return sanitizeJobPositions(undefined);
+  }
 }
 
 export async function createDepartmentAction(input: {
@@ -49,40 +61,125 @@ export async function createDepartmentAction(input: {
 }) {
   if (!input.name.trim()) throw new Error("يرجى إدخال اسم القسم");
 
-  const models = Prisma.dmmf.datamodel.models;
-  const deptModel = models.find((m) => m.name === "Department");
-
-  if (deptModel) {
-    const fields = deptModel.fields.map((f) => f.name);
-    const data: any = { name: input.name.trim() };
-    if (fields.includes("managerName")) data.managerName = input.managerName?.trim() || "";
-    if (fields.includes("description")) data.description = input.description?.trim() || "";
-    await (prisma as any).department.create({ data });
-  } else {
-    const current = await getDepartmentsList();
-    const updated = [
-      {
-        id: "dept-" + Date.now(),
-        name: input.name.trim(),
-        managerName: input.managerName?.trim() || "",
-        description: input.description?.trim() || "",
-      },
-      ...current,
-    ];
-
-    const settingModel = models.find((m) => m.name === "SystemSetting" || m.name === "Setting");
-    if (settingModel) {
-      const delegate = settingModel.name.charAt(0).toLowerCase() + settingModel.name.slice(1);
-      await (prisma as any)[delegate].upsert({
-        where: { key: "HR_DEPARTMENTS" },
-        update: { value: JSON.stringify(updated) },
-        create: { key: "HR_DEPARTMENTS", value: JSON.stringify(updated) },
-      });
-    }
+  try {
+    await db.insert(departments).values({
+      name: input.name.trim(),
+      managerName: input.managerName?.trim() || "",
+      description: input.description?.trim() || "",
+    });
+  } catch (error) {
+    console.error("Failed to create department:", error);
+    throw new Error("تعذر إضافة القسم");
   }
 
   revalidatePath("/dashboard/hr/departments");
   revalidatePath("/dashboard/hr");
+  revalidatePath("/dashboard/hr/employees");
+  revalidatePath("/dashboard/hr/job-duties");
+  return { success: true };
+}
+
+export async function createJobPositionAction(input: {
+  departmentName: string;
+  title: string;
+}) {
+  const departmentName = input.departmentName.trim();
+  const title = input.title.trim();
+  if (!departmentName) throw new Error("يرجى اختيار القسم أولاً");
+  if (!title) throw new Error("يرجى إدخال اسم الوظيفة");
+
+  const [existing] = await db
+    .select()
+    .from(centerSettings)
+    .where(eq(centerSettings.id, "default"))
+    .limit(1);
+
+  const existingTemplates =
+    existing?.printTemplates &&
+    typeof existing.printTemplates === "object" &&
+    !Array.isArray(existing.printTemplates)
+      ? (existing.printTemplates as Record<string, unknown>)
+      : {};
+
+  const prevList = sanitizeJobPositions(existingTemplates.hrJobPositions);
+  const alreadyExists = prevList.some(
+    (p) => p.departmentName === departmentName && p.title === title
+  );
+  if (alreadyExists) {
+    throw new Error("هذه الوظيفة مضافة بالفعل داخل هذا القسم");
+  }
+
+  const created: DepartmentJobPosition = {
+    id: crypto.randomUUID(),
+    departmentName,
+    title,
+    createdAt: new Date().toISOString(),
+  };
+
+  const nextTemplates = {
+    ...existingTemplates,
+    hrJobPositions: [created, ...prevList],
+  };
+
+  if (existing) {
+    await db
+      .update(centerSettings)
+      .set({ printTemplates: nextTemplates, updatedAt: new Date() })
+      .where(eq(centerSettings.id, "default"));
+  } else {
+    await db.insert(centerSettings).values({
+      id: "default",
+      centerName: "المركز الطبي المتكامل",
+      printTemplates: nextTemplates,
+    });
+  }
+
+  revalidatePath("/dashboard/hr/departments");
+  revalidatePath("/dashboard/hr/job-duties");
+  revalidatePath("/dashboard/hr/employees");
+  return { success: true, position: created };
+}
+
+export async function deleteJobPositionAction(id: string) {
+  const cleanId = id.trim();
+  if (!cleanId) throw new Error("معرف الوظيفة مطلوب");
+
+  const [existing] = await db
+    .select()
+    .from(centerSettings)
+    .where(eq(centerSettings.id, "default"))
+    .limit(1);
+
+  const existingTemplates =
+    existing?.printTemplates &&
+    typeof existing.printTemplates === "object" &&
+    !Array.isArray(existing.printTemplates)
+      ? (existing.printTemplates as Record<string, unknown>)
+      : {};
+
+  const prevList = sanitizeJobPositions(existingTemplates.hrJobPositions);
+  const nextList = prevList.filter((p) => p.id !== cleanId);
+
+  const nextTemplates = {
+    ...existingTemplates,
+    hrJobPositions: nextList,
+  };
+
+  if (existing) {
+    await db
+      .update(centerSettings)
+      .set({ printTemplates: nextTemplates, updatedAt: new Date() })
+      .where(eq(centerSettings.id, "default"));
+  } else {
+    await db.insert(centerSettings).values({
+      id: "default",
+      centerName: "المركز الطبي المتكامل",
+      printTemplates: nextTemplates,
+    });
+  }
+
+  revalidatePath("/dashboard/hr/departments");
+  revalidatePath("/dashboard/hr/job-duties");
   revalidatePath("/dashboard/hr/employees");
   return { success: true };
 }

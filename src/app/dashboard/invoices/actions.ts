@@ -1,8 +1,14 @@
 'use server';
 
-import { prisma } from "@/lib/security";
-import { Prisma } from "@prisma/client";
+import { db } from "@/db/index.ts";
+import { invoices, patients, safes } from "@/db/schema.ts";
+import { eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { lockDoctorInvoiceEarnings } from "@/lib/doctor-earnings";
+import {
+  generateNextInvoiceNumber,
+  generateNextPatientFileNumber,
+} from "@/lib/numbering";
 
 export async function createInvoiceAction(input: {
   patientId?: string;
@@ -24,55 +30,72 @@ export async function createInvoiceAction(input: {
   const paidAmount = Math.max(0, Number(input.paidAmount || 0));
   const status = paidAmount >= totalAmount ? "PAID" : paidAmount > 0 ? "PARTIAL" : "UNPAID";
 
-  const invModel = Prisma.dmmf.datamodel.models.find((m) => m.name === "Invoice");
-  const fields = invModel?.fields.map((f) => f.name) || [];
-
-  // التأكد من وجود مريض (أو إنشاء سجل سريع إذا كُتب اسم جديد)
-  let patientId = input.patientId;
-  if (!patientId && input.patientName.trim()) {
-    try {
-      const pModel = Prisma.dmmf.datamodel.models.find((m) => m.name === "Patient");
-      const pFields = pModel?.fields.map((f) => f.name) || [];
-      const pData: any = {};
-      if (pFields.includes("name")) pData.name = input.patientName.trim();
-      if (pFields.includes("fullName")) pData.fullName = input.patientName.trim();
-      if (pFields.includes("phone")) pData.phone = "01000000000";
-      const createdPatient = await (prisma as any).patient.create({ data: pData });
+  try {
+    let patientId = input.patientId;
+    if (!patientId && input.patientName.trim()) {
+      const rand = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+      const fileNumber = await generateNextPatientFileNumber(db);
+      const [createdPatient] = await db
+        .insert(patients)
+        .values({
+          fullName: input.patientName.trim(),
+          fileNumber,
+          phone: `010${rand.slice(-8)}`,
+        })
+        .returning();
       patientId = createdPatient.id;
-    } catch {}
-  }
+    }
 
-  const invData: any = {};
-  if (fields.includes("invoiceNumber")) invData.invoiceNumber = "INV-" + Date.now().toString().slice(-6);
-  if (fields.includes("patientId") && patientId) invData.patientId = patientId;
-  if (fields.includes("doctorId") && input.doctorId) invData.doctorId = input.doctorId;
-  if (fields.includes("subtotal")) invData.subtotal = subtotal;
-  if (fields.includes("discount")) invData.discount = discount;
-  if (fields.includes("total")) invData.total = totalAmount;
-  if (fields.includes("totalAmount")) invData.totalAmount = totalAmount;
-  if (fields.includes("paidAmount")) invData.paidAmount = paidAmount;
-  if (fields.includes("status")) invData.status = status;
-  if (fields.includes("paymentMethod")) invData.paymentMethod = input.paymentMethod;
-  if (fields.includes("notes")) {
+    if (!patientId) {
+      throw new Error("يرجى اختيار مريض أو إدخال اسم المريض");
+    }
+
     const itemsSummary = validItems.map((i) => `${i.name} (${i.qty}×${i.price})`).join(" | ");
-    invData.notes = [input.patientName ? `المريض: ${input.patientName}` : "", itemsSummary, input.notes].filter(Boolean).join(" — ");
+    const combinedNotes = [
+      input.patientName ? `المريض: ${input.patientName}` : "",
+      input.paymentMethod ? `طريقة الدفع: ${input.paymentMethod}` : "",
+      itemsSummary,
+      input.notes,
+    ]
+      .filter(Boolean)
+      .join(" — ");
+
+    const invoiceNumber = await generateNextInvoiceNumber(db);
+    const [createdInvoice] = await db
+      .insert(invoices)
+      .values({
+        invoiceNumber,
+        patientId,
+        doctorId: input.doctorId || null,
+        subtotal,
+        discount,
+        totalAmount,
+        paidAmount,
+        status,
+        notes: combinedNotes,
+      })
+      .returning();
+
+    if (paidAmount > 0 && input.safeId) {
+      await db
+        .update(safes)
+        .set({ currentBalance: sql`${safes.currentBalance} + ${paidAmount}` })
+        .where(eq(safes.id, input.safeId));
+    }
+
+    if (createdInvoice.status === "PAID") {
+      await lockDoctorInvoiceEarnings(db, createdInvoice.id);
+    }
+
+    revalidatePath("/dashboard/invoices");
+    revalidatePath("/dashboard/safes");
+    revalidatePath("/dashboard/doctors/statement");
+    revalidatePath("/dashboard/finance/statements");
+    revalidatePath("/dashboard");
+
+    return { success: true, id: createdInvoice.id };
+  } catch (error) {
+    console.error("Failed to create invoice:", error);
+    throw error instanceof Error ? error : new Error("تعذر إنشاء الفاتورة");
   }
-
-  const createdInvoice = await (prisma as any).invoice.create({ data: invData });
-
-  // إضافة المبلغ المحصل إلى رصيد الخزينة المحددة إن وجدت
-  if (paidAmount > 0 && input.safeId) {
-    try {
-      await (prisma as any).safe.update({
-        where: { id: input.safeId },
-        data: { balance: { increment: paidAmount } },
-      });
-    } catch {}
-  }
-
-  revalidatePath("/dashboard/invoices");
-  revalidatePath("/dashboard/safes");
-  revalidatePath("/dashboard");
-
-  return { success: true, id: createdInvoice.id };
 }

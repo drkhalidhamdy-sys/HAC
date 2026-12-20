@@ -1,5 +1,7 @@
-import { getDepartmentsList } from "../departments/actions";
-import { prisma } from "@/lib/security";
+import { getDepartmentsList, getJobPositionsList } from "../departments/actions";
+import { db } from "@/db/index.ts";
+import { users } from "@/db/schema.ts";
+import { desc } from "drizzle-orm";
 import EmployeesClient from "./EmployeesClient";
 
 export const dynamic = "force-dynamic";
@@ -7,13 +9,51 @@ export const dynamic = "force-dynamic";
 export default async function EmployeesPage() {
   let employees: any[] = [];
   try {
-    employees = await (prisma as any).user.findMany({
-      orderBy: { createdAt: "desc" },
-    });
-  } catch {
-    employees = await (prisma as any).user.findMany();
+    const rows = await db
+      .select({
+        id: users.id,
+        fullName: users.fullName,
+        email: users.email,
+        phone: users.phone,
+        role: users.role,
+        department: users.department,
+        jobTitle: users.jobTitle,
+        biometricId: users.biometricId,
+        baseSalary: users.baseSalary,
+        isActive: users.isActive,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .orderBy(desc(users.createdAt));
+
+    employees = rows.map((u) => ({
+      id: u.id,
+      name: u.fullName,
+      fullName: u.fullName,
+      email: u.email || "",
+      phone: u.phone || "",
+      role: u.role || "RECEPTIONIST",
+      department: u.department || "",
+      jobTitle: u.jobTitle || "",
+      biometricId: u.biometricId || "",
+      baseSalary: Number(u.baseSalary || 0),
+      isActive: u.isActive !== false,
+      createdAt: u.createdAt ? u.createdAt.toISOString() : null,
+    }));
+  } catch (error) {
+    console.error("EmployeesPage query error:", error);
   }
 
-  const departments = await getDepartmentsList();
-  return <EmployeesClient departments={JSON.parse(JSON.stringify(departments))} employees={JSON.parse(JSON.stringify(employees))} />;
+  const [departments, jobPositions] = await Promise.all([
+    getDepartmentsList(),
+    getJobPositionsList(),
+  ]);
+
+  return (
+    <EmployeesClient
+      departments={JSON.parse(JSON.stringify(departments))}
+      jobPositions={JSON.parse(JSON.stringify(jobPositions))}
+      employees={JSON.parse(JSON.stringify(employees))}
+    />
+  );
 }

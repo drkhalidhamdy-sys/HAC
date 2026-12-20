@@ -1,0 +1,47 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: medical_erp_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${SQL_USER:-erp_user}
+      POSTGRES_PASSWORD: ${SQL_PASSWORD:?Set SQL_PASSWORD in .env}
+      POSTGRES_DB: ${SQL_DB_NAME:-medical_erp}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SQL_USER:-erp_user} -d ${SQL_DB_NAME:-medical_erp}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - erp_network
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: medical_erp_app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      SQL_HOST: ${SQL_HOST:-postgres}
+      SQL_PORT: ${SQL_PORT:-5432}
+    networks:
+      - erp_network
+
+volumes:
+  postgres_data:
+
+networks:
+  erp_network:
+    driver: bridge

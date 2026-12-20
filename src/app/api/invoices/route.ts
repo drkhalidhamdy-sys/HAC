@@ -1,0 +1,587 @@
+import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
+import { count, desc, eq } from 'drizzle-orm';
+import { db } from '@/db/index.ts';
+import {
+  invoiceItems,
+  invoices,
+  patients,
+  paymentMethods,
+  payments,
+  safes,
+  safeTransactions,
+  services,
+  specialties,
+} from '@/db/schema.ts';
+import { requireApiAuth } from '@/lib/api-auth';
+import { resolveEffectivePermissions } from '@/lib/permissions';
+import { logAudit } from '@/lib/security';
+import { awardInvoicePointsIfEligible } from '@/lib/hr-points-server';
+import {
+  lockDoctorInvoiceEarnings,
+  reverseDoctorInvoiceEarnings,
+} from '@/lib/doctor-earnings';
+import { checkDateLockStatus } from '@/lib/period-lock';
+import {
+  generateNextInvoiceNumber,
+  generateNextPatientFileNumber,
+  generateNextReceiptNumber,
+} from '@/lib/numbering';
+
+const ALLOWED_STATUS_UPDATES = new Set([
+  'NEW',
+  'DEFERRED',
+  'PARTIAL',
+  'PAID',
+  'CANCELLED',
+]);
+
+async function fetchHydratedInvoice(invoiceId: string) {
+  return db.query.invoices.findFirst({
+    where: eq(invoices.id, invoiceId),
+    with: {
+      patient: true,
+      doctor: true,
+      specialty: true,
+      items: { with: { service: true } },
+      payments: { with: { safe: true, paymentMethod: true } },
+    },
+  });
+}
+
+export async function GET(req: Request) {
+  const auth = await requireApiAuth(req);
+  if ('errorResponse' in auth) return auth.errorResponse;
+
+  try {
+    const { searchParams } = new URL(req.url);
+    const id = searchParams.get('id')?.trim();
+
+    if (id) {
+      const inv = await fetchHydratedInvoice(id);
+      if (!inv) {
+        return NextResponse.json({ error: 'الفاتورة غير موجودة' }, { status: 404 });
+      }
+      return NextResponse.json({ invoice: inv });
+    }
+
+    const list = await db.query.invoices.findMany({
+      with: {
+        patient: true,
+        doctor: true,
+        specialty: true,
+        items: { with: { service: true } },
+        payments: { with: { safe: true, paymentMethod: true } },
+      },
+      orderBy: [desc(invoices.createdAt)],
+      limit: 100,
+    });
+    return NextResponse.json(list);
+  } catch (error: any) {
+    console.error('Invoices GET error:', error);
+    return NextResponse.json({ error: error?.message || 'تعذر جلب الفواتير' }, { status: 500 });
+  }
+}
+
+export async function POST(req: Request) {
+  const auth = await requireApiAuth(req);
+  if ('errorResponse' in auth) return auth.errorResponse;
+
+  try {
+    const body = await req.json();
+    let patientId = body.patientId ? String(body.patientId) : '';
+    const patientName = String(body.patientName || '').trim();
+
+    if (!patientId) {
+      if (!patientName) {
+        return NextResponse.json({ error: 'يرجى اختيار أو كتابة اسم المريض' }, { status: 400 });
+      }
+      const rand = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+      const fileNumber = await generateNextPatientFileNumber(db);
+      const [createdPatient] = await db
+        .insert(patients)
+        .values({
+          fullName: patientName,
+          fileNumber,
+          phone: `010${rand.slice(-8)}`,
+        })
+        .returning();
+      patientId = createdPatient.id;
+    }
+
+    const items = Array.isArray(body.items) ? body.items : [];
+    const subtotal = Number(
+      body.subtotal ??
+        items.reduce((sum: number, i: any) => sum + Number(i.price || 0) * Number(i.qty || 1), 0)
+    );
+    const discount = Math.max(0, Number(body.discount || 0));
+    const tax = Math.max(0, Number(body.tax || 0));
+    const totalAmount = Math.max(0, Number(body.totalAmount ?? body.amount ?? subtotal - discount + tax));
+    const paidAmount = Math.max(
+      0,
+      Number(body.paidAmount !== undefined ? body.paidAmount : body.status === 'PAID' ? totalAmount : 0)
+    );
+    const status =
+      body.status || (paidAmount >= totalAmount ? 'PAID' : paidAmount > 0 ? 'PARTIAL' : 'NEW');
+
+    let specialtyId: string | null = null;
+    if (body.specialty) {
+      const [spec] = await db
+        .select()
+        .from(specialties)
+        .where(eq(specialties.name, String(body.specialty)))
+        .limit(1);
+      if (spec) specialtyId = spec.id;
+    }
+
+    const itemsSummary = items
+      .map((i: any) => `${i.name} (${Number(i.qty || 1)}×${Number(i.price || 0)})`)
+      .join(' | ');
+    const notesParts = [
+      body.nurseName ? `التمريض: ${body.nurseName}` : '',
+      itemsSummary,
+      body.notes ? String(body.notes) : '',
+    ].filter(Boolean);
+
+    const effectiveInvoiceDate =
+      typeof body.invoiceDate === 'string' && body.invoiceDate.trim()
+        ? new Date(body.invoiceDate)
+        : new Date();
+
+    if (Number.isNaN(effectiveInvoiceDate.getTime())) {
+      return NextResponse.json({ error: 'تاريخ الفاتورة غير صالح' }, { status: 400 });
+    }
+
+    const invoiceLockCheck = await checkDateLockStatus({
+      targetDate: effectiveInvoiceDate,
+      safeId: body.safeId ? String(body.safeId) : null,
+    });
+    if (invoiceLockCheck.isLocked) {
+      await logAudit({
+        userId: auth.dbUser.id,
+        action: 'BLOCKED_LOCKED_PERIOD_INVOICE_CREATE',
+        entity: 'invoices',
+        entityId: patientId,
+        newData: {
+          totalAmount,
+          targetDate: invoiceLockCheck.targetYmd,
+          lockSource: invoiceLockCheck.lockSource,
+          lockedUntilDate: invoiceLockCheck.lockedUntilDate,
+        },
+      });
+      return NextResponse.json(
+        {
+          error: invoiceLockCheck.lockReason,
+          code: 'PERIOD_LOCKED',
+          lockedUntilDate: invoiceLockCheck.lockedUntilDate,
+        },
+        { status: 423 }
+      );
+    }
+
+    const createdInvoice = await db.transaction(async (tx) => {
+      const invoiceNumber = await generateNextInvoiceNumber(tx);
+
+      const [inv] = await tx
+        .insert(invoices)
+        .values({
+          invoiceNumber,
+          patientId,
+          doctorId: body.doctorId || null,
+          specialtyId,
+          appointmentId: body.appointmentId || null,
+          createdById: auth.dbUser.id,
+          subtotal,
+          discount,
+          tax,
+          totalAmount,
+          paidAmount,
+          status,
+          notes: notesParts.join(' — ') || null,
+          invoiceDate: effectiveInvoiceDate,
+          isRetroactive: invoiceLockCheck.isBackdated,
+        })
+        .returning();
+
+      for (const item of items) {
+        if (!item?.id) continue;
+        const [dbService] = await tx
+          .select()
+          .from(services)
+          .where(eq(services.id, String(item.id)))
+          .limit(1);
+        if (dbService) {
+          const qty = Math.max(1, Number(item.qty || 1));
+          const unitPrice = Number(item.price ?? dbService.price ?? 0);
+          await tx.insert(invoiceItems).values({
+            invoiceId: inv.id,
+            serviceId: dbService.id,
+            quantity: qty,
+            unitPrice,
+            totalPrice: qty * unitPrice,
+          });
+        }
+      }
+
+      if (paidAmount > 0) {
+        let [targetSafe] = body.safeId
+          ? await tx.select().from(safes).where(eq(safes.id, String(body.safeId))).limit(1)
+          : await tx.select().from(safes).where(eq(safes.isActive, true)).limit(1);
+
+        if (targetSafe) {
+          let [method] = await tx
+            .select()
+            .from(paymentMethods)
+            .where(eq(paymentMethods.isActive, true))
+            .limit(1);
+          if (!method) {
+            [method] = await tx
+              .insert(paymentMethods)
+              .values({ name: 'كاش (نقدي)', isActive: true })
+              .returning();
+          }
+
+          const receiptNumber = await generateNextReceiptNumber(tx);
+
+          await tx.insert(payments).values({
+            receiptNumber,
+            invoiceId: inv.id,
+            safeId: targetSafe.id,
+            paymentMethodId: method.id,
+            amount: paidAmount,
+          });
+
+          const before = Number(targetSafe.currentBalance ?? 0);
+          const after = before + paidAmount;
+
+          await tx.insert(safeTransactions).values({
+            safeId: targetSafe.id,
+            userId: auth.dbUser.id,
+            type: 'INCOME',
+            amount: paidAmount,
+            balanceBefore: before,
+            balanceAfter: after,
+            referenceId: inv.invoiceNumber,
+            notes: `تحصيل فاتورة ${inv.invoiceNumber}`,
+          });
+
+          await tx
+            .update(safes)
+            .set({ currentBalance: after })
+            .where(eq(safes.id, targetSafe.id));
+        }
+      }
+
+      if (inv.status === 'PAID') {
+        await lockDoctorInvoiceEarnings(tx, inv.id);
+      }
+
+      return inv;
+    });
+
+    await awardInvoicePointsIfEligible({
+      invoiceId: createdInvoice.id,
+      invoiceNumber: createdInvoice.invoiceNumber,
+      employeeId: auth.dbUser.id,
+      status: createdInvoice.status,
+      createdAt: createdInvoice.createdAt,
+      createdById: auth.dbUser.id,
+    });
+
+    if (invoiceLockCheck.isBackdated) {
+      await logAudit({
+        userId: auth.dbUser.id,
+        action: 'BACKDATED_INVOICE_CREATE',
+        entity: 'invoices',
+        entityId: createdInvoice.id,
+        newData: {
+          invoiceNumber: createdInvoice.invoiceNumber,
+          totalAmount: createdInvoice.totalAmount,
+          paidAmount: createdInvoice.paidAmount,
+          effectiveDate: invoiceLockCheck.targetYmd,
+          recordedDate: invoiceLockCheck.todayYmd,
+          isRetroactive: true,
+        },
+      });
+    }
+
+    revalidatePath('/dashboard/invoices/list');
+    revalidatePath('/dashboard/invoices/revenue-expenses');
+    revalidatePath('/dashboard/invoices/period-lock');
+    revalidatePath('/dashboard/invoices');
+    revalidatePath('/dashboard/doctors/statement');
+    revalidatePath('/dashboard/finance/statements');
+
+    return NextResponse.json({ success: true, invoice: createdInvoice });
+  } catch (error: any) {
+    console.error('Invoices POST error:', error);
+    return NextResponse.json(
+      { error: error?.message || 'تعذر إنشاء الفاتورة' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(req: Request) {
+  const auth = await requireApiAuth(req);
+  if ('errorResponse' in auth) return auth.errorResponse;
+
+  const dbUser = auth.dbUser;
+  if (dbUser.role !== 'SUPER_ADMIN') {
+    const eff = resolveEffectivePermissions(dbUser.role, dbUser.permissions);
+    const allowed = Boolean(
+      eff.subModules['invoices:all-invoices']?.edit ||
+        eff.subModules['invoices:receivables']?.edit
+    );
+    if (!allowed) {
+      return NextResponse.json(
+        { error: 'ليس لديك صلاحية تعديل أو تحصيل الفواتير' },
+        { status: 403 }
+      );
+    }
+  }
+
+  try {
+    const body = await req.json();
+    const action = typeof body?.action === 'string' ? body.action.trim().toUpperCase() : 'COLLECT';
+    const invoiceId = typeof body?.invoiceId === 'string' ? body.invoiceId.trim() : '';
+
+    if (!invoiceId) {
+      return NextResponse.json({ error: 'معرف الفاتورة مطلوب' }, { status: 400 });
+    }
+
+    // Mode 1: Update invoice status & follow-up notes
+    if (action === 'UPDATE_STATUS') {
+      const nextStatus = typeof body?.status === 'string' ? body.status.trim().toUpperCase() : '';
+      const notes =
+        body?.notes !== undefined
+          ? String(body.notes ?? '').trim().slice(0, 1000) || null
+          : undefined;
+
+      if (!ALLOWED_STATUS_UPDATES.has(nextStatus)) {
+        return NextResponse.json(
+          { error: 'حالة الفاتورة المختارة غير صالحة' },
+          { status: 400 }
+        );
+      }
+
+      const [existing] = await db
+        .select()
+        .from(invoices)
+        .where(eq(invoices.id, invoiceId))
+        .limit(1);
+
+      if (!existing) {
+        return NextResponse.json({ error: 'الفاتورة غير موجودة' }, { status: 404 });
+      }
+
+      if (existing.status === 'REFUNDED' && nextStatus !== 'REFUNDED') {
+        return NextResponse.json(
+          { error: 'لا يمكن تغيير حالة فاتورة تم عمل مرتجع مالي لها' },
+          { status: 400 }
+        );
+      }
+
+      if (nextStatus !== existing.status) {
+        const statusLockCheck = await checkDateLockStatus({
+          targetDate: existing.invoiceDate ?? existing.createdAt,
+        });
+        if (statusLockCheck.isLocked) {
+          await logAudit({
+            userId: dbUser.id,
+            action: 'BLOCKED_LOCKED_PERIOD_INVOICE_EDIT',
+            entity: 'invoices',
+            entityId: existing.id,
+            oldData: { status: existing.status, invoiceNumber: existing.invoiceNumber },
+            newData: {
+              attemptedStatus: nextStatus,
+              lockedUntilDate: statusLockCheck.lockedUntilDate,
+            },
+          });
+          return NextResponse.json(
+            {
+              error:
+                'لا يمكن تعديل حالة فاتورة ضمن فترة مقفلة مباشرة؛ يرجى رفع طلب «تسوية / إشعار دائن لفاتورة» بأثر رجعي لاعتماد المدير العام.',
+              code: 'PERIOD_LOCKED',
+              lockedUntilDate: statusLockCheck.lockedUntilDate,
+            },
+            { status: 423 }
+          );
+        }
+      }
+
+      const [saved] = await db
+        .update(invoices)
+        .set({
+          status: nextStatus,
+          ...(notes !== undefined ? { notes } : {}),
+        })
+        .where(eq(invoices.id, invoiceId))
+        .returning();
+
+      if (saved.status === 'PAID') {
+        await lockDoctorInvoiceEarnings(db, saved.id);
+      } else if (saved.status === 'CANCELLED' || saved.status === 'REFUNDED') {
+        await reverseDoctorInvoiceEarnings(
+          db,
+          saved.id,
+          saved.status === 'CANCELLED' ? 'إلغاء فاتورة' : 'مرتجع فاتورة'
+        );
+      }
+
+      await logAudit({
+        userId: dbUser.id,
+        action: 'UPDATE_INVOICE_STATUS',
+        entity: 'Invoice',
+        entityId: saved.id,
+        oldData: { status: existing.status, notes: existing.notes },
+        newData: { status: saved.status, notes: saved.notes },
+      });
+
+      const hydrated = await fetchHydratedInvoice(saved.id);
+
+      revalidatePath('/dashboard/invoices/list');
+      revalidatePath('/dashboard/invoices');
+      revalidatePath('/dashboard/invoices/receivables');
+      revalidatePath('/dashboard/treasury');
+      revalidatePath('/dashboard/doctors/statement');
+      revalidatePath('/dashboard/finance/statements');
+
+      return NextResponse.json({ success: true, invoice: hydrated ?? saved });
+    }
+
+    // Mode 2: Collect remaining/partial payment into a safe
+    const collectAmount = Number(body?.amount || 0);
+    const safeId = typeof body?.safeId === 'string' && body.safeId.trim() ? body.safeId.trim() : '';
+
+    if (!Number.isFinite(collectAmount) || !(collectAmount > 0)) {
+      return NextResponse.json(
+        { error: 'يرجى تحديد الفاتورة وإدخال مبلغ تحصيل صحيح أكبر من الصفر' },
+        { status: 400 }
+      );
+    }
+
+    const updated = await db.transaction(async (tx) => {
+      const [inv] = await tx
+        .select()
+        .from(invoices)
+        .where(eq(invoices.id, invoiceId))
+        .limit(1);
+
+      if (!inv) {
+        throw new Error('الفاتورة غير موجودة');
+      }
+
+      if (inv.status === 'CANCELLED' || inv.status === 'REFUNDED') {
+        throw new Error('لا يمكن التحصيل على فاتورة ملغاة أو مرتجعة');
+      }
+
+      const total = Number(inv.totalAmount ?? 0);
+      const currentPaid = Number(inv.paidAmount ?? 0);
+      const remaining = Math.max(0, total - currentPaid);
+
+      if (remaining <= 0) {
+        throw new Error('هذه الفاتورة مسددة بالكامل بالفعل');
+      }
+
+      const appliedAmount = Math.min(collectAmount, remaining);
+      const nextPaid = Number((currentPaid + appliedAmount).toFixed(2));
+      const nextStatus = nextPaid >= total ? 'PAID' : 'PARTIAL';
+
+      let [targetSafe] = safeId
+        ? await tx.select().from(safes).where(eq(safes.id, safeId)).limit(1)
+        : await tx.select().from(safes).where(eq(safes.isActive, true)).limit(1);
+
+      if (targetSafe) {
+        let [method] = await tx
+          .select()
+          .from(paymentMethods)
+          .where(eq(paymentMethods.isActive, true))
+          .limit(1);
+        if (!method) {
+          [method] = await tx
+            .insert(paymentMethods)
+            .values({ name: 'كاش (نقدي)', isActive: true })
+            .returning();
+        }
+
+        const receiptNumber = await generateNextReceiptNumber(tx);
+
+        await tx.insert(payments).values({
+          receiptNumber,
+          invoiceId: inv.id,
+          safeId: targetSafe.id,
+          paymentMethodId: method.id,
+          amount: appliedAmount,
+        });
+
+        const before = Number(targetSafe.currentBalance ?? 0);
+        const after = Number((before + appliedAmount).toFixed(2));
+
+        await tx.insert(safeTransactions).values({
+          safeId: targetSafe.id,
+          userId: auth.dbUser.id,
+          type: 'INCOME',
+          amount: appliedAmount,
+          balanceBefore: before,
+          balanceAfter: after,
+          referenceId: inv.invoiceNumber,
+          notes: `تحصيل متبقي فاتورة ${inv.invoiceNumber}`,
+        });
+
+        await tx
+          .update(safes)
+          .set({ currentBalance: after })
+          .where(eq(safes.id, targetSafe.id));
+      }
+
+      const nextNotes = inv.notes?.includes('تحصيل')
+        ? inv.notes
+        : [inv.notes, `تحصيل متبقي (${appliedAmount.toFixed(2)} ج.م)`]
+            .filter(Boolean)
+            .join(' — ');
+
+      const [saved] = await tx
+        .update(invoices)
+        .set({
+          paidAmount: nextPaid,
+          status: nextStatus,
+          notes: nextNotes,
+        })
+        .where(eq(invoices.id, inv.id))
+        .returning();
+
+      if (saved.status === 'PAID') {
+        await lockDoctorInvoiceEarnings(tx, saved.id);
+      }
+
+      return saved;
+    });
+
+    await awardInvoicePointsIfEligible({
+      invoiceId: updated.id,
+      invoiceNumber: updated.invoiceNumber,
+      employeeId: updated.createdById || auth.dbUser.id,
+      status: updated.status,
+      createdAt: updated.createdAt,
+      createdById: auth.dbUser.id,
+    });
+
+    const hydrated = await fetchHydratedInvoice(updated.id);
+
+    revalidatePath('/dashboard/invoices/list');
+    revalidatePath('/dashboard/invoices');
+    revalidatePath('/dashboard/invoices/receivables');
+    revalidatePath('/dashboard/treasury');
+    revalidatePath('/dashboard/doctors/statement');
+    revalidatePath('/dashboard/finance/statements');
+
+    return NextResponse.json({ success: true, invoice: hydrated ?? updated });
+  } catch (error: any) {
+    console.error('Invoices PATCH error:', error);
+    return NextResponse.json(
+      { error: error?.message || 'تعذر تحصيل المبلغ المتبقي' },
+      { status: 500 }
+    );
+  }
+}

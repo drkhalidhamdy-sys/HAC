@@ -1,32 +1,58 @@
 'use server';
 
-import { prisma, logAudit, enforceCriticalPermission } from '@/lib/security';
+import { and, asc, count, desc, eq } from 'drizzle-orm';
+import { db } from '@/db/index.ts';
+import { expenses, payments, safeClosings, safes, safeTransactions, users } from '@/db/schema.ts';
+import { enforceCriticalPermission, logAudit } from '@/lib/security';
 import { revalidatePath } from 'next/cache';
 
-// 1. جلب جميع الخزائن مع آخر 15 حركة مالية وسجل الإغلاقات
 export async function getSafesWithLedgers() {
-  return await prisma.safe.findMany({
-    include: {
-      transactions: {
-        orderBy: { createdAt: 'desc' },
-        take: 15,
-        include: {
-          user: { select: { fullName: true } },
+  try {
+    const safeList = await db.query.safes.findMany({
+      orderBy: [asc(safes.name)],
+      with: {
+        transactions: {
+          orderBy: [desc(safeTransactions.createdAt)],
+          limit: 15,
+          with: {
+            user: true,
+          },
+        },
+        closings: {
+          orderBy: [desc(safeClosings.closingDate)],
+          limit: 1,
         },
       },
-      closings: {
-        orderBy: { closingDate: 'desc' },
-        take: 1,
-      },
+    });
+
+    const [txCounts, payCounts, expCounts] = await Promise.all([
+      db.select({ safeId: safeTransactions.safeId, total: count() }).from(safeTransactions).groupBy(safeTransactions.safeId),
+      db.select({ safeId: payments.safeId, total: count() }).from(payments).groupBy(payments.safeId),
+      db.select({ safeId: expenses.safeId, total: count() }).from(expenses).groupBy(expenses.safeId),
+    ]);
+
+    const txMap = new Map(txCounts.map((r) => [r.safeId, Number(r.total)]));
+    const payMap = new Map(payCounts.map((r) => [r.safeId, Number(r.total)]));
+    const expMap = new Map(expCounts.map((r) => [r.safeId || '', Number(r.total)]));
+
+    return safeList.map((s) => ({
+      ...s,
+      transactions: (s.transactions || []).map((tx) => ({
+        ...tx,
+        user: { fullName: tx.user?.fullName || 'مستخدم' },
+      })),
       _count: {
-        select: { transactions: true, payments: true, expenses: true },
+        transactions: txMap.get(s.id) ?? 0,
+        payments: payMap.get(s.id) ?? 0,
+        expenses: expMap.get(s.id) ?? 0,
       },
-    },
-    orderBy: { name: 'asc' },
-  });
+    }));
+  } catch (error) {
+    console.error('Database query failed:', error);
+    return [];
+  }
 }
 
-// 2. إنشاء خزينة جديدة
 export async function createSafe(data: {
   name: string;
   type?: 'CASH' | 'BANK' | 'POS';
@@ -40,48 +66,61 @@ export async function createSafe(data: {
     throw new Error('الرصيد الافتتاحي لا يمكن أن يكون بالسالب.');
   }
 
-  const safe = await prisma.$transaction(async (tx) => {
-    const createdSafe = await tx.safe.create({
-      data: {
-        name: data.name.trim(),
-        currentBalance: data.initialBalance,
-        isActive: true,
-      },
-    });
+  let resolvedUserId = data.userId;
+  if (!resolvedUserId) {
+    const [firstUser] = await db.select().from(users).limit(1);
+    resolvedUserId = firstUser?.id || '';
+  }
 
-    if (data.initialBalance > 0) {
-      await tx.safeTransaction.create({
-        data: {
+  try {
+    const safe = await db.transaction(async (tx) => {
+      const [createdSafe] = await tx
+        .insert(safes)
+        .values({
+          name: data.name.trim(),
+          currentBalance: data.initialBalance,
+          isActive: true,
+        })
+        .returning();
+
+      if (data.initialBalance > 0 && resolvedUserId) {
+        await tx.insert(safeTransactions).values({
           safeId: createdSafe.id,
-          userId: data.userId,
+          userId: resolvedUserId,
           type: 'INCOME',
           amount: data.initialBalance,
           balanceBefore: 0,
           balanceAfter: data.initialBalance,
           notes: 'رصيد افتتاحي عند إنشاء الخزينة',
-        },
+        });
+      }
+
+      return createdSafe;
+    });
+
+    if (resolvedUserId) {
+      await logAudit({
+        userId: resolvedUserId,
+        action: 'CREATE_SAFE',
+        entity: 'Safe',
+        entityId: safe.id,
+        newData: safe,
       });
     }
 
-    return createdSafe;
-  });
-
-  await logAudit({
-    userId: data.userId,
-    action: 'CREATE_SAFE',
-    entity: 'Safe',
-    entityId: safe.id,
-    newData: safe,
-  });
-
-  revalidatePath('/dashboard/safes');
-  return {
-    ...safe,
-    currentBalance: Number(safe.currentBalance),
-  };
+    revalidatePath('/dashboard/safes');
+    revalidatePath('/dashboard/treasury');
+    revalidatePath('/dashboard');
+    return {
+      ...safe,
+      currentBalance: Number(safe.currentBalance),
+    };
+  } catch (error) {
+    console.error('Database query failed:', error);
+    throw new Error('تعذر إنشاء الخزينة.', { cause: error });
+  }
 }
 
-// 3. تسجيل حركة إيداع أو سحب يدوية موثقة في الخزينة
 export async function recordSafeMovement(data: {
   safeId: string;
   type: 'DEPOSIT' | 'WITHDRAWAL';
@@ -96,8 +135,17 @@ export async function recordSafeMovement(data: {
     throw new Error('يجب كتابة بيان/سبب واضح للحركة المالية.');
   }
 
-  const transactionResult = await prisma.$transaction(async (tx) => {
-    const safe = await tx.safe.findUnique({ where: { id: data.safeId } });
+  let resolvedUserId = data.userId;
+  if (!resolvedUserId) {
+    const [firstUser] = await db.select().from(users).limit(1);
+    resolvedUserId = firstUser?.id || '';
+  }
+  if (!resolvedUserId) {
+    throw new Error('يرجى تسجيل الدخول أولاً لتوثيق الحركة المالية.');
+  }
+
+  const transactionResult = await db.transaction(async (tx) => {
+    const [safe] = await tx.select().from(safes).where(eq(safes.id, data.safeId));
     if (!safe) throw new Error('الخزينة غير موجودة.');
     if (!safe.isActive) {
       throw new Error('خطأ أمني: هذه الخزينة مغلقة حالياً ولا تقبل أي حركات مالية.');
@@ -113,35 +161,37 @@ export async function recordSafeMovement(data: {
         ? currentBalance + data.amount
         : currentBalance - data.amount;
 
-    const ledgerEntry = await tx.safeTransaction.create({
-      data: {
+    const [ledgerEntry] = await tx
+      .insert(safeTransactions)
+      .values({
         safeId: safe.id,
-        userId: data.userId,
+        userId: resolvedUserId,
         type: data.type === 'DEPOSIT' ? 'INCOME' : 'EXPENSE',
         amount: data.amount,
         balanceBefore: currentBalance,
         balanceAfter: newBalance,
         notes: data.description.trim(),
-      },
-    });
+      })
+      .returning();
 
-    await tx.safe.update({
-      where: { id: safe.id },
-      data: { currentBalance: newBalance },
-    });
+    await tx.update(safes).set({ currentBalance: newBalance }).where(eq(safes.id, safe.id));
 
     return ledgerEntry;
   });
 
-  await logAudit({
-    userId: data.userId,
-    action: `SAFE_${data.type}`,
-    entity: 'SafeTransaction',
-    entityId: transactionResult.id,
-    newData: transactionResult,
-  });
+  if (resolvedUserId) {
+    await logAudit({
+      userId: resolvedUserId,
+      action: `SAFE_${data.type}`,
+      entity: 'SafeTransaction',
+      entityId: transactionResult.id,
+      newData: transactionResult,
+    });
+  }
 
   revalidatePath('/dashboard/safes');
+  revalidatePath('/dashboard/treasury');
+  revalidatePath('/dashboard');
   return {
     ...transactionResult,
     amount: Number(transactionResult.amount),
@@ -150,54 +200,66 @@ export async function recordSafeMovement(data: {
   };
 }
 
-// 4. إغلاق الخزينة ومطابقة الجرد (Shift Closing)
 export async function closeSafeShift(data: {
   safeId: string;
   countedAmount: number;
   notes?: string;
   userId: string;
 }) {
-  const safe = await prisma.safe.findUnique({ where: { id: data.safeId } });
+  const [safe] = await db.select().from(safes).where(eq(safes.id, data.safeId));
   if (!safe) throw new Error('الخزينة غير موجودة.');
   if (!safe.isActive) throw new Error('الخزينة مغلقة بالفعل.');
+
+  let resolvedUserId = data.userId;
+  if (!resolvedUserId) {
+    const [firstUser] = await db.select().from(users).limit(1);
+    resolvedUserId = firstUser?.id || '';
+  }
+  if (!resolvedUserId) {
+    throw new Error('يرجى تسجيل الدخول أولاً لاعتماد إغلاق الوردية.');
+  }
 
   const systemBalance = Number(safe.currentBalance);
   const variance = data.countedAmount - systemBalance;
 
-  const updatedSafe = await prisma.$transaction(async (tx) => {
-    await tx.safeClosing.create({
-      data: {
-        safeId: safe.id,
-        closingDate: new Date(),
-        expectedBalance: systemBalance,
-        actualBalance: data.countedAmount,
-        difference: variance,
-        isClosed: true,
-        closedById: data.userId,
+  const updatedSafe = await db.transaction(async (tx) => {
+    await tx.insert(safeClosings).values({
+      safeId: safe.id,
+      closingDate: new Date(),
+      expectedBalance: systemBalance,
+      actualBalance: data.countedAmount,
+      difference: variance,
+      isClosed: true,
+      closedById: resolvedUserId,
+    });
+
+    const [closed] = await tx
+      .update(safes)
+      .set({ isActive: false })
+      .where(eq(safes.id, safe.id))
+      .returning();
+    return closed;
+  });
+
+  if (resolvedUserId) {
+    await logAudit({
+      userId: resolvedUserId,
+      action: 'CLOSE_SAFE_SHIFT',
+      entity: 'Safe',
+      entityId: safe.id,
+      oldData: { isActive: true, systemBalance },
+      newData: {
+        isActive: false,
+        countedAmount: data.countedAmount,
+        variance,
+        notes: data.notes,
       },
     });
-
-    return await tx.safe.update({
-      where: { id: safe.id },
-      data: { isActive: false },
-    });
-  });
-
-  await logAudit({
-    userId: data.userId,
-    action: 'CLOSE_SAFE_SHIFT',
-    entity: 'Safe',
-    entityId: safe.id,
-    oldData: { isActive: true, systemBalance },
-    newData: {
-      isActive: false,
-      countedAmount: data.countedAmount,
-      variance,
-      notes: data.notes,
-    },
-  });
+  }
 
   revalidatePath('/dashboard/safes');
+  revalidatePath('/dashboard/treasury');
+  revalidatePath('/dashboard');
   return {
     updatedSafe: {
       ...updatedSafe,
@@ -207,7 +269,6 @@ export async function closeSafeShift(data: {
   };
 }
 
-// 5. إعادة فتح خزينة مغلقة (حصرياً للمدير العام SUPER_ADMIN)
 export async function reopenSafe(data: {
   safeId: string;
   reason: string;
@@ -217,35 +278,39 @@ export async function reopenSafe(data: {
     throw new Error('يجب إدخال سبب واضح لإعادة فتح الخزينة المغلقة.');
   }
 
-  const user = await prisma.user.findUnique({ where: { id: data.userId } });
+  const [user] = await db.select().from(users).where(eq(users.id, data.userId));
   if (!user) throw new Error('المستخدم غير موجود.');
 
   enforceCriticalPermission(user.role, 'REOPEN_SAFE');
 
-  const safe = await prisma.safe.findUnique({ where: { id: data.safeId } });
+  const [safe] = await db.select().from(safes).where(eq(safes.id, data.safeId));
   if (!safe) throw new Error('الخزينة غير موجودة.');
 
-  const reopened = await prisma.$transaction(async (tx) => {
-    const lastClosing = await tx.safeClosing.findFirst({
-      where: { safeId: safe.id, isClosed: true },
-      orderBy: { closingDate: 'desc' },
-    });
+  const reopened = await db.transaction(async (tx) => {
+    const [lastClosing] = await tx
+      .select()
+      .from(safeClosings)
+      .where(and(eq(safeClosings.safeId, safe.id), eq(safeClosings.isClosed, true)))
+      .orderBy(desc(safeClosings.closingDate))
+      .limit(1);
 
     if (lastClosing) {
-      await tx.safeClosing.update({
-        where: { id: lastClosing.id },
-        data: {
+      await tx
+        .update(safeClosings)
+        .set({
           isClosed: false,
           reopenedById: data.userId,
           reopenedAt: new Date(),
-        },
-      });
+        })
+        .where(eq(safeClosings.id, lastClosing.id));
     }
 
-    return await tx.safe.update({
-      where: { id: safe.id },
-      data: { isActive: true },
-    });
+    const [opened] = await tx
+      .update(safes)
+      .set({ isActive: true })
+      .where(eq(safes.id, safe.id))
+      .returning();
+    return opened;
   });
 
   await logAudit({
@@ -258,6 +323,8 @@ export async function reopenSafe(data: {
   });
 
   revalidatePath('/dashboard/safes');
+  revalidatePath('/dashboard/treasury');
+  revalidatePath('/dashboard');
   return {
     ...reopened,
     currentBalance: Number(reopened.currentBalance),

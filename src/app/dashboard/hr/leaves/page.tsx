@@ -1,8 +1,7 @@
 'use client';
 
 import { useState } from "react";
-import Link from "next/link";
-import { ArrowRight, CalendarOff, PlusCircle, CheckCircle2, XCircle } from "lucide-react";
+import { CalendarOff, PlusCircle, CheckCircle2, XCircle } from "lucide-react";
 
 export default function HrLeavesPage() {
   const [leaves, setLeaves] = useState([
@@ -29,10 +28,6 @@ export default function HrLeavesPage() {
 
   return (
     <div className="p-6 w-full space-y-6">
-      <Link href="/dashboard/hr" className="text-xs font-bold text-teal-700 hover:underline flex items-center gap-1">
-        <ArrowRight className="w-4 h-4" /> العودة إلى الموارد البشرية (HR)
-      </Link>
-
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
         <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
           <CalendarOff className="w-6 h-6 text-teal-600" />

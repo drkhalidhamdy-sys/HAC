@@ -1,82 +1,99 @@
-import { NextResponse } from "next/server";
-import { prisma } from "@/lib/security";
+import { NextResponse } from 'next/server';
+import { eq } from 'drizzle-orm';
+import { revalidatePath } from 'next/cache';
+import { db } from '@/db/index.ts';
+import { invoices, payments, refunds, safes, safeTransactions } from '@/db/schema.ts';
+import { requireApiAuth } from '@/lib/api-auth';
+import { revokeInvoicePointsOnRefund } from '@/lib/hr-points-server';
+import { reverseDoctorInvoiceEarnings } from '@/lib/doctor-earnings';
 
 export async function POST(req: Request) {
+  const auth = await requireApiAuth(req);
+  if ('errorResponse' in auth) return auth.errorResponse;
+
   try {
     const body = await req.json();
     const { invoiceId, reason, accountingDate } = body;
 
     if (!invoiceId || !reason?.trim()) {
-      return NextResponse.json({ error: "رقم الفاتورة وسبب المرتجع إلزاميان" }, { status: 400 });
+      return NextResponse.json({ error: 'رقم الفاتورة وسبب المرتجع إلزاميان' }, { status: 400 });
     }
 
-    const invoice = await (prisma as any).invoice.findUnique({
-      where: { id: invoiceId },
-      include: { payments: true },
+    const invoice = await db.query.invoices.findFirst({
+      where: eq(invoices.id, invoiceId),
+      with: { payments: true },
     });
 
     if (!invoice) {
-      return NextResponse.json({ error: "الفاتورة غير موجودة" }, { status: 404 });
+      return NextResponse.json({ error: 'الفاتورة غير موجودة' }, { status: 404 });
     }
-    if (invoice.status === "REFUNDED" || invoice.status === "CANCELLED") {
-      return NextResponse.json({ error: "هذه الفاتورة مرتجعة أو ملغاة بالفعل" }, { status: 400 });
+    if (invoice.status === 'REFUNDED' || invoice.status === 'CANCELLED') {
+      return NextResponse.json({ error: 'هذه الفاتورة مرتجعة أو ملغاة بالفعل' }, { status: 400 });
     }
 
-    const admin = await (prisma as any).user.findFirst({
-      where: { role: { in: ["SUPER_ADMIN", "MANAGER"] } },
-    });
-
-    await prisma.$transaction(async (tx: any) => {
-      // خصم كل دفعة من خزينتها الأصلية
+    await db.transaction(async (tx) => {
       for (const pay of invoice.payments || []) {
         const amt = Number(pay.amount || 0);
         if (amt <= 0) continue;
 
-        const safe = await tx.safe.findUnique({ where: { id: pay.safeId } });
+        const [safe] = await tx.select().from(safes).where(eq(safes.id, pay.safeId));
         const before = Number(safe?.currentBalance ?? 0);
         const after = before - amt;
 
-        await tx.safe.update({
-          where: { id: pay.safeId },
-          data: { currentBalance: after },
+        await tx
+          .update(safes)
+          .set({ currentBalance: after })
+          .where(eq(safes.id, pay.safeId));
+
+        await tx.insert(refunds).values({
+          invoiceId: invoice.id,
+          paymentId: pay.id,
+          safeId: pay.safeId,
+          approvedBy: auth.dbUser.id,
+          amount: amt,
+          reason: reason.trim(),
+          createdAt: accountingDate ? new Date(accountingDate) : new Date(),
         });
 
-        if (admin) {
-          await tx.refund.create({
-            data: {
-              invoiceId: invoice.id,
-              paymentId: pay.id,
-              safeId: pay.safeId,
-              approvedBy: admin.id,
-              amount: amt,
-              reason: reason.trim(),
-              createdAt: accountingDate ? new Date(accountingDate) : new Date(),
-            },
-          });
-
-          await tx.safeTransaction.create({
-            data: {
-              safeId: pay.safeId,
-              userId: admin.id,
-              type: "REFUND",
-              amount: amt,
-              balanceBefore: before,
-              balanceAfter: after,
-              referenceId: invoice.invoiceNumber,
-              notes: `مرتجع فاتورة: ${reason.trim()}`,
-            },
-          });
-        }
+        await tx.insert(safeTransactions).values({
+          safeId: pay.safeId,
+          userId: auth.dbUser.id,
+          type: 'REFUND',
+          amount: amt,
+          balanceBefore: before,
+          balanceAfter: after,
+          referenceId: invoice.invoiceNumber,
+          notes: `مرتجع فاتورة: ${reason.trim()}`,
+        });
       }
 
-      await tx.invoice.update({
-        where: { id: invoice.id },
-        data: { status: "REFUNDED", paidAmount: 0 },
-      });
+      await tx
+        .update(invoices)
+        .set({ status: 'REFUNDED', paidAmount: 0 })
+        .where(eq(invoices.id, invoice.id));
+
+      await reverseDoctorInvoiceEarnings(tx, invoice.id, reason.trim());
     });
+
+    await revokeInvoicePointsOnRefund({
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      employeeId: invoice.createdById,
+      approvedById: auth.dbUser.id,
+      reason: reason.trim(),
+    });
+
+    revalidatePath('/dashboard/appointments/reception-log');
+    revalidatePath('/dashboard/invoices/list');
+    revalidatePath('/dashboard/treasury');
+    revalidatePath('/dashboard/doctors/statement');
+    revalidatePath('/dashboard/finance/statements');
+    revalidatePath('/dashboard/hr/incentives');
+    revalidatePath('/dashboard/hr/performance');
 
     return NextResponse.json({ success: true });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message || "خطأ في الخادم" }, { status: 500 });
+    console.error('Refund error:', error);
+    return NextResponse.json({ error: error.message || 'خطأ في الخادم' }, { status: 500 });
   }
 }

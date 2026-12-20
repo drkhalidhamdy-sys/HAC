@@ -1,0 +1,370 @@
+import { NextResponse } from 'next/server';
+import { and, desc, gte, lt } from 'drizzle-orm';
+import { db } from '@/db/index.ts';
+import {
+  expenseCategories,
+  expenses,
+  invoices,
+  paymentMethods,
+  payments,
+  refunds,
+  safes,
+} from '@/db/schema.ts';
+import { requireApiAuth } from '@/lib/api-auth';
+import { canAccessModule, canAccessSubModule } from '@/lib/permissions';
+
+function fmtMoney(v: number) {
+  return v.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatDoctorDisplayName(name: string | null | undefined) {
+  const trimmed = (name || '').trim();
+  if (!trimmed) return 'غير محدد';
+  if (trimmed.startsWith('د.') || trimmed.startsWith('د/') || trimmed.startsWith('د ')) {
+    return trimmed;
+  }
+  return `د. ${trimmed}`;
+}
+
+export async function GET(req: Request) {
+  const auth = await requireApiAuth(req);
+  if ('errorResponse' in auth && auth.errorResponse) return auth.errorResponse;
+
+  const isPrivileged =
+    auth.dbUser.role === 'SUPER_ADMIN' || auth.dbUser.role === 'MANAGER';
+  if (!isPrivileged) {
+    const canView =
+      canAccessSubModule(auth.dbUser.role, auth.dbUser.permissions, 'invoices', 'daily-report') ||
+      canAccessModule(auth.dbUser.role, auth.dbUser.permissions, 'invoices');
+    if (!canView) {
+      return NextResponse.json(
+        { error: 'ليس لديك صلاحية عرض التقرير اليومي المختصر' },
+        { status: 403 }
+      );
+    }
+  }
+
+  try {
+    const { searchParams } = new URL(req.url);
+    const dateParam = searchParams.get('date');
+    const targetDate =
+      dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)
+        ? dateParam
+        : new Date().toISOString().slice(0, 10);
+
+    const dayStart = new Date(`${targetDate}T00:00:00.000Z`);
+    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+
+    const [
+      dayInvoices,
+      dayPayments,
+      dayExpenses,
+      dayRefunds,
+      safeRows,
+      categoryRows,
+      methodRows,
+    ] = await Promise.all([
+      db.query.invoices.findMany({
+        where: and(gte(invoices.createdAt, dayStart), lt(invoices.createdAt, dayEnd)),
+        with: { patient: true, doctor: true, specialty: true },
+        orderBy: [desc(invoices.createdAt)],
+      }),
+      db.query.payments.findMany({
+        where: and(gte(payments.paidAt, dayStart), lt(payments.paidAt, dayEnd)),
+        with: {
+          safe: true,
+          paymentMethod: true,
+          invoice: { with: { doctor: true, patient: true } },
+        },
+        orderBy: [desc(payments.paidAt)],
+      }),
+      db
+        .select()
+        .from(expenses)
+        .where(and(gte(expenses.expenseDate, dayStart), lt(expenses.expenseDate, dayEnd)))
+        .orderBy(desc(expenses.expenseDate)),
+      db
+        .select()
+        .from(refunds)
+        .where(and(gte(refunds.createdAt, dayStart), lt(refunds.createdAt, dayEnd)))
+        .orderBy(desc(refunds.createdAt)),
+      db.select().from(safes),
+      db.select().from(expenseCategories),
+      db.select().from(paymentMethods),
+    ]);
+
+    const safeMap = new Map(safeRows.map((s) => [s.id, s.name]));
+    const categoryMap = new Map(categoryRows.map((c) => [c.id, c.name]));
+    const methodMap = new Map(methodRows.map((m) => [m.id, m.name]));
+
+    const activeDayInvoices = dayInvoices.filter(
+      (i) => i.status !== 'CANCELLED' && i.status !== 'REFUNDED'
+    );
+
+    const totalBilled = activeDayInvoices.reduce(
+      (s, i) => s + Number(i.totalAmount ?? 0),
+      0
+    );
+    const totalCollectedFromPayments = dayPayments.reduce(
+      (s, p) => s + Number(p.amount ?? 0),
+      0
+    );
+    const paidInvoiceIds = new Set(dayPayments.map((p) => p.invoiceId));
+    const unlinkedPaidInvoices = activeDayInvoices.filter(
+      (i) => !paidInvoiceIds.has(i.id) && Number(i.paidAmount ?? 0) > 0
+    );
+    const unlinkedPaidTotal = unlinkedPaidInvoices.reduce(
+      (s, i) => s + Number(i.paidAmount ?? 0),
+      0
+    );
+
+    const totalCollected =
+      Math.round((totalCollectedFromPayments + unlinkedPaidTotal) * 100) / 100;
+
+    const totalExpensesOnly = dayExpenses.reduce(
+      (s, e) => s + Number(e.amount ?? 0),
+      0
+    );
+    const totalRefunds = dayRefunds.reduce((s, r) => s + Number(r.amount ?? 0), 0);
+    const totalOutflow = Math.round((totalExpensesOnly + totalRefunds) * 100) / 100;
+    const netDay = Math.round((totalCollected - totalOutflow) * 100) / 100;
+    const totalOutstandingToday = activeDayInvoices.reduce(
+      (s, i) =>
+        s + Math.max(0, Number(i.totalAmount ?? 0) - Number(i.paidAmount ?? 0)),
+      0
+    );
+
+    // 1) الإيرادات حسب الطبيب (مع عدد المرضى الفريدين)
+    const doctorMap = new Map<
+      string,
+      { name: string; amount: number; count: number; patients: Set<string> }
+    >();
+
+    const addDoctorEntry = (
+      rawName: string | null | undefined,
+      amount: number,
+      patientKey: string | null | undefined
+    ) => {
+      const name = formatDoctorDisplayName(rawName);
+      const entry = doctorMap.get(name) ?? {
+        name,
+        amount: 0,
+        count: 0,
+        patients: new Set<string>(),
+      };
+      entry.amount += amount;
+      entry.count += 1;
+      if (patientKey) entry.patients.add(patientKey);
+      doctorMap.set(name, entry);
+    };
+
+    if (dayPayments.length > 0 || unlinkedPaidInvoices.length > 0) {
+      for (const pay of dayPayments) {
+        const inv = pay.invoice;
+        addDoctorEntry(
+          inv?.doctor?.fullName,
+          Number(pay.amount ?? 0),
+          inv?.patientId || inv?.id || pay.id
+        );
+      }
+      for (const inv of unlinkedPaidInvoices) {
+        addDoctorEntry(
+          inv.doctor?.fullName,
+          Number(inv.paidAmount ?? 0),
+          inv.patientId || inv.id
+        );
+      }
+    } else {
+      for (const inv of activeDayInvoices) {
+        addDoctorEntry(
+          inv.doctor?.fullName,
+          Number(inv.totalAmount ?? 0),
+          inv.patientId || inv.id
+        );
+      }
+    }
+
+    const byDoctor = Array.from(doctorMap.values())
+      .map((d) => ({
+        name: d.name,
+        amount: Math.round(d.amount * 100) / 100,
+        count: d.count,
+        patientCount: d.patients.size || d.count,
+      }))
+      .sort((a, b) => b.amount - a.amount);
+
+    // 2) المصروفات مجمعة حسب البند (الفئة)
+    const expenseCatMap = new Map<
+      string,
+      { category: string; amount: number; count: number }
+    >();
+    for (const exp of dayExpenses) {
+      const categoryName =
+        (exp.categoryId ? categoryMap.get(exp.categoryId) : null) || 'أخرى';
+      const entry = expenseCatMap.get(categoryName) ?? {
+        category: categoryName,
+        amount: 0,
+        count: 0,
+      };
+      entry.amount += Number(exp.amount ?? 0);
+      entry.count += 1;
+      expenseCatMap.set(categoryName, entry);
+    }
+    if (totalRefunds > 0) {
+      const refundLabel = 'مرتجعات فواتير';
+      const entry = expenseCatMap.get(refundLabel) ?? {
+        category: refundLabel,
+        amount: 0,
+        count: 0,
+      };
+      entry.amount += totalRefunds;
+      entry.count += dayRefunds.length;
+      expenseCatMap.set(refundLabel, entry);
+    }
+    const expensesByCategory = Array.from(expenseCatMap.values())
+      .map((item) => ({
+        ...item,
+        amount: Math.round(item.amount * 100) / 100,
+      }))
+      .sort((a, b) => b.amount - a.amount);
+
+    // 3) صافي الخزينة حسب طريقة الدفع / الخزينة (المقبوض / المصروف / الصافي)
+    const safeBreakdownMap = new Map<
+      string,
+      { name: string; amount: number; count: number }
+    >();
+    const treasuryMap = new Map<
+      string,
+      { name: string; collected: number; spent: number }
+    >();
+
+    const ensureTreasuryRow = (label: string) => {
+      let row = treasuryMap.get(label);
+      if (!row) {
+        row = { name: label, collected: 0, spent: 0 };
+        treasuryMap.set(label, row);
+      }
+      return row;
+    };
+
+    for (const pay of dayPayments) {
+      const safeName =
+        pay.safe?.name ||
+        safeMap.get(pay.safeId) ||
+        pay.paymentMethod?.name ||
+        methodMap.get(pay.paymentMethodId) ||
+        'خزينة';
+      const amt = Number(pay.amount ?? 0);
+
+      const safeEntry = safeBreakdownMap.get(safeName) ?? {
+        name: safeName,
+        amount: 0,
+        count: 0,
+      };
+      safeEntry.amount += amt;
+      safeEntry.count += 1;
+      safeBreakdownMap.set(safeName, safeEntry);
+
+      ensureTreasuryRow(safeName).collected += amt;
+    }
+
+    if (unlinkedPaidTotal > 0) {
+      const fallbackName = safeRows[0]?.name || 'الخزينة الرئيسية';
+      ensureTreasuryRow(fallbackName).collected += unlinkedPaidTotal;
+    }
+
+    for (const exp of dayExpenses) {
+      const safeName = exp.safeId ? safeMap.get(exp.safeId) || 'خزينة' : 'غير محدد';
+      ensureTreasuryRow(safeName).spent += Number(exp.amount ?? 0);
+    }
+
+    for (const ref of dayRefunds) {
+      const safeName = safeMap.get(ref.safeId) || 'خزينة';
+      ensureTreasuryRow(safeName).spent += Number(ref.amount ?? 0);
+    }
+
+    const bySafe = Array.from(safeBreakdownMap.values()).sort(
+      (a, b) => b.amount - a.amount
+    );
+
+    const treasuryByPaymentMethod = Array.from(treasuryMap.values())
+      .map((r) => {
+        const collected = Math.round(r.collected * 100) / 100;
+        const spent = Math.round(r.spent * 100) / 100;
+        return {
+          name: r.name,
+          collected,
+          spent,
+          net: Math.round((collected - spent) * 100) / 100,
+        };
+      })
+      .sort((a, b) => Math.abs(b.collected) + Math.abs(b.spent) - (Math.abs(a.collected) + Math.abs(a.spent)));
+
+    // نص جاهز للنسخ والإرسال عبر واتساب
+    const lines = [
+      `التقرير اليومي المختصر — ${targetDate}`,
+      `────────────────────`,
+      `• إجمالي الإيرادات: EGP ${fmtMoney(totalCollected)}`,
+      `• إجمالي المصروفات: EGP ${fmtMoney(totalOutflow)}`,
+      `• الصافي: EGP ${fmtMoney(netDay)}`,
+    ];
+    if (byDoctor.length > 0) {
+      lines.push('', 'الإيرادات حسب الطبيب:');
+      for (const d of byDoctor) {
+        lines.push(`- ${d.name} (${d.patientCount} مريض): EGP ${fmtMoney(d.amount)}`);
+      }
+    }
+    if (expensesByCategory.length > 0) {
+      lines.push('', 'المصروفات:');
+      for (const e of expensesByCategory) {
+        lines.push(`- ${e.category}: EGP ${fmtMoney(e.amount)}`);
+      }
+    }
+    if (treasuryByPaymentMethod.length > 0) {
+      lines.push('', 'صافي الخزينة حسب طريقة الدفع:');
+      for (const t of treasuryByPaymentMethod) {
+        lines.push(
+          `- ${t.name}: مقبوض EGP ${fmtMoney(t.collected)} | مصروف EGP ${fmtMoney(t.spent)} | صافي EGP ${fmtMoney(t.net)}`
+        );
+      }
+    }
+
+    return NextResponse.json({
+      date: targetDate,
+      summary: {
+        invoiceCount: activeDayInvoices.length,
+        totalBilled: Math.round(totalBilled * 100) / 100,
+        totalCollected,
+        totalExpenses: Math.round(totalExpensesOnly * 100) / 100,
+        totalOutflow,
+        expenseCount: dayExpenses.length,
+        totalRefunds: Math.round(totalRefunds * 100) / 100,
+        refundCount: dayRefunds.length,
+        totalOutstandingToday: Math.round(totalOutstandingToday * 100) / 100,
+        netDay,
+      },
+      byDoctor,
+      expensesByCategory,
+      treasuryByPaymentMethod,
+      bySafe,
+      expenses: dayExpenses.slice(0, 50).map((e) => ({
+        id: e.id,
+        voucherNo: e.voucherNo,
+        category: (e.categoryId ? categoryMap.get(e.categoryId) : null) || 'أخرى',
+        description: e.description || 'مصروف تشغيلي',
+        amount: Number(e.amount ?? 0),
+        safeName: e.safeId ? safeMap.get(e.safeId) || 'خزينة' : '—',
+      })),
+      whatsappText: lines.join('\n'),
+    });
+  } catch (error) {
+    console.error('GET /api/finance/daily-report error:', error);
+    return NextResponse.json(
+      { error: 'تعذر تحميل التقرير اليومي المختصر' },
+      { status: 500 }
+    );
+  }
+}

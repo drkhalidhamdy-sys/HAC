@@ -1,25 +1,37 @@
 'use server';
 
-import { prisma, logAudit } from '@/lib/security';
+import { asc, count, eq } from 'drizzle-orm';
+import { db } from '@/db/index.ts';
+import { appointments, doctors, services, specialties } from '@/db/schema.ts';
+import { logAudit } from '@/lib/security';
 import { revalidatePath } from 'next/cache';
 
-// 1. جلب جميع التخصصات مع الخدمات التابعة لها وعدد الأطباء
 export async function getSpecialtiesWithDetails() {
-  return await prisma.specialty.findMany({
-    include: {
-      services: {
-        where: { isActive: true },
-        orderBy: { name: 'asc' },
-      },
+  try {
+    const [specs, activeServices, docCounts, aptCounts] = await Promise.all([
+      db.select().from(specialties).orderBy(asc(specialties.name)),
+      db.select().from(services).where(eq(services.isActive, true)).orderBy(asc(services.name)),
+      db.select({ specialtyId: doctors.specialtyId, total: count() }).from(doctors).groupBy(doctors.specialtyId),
+      db.select({ specialtyId: appointments.specialtyId, total: count() }).from(appointments).groupBy(appointments.specialtyId),
+    ]);
+
+    const docMap = new Map(docCounts.map((r) => [r.specialtyId, Number(r.total)]));
+    const aptMap = new Map(aptCounts.map((r) => [r.specialtyId, Number(r.total)]));
+
+    return specs.map((s) => ({
+      ...s,
+      services: activeServices.filter((srv) => srv.specialtyId === s.id),
       _count: {
-        select: { doctors: true, appointments: true },
+        doctors: docMap.get(s.id) ?? 0,
+        appointments: aptMap.get(s.id) ?? 0,
       },
-    },
-    orderBy: { name: 'asc' },
-  });
+    }));
+  } catch (error) {
+    console.error('Database query failed:', error);
+    return [];
+  }
 }
 
-// 2. إضافة تخصص طبي جديد
 export async function createSpecialty(data: {
   name: string;
   code?: string;
@@ -30,25 +42,33 @@ export async function createSpecialty(data: {
     throw new Error('اسم التخصص مطلوب.');
   }
 
-  const specialty = await prisma.specialty.create({
-    data: {
-      name: data.name.trim(),
-    },
-  });
+  try {
+    const [specialty] = await db
+      .insert(specialties)
+      .values({
+        name: data.name.trim(),
+        description: data.description?.trim() || null,
+      })
+      .returning();
 
-  await logAudit({
-    userId: data.userId,
-    action: 'CREATE_SPECIALTY',
-    entity: 'Specialty',
-    entityId: specialty.id,
-    newData: specialty,
-  });
+    if (data.userId) {
+      await logAudit({
+        userId: data.userId,
+        action: 'CREATE_SPECIALTY',
+        entity: 'Specialty',
+        entityId: specialty.id,
+        newData: specialty,
+      });
+    }
 
-  revalidatePath('/dashboard/specialties');
-  return specialty;
+    revalidatePath('/dashboard/specialties');
+    return specialty;
+  } catch (error) {
+    console.error('Database query failed:', error);
+    throw new Error('تعذر إضافة التخصص.', { cause: error });
+  }
 }
 
-// 3. إضافة خدمة طبية (مربوطة إلزامياً بتخصص طبي)
 export async function createService(data: {
   name: string;
   code: string;
@@ -61,9 +81,10 @@ export async function createService(data: {
     throw new Error('خطأ أمني: لا يمكن إضافة خدمة طبية بدون ربطها بتخصص طبي محدد.');
   }
 
-  const specialtyExists = await prisma.specialty.findUnique({
-    where: { id: data.specialtyId },
-  });
+  const [specialtyExists] = await db
+    .select()
+    .from(specialties)
+    .where(eq(specialties.id, data.specialtyId));
 
   if (!specialtyExists || !specialtyExists.isActive) {
     throw new Error('التخصص الطبي المختار غير موجود أو غير نشط.');
@@ -73,27 +94,35 @@ export async function createService(data: {
     throw new Error('سعر الخدمة لا يمكن أن يكون بالسالب.');
   }
 
-  const service = await prisma.service.create({
-    data: {
-      name: data.name.trim(),
-      code: data.code.trim().toUpperCase(),
-      specialtyId: data.specialtyId,
-      price: data.price,
-    },
-  });
+  try {
+    const [service] = await db
+      .insert(services)
+      .values({
+        name: data.name.trim(),
+        code: data.code.trim().toUpperCase(),
+        specialtyId: data.specialtyId,
+        price: data.price,
+      })
+      .returning();
 
-  await logAudit({
-    userId: data.userId,
-    action: 'CREATE_SERVICE',
-    entity: 'Service',
-    entityId: service.id,
-    newData: service,
-  });
+    if (data.userId) {
+      await logAudit({
+        userId: data.userId,
+        action: 'CREATE_SERVICE',
+        entity: 'Service',
+        entityId: service.id,
+        newData: service,
+      });
+    }
 
-  revalidatePath('/dashboard/specialties');
-  revalidatePath('/dashboard/services');
- return {
-  ...service,
-  price: Number(service.price),
-};
+    revalidatePath('/dashboard/specialties');
+    revalidatePath('/dashboard/services');
+    return {
+      ...service,
+      price: Number(service.price),
+    };
+  } catch (error) {
+    console.error('Database query failed:', error);
+    throw new Error('تعذر إضافة الخدمة الطبية.', { cause: error });
+  }
 }

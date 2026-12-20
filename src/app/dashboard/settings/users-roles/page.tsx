@@ -1,5 +1,7 @@
-import ModuleHubView from "@/components/ModuleHubView";
+import UsersRolesClient from './UsersRolesClient';
 
-export default function SubModulePage() {
-  return <ModuleHubView moduleId="settings" />;
+export const dynamic = 'force-dynamic';
+
+export default function UsersRolesPage() {
+  return <UsersRolesClient />;
 }

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { addMedicalRecordAction } from "./actions";
 import {
   Stethoscope,
@@ -13,7 +12,6 @@ import {
   Activity,
   PlusCircle,
   CheckCircle2,
-  ArrowRight,
   Receipt,
   Calendar,
 } from "lucide-react";
@@ -89,23 +87,6 @@ export default function PatientEmrClient({
               {patient?.age && <span>العمر: {patient.age} سنة</span>}
             </div>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/dashboard/appointments/waiting-list"
-            className="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-2.5 rounded-xl flex items-center gap-1.5"
-          >
-            <ArrowRight className="w-4 h-4" />
-            قائمة الانتظار
-          </Link>
-          <Link
-            href="/dashboard/invoices/list"
-            className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5"
-          >
-            <Receipt className="w-4 h-4" />
-            إصدار فاتورة للمريض
-          </Link>
         </div>
       </div>
 

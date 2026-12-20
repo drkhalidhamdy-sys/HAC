@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { updateAppointmentStatusAction } from "./actions";
-import { ArrowRight, Clock, UserCheck, Stethoscope, CheckCircle2, Phone } from "lucide-react";
+import { Clock, UserCheck, Stethoscope, CheckCircle2, Phone } from "lucide-react";
 
 const STATUS_META: Record<string, { label: string; badge: string }> = {
   SCHEDULED: { label: "محجوز (لم يصل بعد)", badge: "bg-slate-100 text-slate-700" },
@@ -41,20 +41,6 @@ export default function WaitingListClient({ appointments, doctors }: any) {
 
   return (
     <div className="p-6 w-full space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link href="/dashboard/appointments" className="text-xs font-bold text-teal-700 hover:underline flex items-center gap-1">
-          <ArrowRight className="w-4 h-4" /> العودة إلى الاستقبال والمواعيد
-        </Link>
-        <div className="flex items-center gap-2">
-          <Link href="/dashboard/appointments/reception-log" className="text-xs font-bold bg-white border border-slate-200 px-3.5 py-2 rounded-xl text-slate-700">
-            دفتر الاستقبال اليومي
-          </Link>
-          <Link href="/dashboard/appointments/booking" className="text-xs font-bold bg-teal-600 text-white px-3.5 py-2 rounded-xl">
-            + حجز موعد جديد
-          </Link>
-        </div>
-      </div>
-
       {/* العنوان وفلتر العيادات */}
       <div className="bg-white p-5 rounded-2xl border border-slate-200 flex flex-wrap justify-between items-center gap-4">
         <div>

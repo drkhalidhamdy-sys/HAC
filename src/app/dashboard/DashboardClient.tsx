@@ -1,19 +1,39 @@
 'use client';
 
 import { useState, useEffect } from "react";
-import Link from "next/link";
 import {
-  LayoutDashboard, Plus, Check, Calendar, Users, Receipt, Vault,
-  Stethoscope, ArrowUpLeft, RotateCcw, Clock, Activity, Sparkles
+  Plus,
+  Check,
+  CreditCard,
+  AlertCircle,
+  TrendingDown,
+  Wallet,
+  Stethoscope,
+  Clock,
+  TrendingUp,
+  RotateCcw,
+  Sparkles,
+  Vault,
+  Receipt,
+  Activity,
+  Package,
+  Calendar,
 } from "lucide-react";
+import type { RevenueExpensePoint } from "./page";
+import {
+  PastelKpiCard,
+  useReportCardsStyle,
+  type PastelTone,
+} from "@/components/PastelReportKit";
 
 type WidgetId =
-  | "kpis"
-  | "quick_actions"
+  | "financial_kpis"
+  | "revenue_vs_expenses_chart"
   | "today_appointments"
   | "safes_summary"
   | "recent_invoices"
-  | "recent_expenses";
+  | "recent_expenses"
+  | "inventory_alerts";
 
 interface WidgetDef {
   id: WidgetId;
@@ -23,32 +43,137 @@ interface WidgetDef {
 }
 
 const ALL_WIDGETS: WidgetDef[] = [
-  { id: "kpis", title: "مؤشرات الأداء الرئيسية (KPIs)", description: "ملخص المواعيد، المرضى، التحصيلات، وأرصدة الخزائن", defaultRole: ["admin", "reception", "doctor", "accountant"] },
-  { id: "quick_actions", title: "الإجراءات السريعة", description: "اختصارات الحجز، بدء الكشف، تسجيل المصروفات، وإغلاق اليومية", defaultRole: ["admin", "reception", "doctor", "accountant"] },
-  { id: "today_appointments", title: "حركة المواعيد والانتظار", description: "آخر المواعيد المسجلة مع زر دخول الكشف المباشر", defaultRole: ["admin", "reception", "doctor"] },
-  { id: "safes_summary", title: "أرصدة الخزائن والسيولة", description: "الرصيد اللحظي لكل خزينة وحساب بنكي", defaultRole: ["admin", "accountant"] },
-  { id: "recent_invoices", title: "أحدث الفواتير والتحصيلات", description: "آخر الفواتير الصادرة وحالات السداد", defaultRole: ["admin", "reception", "accountant"] },
-  { id: "recent_expenses", title: "آخر المصروفات اليومية", description: "متابعة المصروفات المبوبة المسجلة مؤخراً", defaultRole: ["admin", "accountant"] },
+  {
+    id: "financial_kpis",
+    title: "بطاقات المؤشرات المالية (7 بطاقات)",
+    description: "إيرادات ومصروفات الشهر، المستحقات، السيولة، مستحقات الأطباء، وصافي الربح",
+    defaultRole: ["admin", "accountant"],
+  },
+  {
+    id: "revenue_vs_expenses_chart",
+    title: "الرسم البياني: الإيرادات مقابل المصروفات",
+    description: "مقارنة بيانية يومية بين الإيرادات والمصروفات",
+    defaultRole: ["admin", "accountant"],
+  },
+  {
+    id: "today_appointments",
+    title: "حركة المواعيد والعيادات",
+    description: "بيان أحدث المواعيد المسجلة وحالاتها بالعيادات",
+    defaultRole: ["admin", "reception", "doctor"],
+  },
+  {
+    id: "safes_summary",
+    title: "أرصدة الخزائن والحسابات",
+    description: "الرصيد اللحظي لكل خزينة وحساب بنكي",
+    defaultRole: ["admin", "accountant"],
+  },
+  {
+    id: "recent_invoices",
+    title: "أحدث الفواتير والتحصيلات",
+    description: "تقرير أحدث الفواتير الصادرة وحالات السداد",
+    defaultRole: ["admin", "reception", "accountant"],
+  },
+  {
+    id: "recent_expenses",
+    title: "أحدث المصروفات اليومية",
+    description: "متابعة المصروفات المبوبة المسجلة مؤخراً",
+    defaultRole: ["admin", "accountant"],
+  },
+  {
+    id: "inventory_alerts",
+    title: "تقرير حالة المخزون والنواقص",
+    description: "رصد الأصناف التي وصلت للحد الأدنى وإجمالي المخزن",
+    defaultRole: ["admin", "doctor"],
+  },
 ];
 
-const STORAGE_KEY = "medical_erp_dashboard_widgets_v1";
+const VALID_WIDGET_IDS = new Set<WidgetId>(ALL_WIDGETS.map((w) => w.id));
+const DEFAULT_WIDGETS: WidgetId[] = [
+  "financial_kpis",
+  "revenue_vs_expenses_chart",
+];
+const STORAGE_KEY = "medical_erp_dashboard_widgets_v2";
+
+function formatEgp(val: number): string {
+  return `EGP ${Number(val || 0).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function formatAptStatus(status: string): string {
+  switch (status) {
+    case "SCHEDULED":
+      return "محجوز";
+    case "ARRIVED":
+      return "وصل وفي الانتظار";
+    case "IN_PROGRESS":
+      return "قيد الكشف";
+    case "COMPLETED":
+      return "مكتمل";
+    case "CANCELLED":
+      return "ملغي";
+    default:
+      return status || "محجوز";
+  }
+}
+
+function formatInvoiceStatus(status: string): {
+  label: string;
+  cls: string;
+} {
+  switch (status) {
+    case "PAID":
+      return { label: "مدفوعة", cls: "bg-emerald-50 text-emerald-700" };
+    case "PARTIAL":
+      return { label: "مدفوعة جزئياً", cls: "bg-sky-50 text-sky-700" };
+    case "REFUNDED":
+      return { label: "مرتجع", cls: "bg-rose-50 text-rose-700" };
+    case "CANCELLED":
+      return { label: "ملغاة", cls: "bg-slate-100 text-slate-600" };
+    default:
+      return { label: "غير مسددة", cls: "bg-amber-50 text-amber-700" };
+  }
+}
+
+function computeNiceMax(rawMax: number): number {
+  if (rawMax <= 18000) return 18000;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(rawMax)));
+  const normalized = rawMax / magnitude;
+  let nice = 10;
+  if (normalized <= 1.8) nice = 1.8;
+  else if (normalized <= 2) nice = 2;
+  else if (normalized <= 4) nice = 4;
+  else if (normalized <= 6) nice = 6;
+  else if (normalized <= 8) nice = 8;
+  return Math.ceil(nice * magnitude);
+}
 
 export default function DashboardClient({
   stats,
-  appointments,
-  safes,
-  invoices,
-  expenses,
-}: any) {
-  const [activeWidgets, setActiveWidgets] = useState<WidgetId[]>([
-    "kpis",
-    "quick_actions",
-    "today_appointments",
-    "safes_summary",
-    "recent_invoices",
-  ]);
+  chartSeries = [],
+  appointments = [],
+  safes = [],
+  invoices = [],
+  expenses = [],
+  lowStockItems = [],
+}: {
+  stats: any;
+  chartSeries: RevenueExpensePoint[];
+  appointments: any[];
+  safes: any[];
+  invoices: any[];
+  expenses: any[];
+  lowStockItems: any[];
+}) {
+  const reportCardsStyle = useReportCardsStyle();
+  const isPastelMode = reportCardsStyle === "pastel";
+  const [activeWidgets, setActiveWidgets] = useState<WidgetId[]>(DEFAULT_WIDGETS);
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [hoveredPoint, setHoveredPoint] = useState<RevenueExpensePoint | null>(
+    null
+  );
 
   useEffect(() => {
     setMounted(true);
@@ -56,8 +181,13 @@ export default function DashboardClient({
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setActiveWidgets(parsed);
+        if (Array.isArray(parsed)) {
+          const sanitized = parsed.filter((id): id is WidgetId =>
+            VALID_WIDGET_IDS.has(id)
+          );
+          if (sanitized.length > 0) {
+            setActiveWidgets(sanitized);
+          }
         }
       }
     } catch {}
@@ -79,52 +209,152 @@ export default function DashboardClient({
   };
 
   const applyPreset = (role: string) => {
-    const preset = ALL_WIDGETS.filter((w) => w.defaultRole.includes(role)).map((w) => w.id);
+    const preset = ALL_WIDGETS.filter((w) => w.defaultRole.includes(role)).map(
+      (w) => w.id
+    );
     updateWidgets(preset);
   };
 
   const isVisible = (id: WidgetId) => activeWidgets.includes(id);
 
+  // Chart scaling
+  const rawMax = chartSeries.reduce(
+    (m, p) => Math.max(m, p.revenue, p.expense),
+    0
+  );
+  const yMax = computeNiceMax(rawMax);
+  const yTicks = [yMax, yMax * 0.75, yMax * 0.5, yMax * 0.25, 0].map((v) =>
+    Math.round(v)
+  );
+
+  const kpiCards: {
+    label: string;
+    value: string;
+    icon: typeof CreditCard;
+    tone: PastelTone;
+  }[] = [
+    {
+      label: "إيرادات هذا الشهر",
+      value: formatEgp(stats.monthRevenue ?? 0),
+      icon: CreditCard,
+      tone: "mint",
+    },
+    {
+      label: "المبالغ المستحقة",
+      value: formatEgp(stats.totalReceivables ?? 0),
+      icon: AlertCircle,
+      tone: "amber",
+    },
+    {
+      label: "مصروفات هذا الشهر",
+      value: formatEgp(stats.monthExpenses ?? 0),
+      icon: TrendingDown,
+      tone: "rose",
+    },
+    {
+      label: "صافي السيولة (تراكمي)",
+      value: formatEgp(stats.totalSafesBalance ?? 0),
+      icon: Wallet,
+      tone: "sky",
+    },
+    {
+      label: "مستحقات أطباء لم تُصرف (هذا الشهر)",
+      value: formatEgp(stats.unpaidDoctorDuesThisMonth ?? 0),
+      icon: Stethoscope,
+      tone: "amber",
+    },
+    {
+      label: "مستحقات أطباء في الأشهر السابقة",
+      value: formatEgp(stats.unpaidDoctorDuesPrevMonths ?? 0),
+      icon: Clock,
+      tone: "rose",
+    },
+    {
+      label: "صافي الربح (تراكمي)",
+      value: formatEgp(stats.netProfitCumulative ?? 0),
+      icon: TrendingUp,
+      tone: Number(stats.netProfitCumulative ?? 0) >= 0 ? "mint" : "rose",
+    },
+  ];
+
   return (
-    <div className="p-6 w-full space-y-6">
+    <div className="p-6 md:p-8 w-full min-h-screen bg-[#f8fafc] space-y-6">
+      {/* Header */}
       <div className="flex flex-wrap justify-between items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-            <LayoutDashboard className="w-7 h-7 text-teal-600" />
-            لوحة التحكم الرئيسية
+        <div className="text-right">
+          <h1 className="text-2xl font-extrabold text-slate-900">
+            لوحة التحكم
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            متابعة لحظية لحركة العيادات، التحصيلات، وأرصدة الخزائن — قابلة للتخصيص حسب دورك الوظيفي
+            مرحباً بعودتك — هذه نظرة عامة على عيادتك
           </p>
         </div>
 
         <button
+          type="button"
           onClick={() => setIsCustomizing(!isCustomizing)}
-          className={`px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 transition shadow-xs ${
+          className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition shadow-xs whitespace-nowrap shrink-0 ${
             isCustomizing
               ? "bg-slate-800 text-white"
-              : "bg-teal-600 hover:bg-teal-700 text-white"
+              : "bg-white hover:bg-slate-100 text-slate-700 border border-slate-200"
           }`}
         >
-          {isCustomizing ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-          {isCustomizing ? "حفظ وإغلاق التخصيص" : "تخصيص لوحتي (+)"}
+          {isCustomizing ? (
+            <Check className="w-4 h-4" />
+          ) : (
+            <Plus className="w-4 h-4 text-[#0284c7]" />
+          )}
+          {isCustomizing ? "حفظ وإغلاق التخصيص" : "تخصيص لوحتي"}
         </button>
       </div>
 
+      {/* Customization Panel */}
       {isCustomizing && (
-        <div className="bg-white p-5 rounded-2xl border-2 border-teal-500/40 shadow-sm space-y-4">
-          <div className="flex flex-wrap justify-between items-center gap-3 border-b pb-3">
+        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <div className="flex flex-wrap justify-between items-center gap-3 border-b border-slate-100 pb-3">
             <div className="font-bold text-slate-800 text-sm flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-teal-600" />
-              اختر البطاقات (Widgets) التي ترغب في إظهارها على شاشتك:
+              <Sparkles className="w-4 h-4 text-[#0284c7]" />
+              اختر مربعات التقارير والبيانات التي ترغب في إظهارها على شاشتك:
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="text-slate-500">قوالب سريعة:</span>
-              <button onClick={() => applyPreset("admin")} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 hover:text-teal-700 font-medium">المدير العام</button>
-              <button onClick={() => applyPreset("reception")} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 hover:text-teal-700 font-medium">الاستقبال</button>
-              <button onClick={() => applyPreset("doctor")} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 hover:text-teal-700 font-medium">الطبيب</button>
-              <button onClick={() => applyPreset("accountant")} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 hover:text-teal-700 font-medium">المحاسب</button>
               <button
+                type="button"
+                onClick={() => updateWidgets(DEFAULT_WIDGETS)}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-sky-50 hover:text-[#0284c7] font-medium"
+              >
+                الوضع الافتراضي
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset("admin")}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-sky-50 hover:text-[#0284c7] font-medium"
+              >
+                المدير العام
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset("accountant")}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-sky-50 hover:text-[#0284c7] font-medium"
+              >
+                المحاسب
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset("reception")}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-sky-50 hover:text-[#0284c7] font-medium"
+              >
+                الاستقبال
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset("doctor")}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-sky-50 hover:text-[#0284c7] font-medium"
+              >
+                الطبيب
+              </button>
+              <button
+                type="button"
                 onClick={() => updateWidgets(ALL_WIDGETS.map((w) => w.id))}
                 className="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 flex items-center gap-1"
               >
@@ -142,19 +372,21 @@ export default function DashboardClient({
                   onClick={() => toggleWidget(w.id)}
                   className={`p-3.5 rounded-xl border cursor-pointer transition flex items-start justify-between gap-3 ${
                     active
-                      ? "bg-teal-50/70 border-teal-500 text-teal-900"
+                      ? "bg-[#dff0fc]/50 border-[#0284c7] text-slate-900"
                       : "bg-slate-50 border-slate-200 text-slate-500 hover:bg-white"
                   }`}
                 >
                   <div>
                     <div className="font-bold text-xs">{w.title}</div>
-                    <div className="text-[11px] opacity-80 mt-0.5">{w.description}</div>
+                    <div className="text-[11px] opacity-80 mt-0.5">
+                      {w.description}
+                    </div>
                   </div>
                   <input
                     type="checkbox"
                     checked={active}
                     onChange={() => {}}
-                    className="mt-1 accent-teal-600 w-4 h-4"
+                    className="mt-1 accent-[#0284c7] w-4 h-4"
                   />
                 </div>
               );
@@ -163,150 +395,206 @@ export default function DashboardClient({
         </div>
       )}
 
-      {mounted && isVisible("kpis") && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white p-5 rounded-xl border border-slate-200 flex items-center justify-between">
-            <div>
-              <div className="text-xs text-slate-500">إجمالي المواعيد المسجلة</div>
-              <div className="text-2xl font-extrabold text-slate-800 mt-1">{stats.appointmentsCount}</div>
-              <div className="text-[11px] text-teal-600 mt-1">نشط بالعيادات: {stats.activeAppointments}</div>
-            </div>
-            <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
-              <Calendar className="w-6 h-6" />
-            </div>
+      {/* 1. 7-Card Financial KPI Grid (Soft Pastel Financial Palette) */}
+      {mounted && isVisible("financial_kpis") && (
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-xs p-4 sm:p-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {kpiCards.map((card) => (
+              <PastelKpiCard
+                key={card.label}
+                label={card.label}
+                value={card.value}
+                tone={card.tone}
+                icon={card.icon}
+              />
+            ))}
           </div>
+        </div>
+      )}
 
-          <div className="bg-white p-5 rounded-xl border border-slate-200 flex items-center justify-between">
-            <div>
-              <div className="text-xs text-slate-500">ملفات المرضى (EMR)</div>
-              <div className="text-2xl font-extrabold text-slate-800 mt-1">{stats.patientsCount}</div>
-              <div className="text-[11px] text-slate-400 mt-1">الأطباء المسجلون: {stats.doctorsCount}</div>
-            </div>
-            <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Users className="w-6 h-6" />
-            </div>
-          </div>
+      {/* 2. Revenue vs Expenses Bar Chart Card */}
+      {mounted && isVisible("revenue_vs_expenses_chart") && (
+        <div className="bg-white rounded-2xl border border-slate-200/70 shadow-xs p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base font-extrabold text-slate-900">
+              الإيرادات مقابل المصروفات
+            </h2>
 
-          <div className="bg-white p-5 rounded-xl border border-slate-200 flex items-center justify-between">
-            <div>
-              <div className="text-xs text-slate-500">إجمالي التحصيلات</div>
-              <div className="text-2xl font-extrabold text-emerald-700 mt-1">
-                {stats.totalRevenue.toLocaleString()} <span className="text-xs font-normal">ج.م</span>
+            <div className="flex items-center gap-5 text-xs font-bold text-slate-600">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`w-3 h-3 rounded-xs inline-block ${
+                    isPastelMode ? "bg-[#72B088]" : "bg-[#9333ea]"
+                  }`}
+                />
+                <span>الإيرادات</span>
               </div>
-              <div className="text-[11px] text-slate-400 mt-1">عدد الفواتير: {stats.invoicesCount}</div>
-            </div>
-            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <Receipt className="w-6 h-6" />
+              <div className="flex items-center gap-2">
+                <span
+                  className={`w-3 h-3 rounded-xs inline-block ${
+                    isPastelMode ? "bg-[#D64E8A]" : "bg-[#eab308]"
+                  }`}
+                />
+                <span>المصروفات</span>
+              </div>
             </div>
           </div>
 
-          <div className="bg-white p-5 rounded-xl border border-slate-200 flex items-center justify-between">
-            <div>
-              <div className="text-xs text-slate-500">إجمالي أرصدة الخزائن</div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-1">
-                {stats.totalSafesBalance.toLocaleString()} <span className="text-xs font-normal">ج.م</span>
-              </div>
-              <div className="text-[11px] text-rose-500 mt-1">المصروفات: {stats.totalExpenses.toLocaleString()} ج.م</div>
+          {hoveredPoint && (
+            <div className="flex flex-wrap items-center gap-4 text-xs font-bold text-slate-700 bg-slate-50 border border-slate-100 rounded-xl px-4 py-2">
+              <span className="tabular-nums">اليوم {hoveredPoint.label}:</span>
+              <span
+                className={`tabular-nums ${
+                  isPastelMode ? "text-[#1B7039]" : "text-[#9333ea]"
+                }`}
+                dir="ltr"
+              >
+                {formatEgp(hoveredPoint.revenue)}
+              </span>
+              <span className="text-slate-300">|</span>
+              <span
+                className={`tabular-nums ${
+                  isPastelMode ? "text-[#A8242C]" : "text-[#ca8a04]"
+                }`}
+                dir="ltr"
+              >
+                {formatEgp(hoveredPoint.expense)}
+              </span>
             </div>
-            <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-              <Vault className="w-6 h-6" />
+          )}
+
+          {/* Chart Body (LTR layout so Y-axis sits on left like the reference screenshot) */}
+          <div dir="ltr" className="w-full pt-2">
+            <div className="flex items-stretch gap-3 h-64">
+              {/* Y-Axis Labels */}
+              <div className="flex flex-col justify-between items-end pr-1 text-[11px] font-semibold text-slate-500 tabular-nums select-none pb-6">
+                {yTicks.map((tick, idx) => (
+                  <span key={`${tick}-${idx}`}>{tick}</span>
+                ))}
+              </div>
+
+              {/* Plot Area */}
+              <div className="flex-1 flex flex-col min-w-0">
+                <div className="relative flex-1 flex items-end gap-1.5 sm:gap-2.5 border-b border-slate-200 px-2">
+                  {/* Horizontal Grid Lines */}
+                  <div className="absolute inset-0 flex flex-col justify-between pointer-events-none">
+                    {yTicks.map((_, idx) => (
+                      <div
+                        key={idx}
+                        className={`w-full border-t ${
+                          idx === yTicks.length - 1
+                            ? "border-transparent"
+                            : "border-slate-100"
+                        }`}
+                      />
+                    ))}
+                  </div>
+
+                  {/* Bar Groups */}
+                  {chartSeries.map((pt) => {
+                    const revPct = Math.min(
+                      100,
+                      yMax > 0 ? (pt.revenue / yMax) * 100 : 0
+                    );
+                    const expPct = Math.min(
+                      100,
+                      yMax > 0 ? (pt.expense / yMax) * 100 : 0
+                    );
+                    return (
+                      <div
+                        key={pt.key}
+                        onMouseEnter={() => setHoveredPoint(pt)}
+                        onMouseLeave={() => setHoveredPoint(null)}
+                        className="relative z-10 flex-1 h-full flex items-end justify-center gap-0.5 sm:gap-1 group"
+                        title={`اليوم ${pt.label} — الإيرادات: ${formatEgp(
+                          pt.revenue
+                        )} | المصروفات: ${formatEgp(pt.expense)}`}
+                      >
+                        <div
+                          className={`w-2 sm:w-3.5 rounded-t-sm transition-all ${
+                            isPastelMode
+                              ? "bg-[#72B088] group-hover:bg-[#53936A]"
+                              : "bg-[#9333ea] group-hover:bg-[#7e22ce]"
+                          }`}
+                          style={{
+                            height:
+                              pt.revenue > 0 ? `${Math.max(2, revPct)}%` : "0%",
+                          }}
+                        />
+                        <div
+                          className={`w-2 sm:w-3.5 rounded-t-sm transition-all ${
+                            isPastelMode
+                              ? "bg-[#D64E8A] group-hover:bg-[#B83870]"
+                              : "bg-[#eab308] group-hover:bg-[#ca8a04]"
+                          }`}
+                          style={{
+                            height:
+                              pt.expense > 0 ? `${Math.max(2, expPct)}%` : "0%",
+                          }}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* X-Axis Day Labels */}
+                <div className="flex items-center gap-1.5 sm:gap-2.5 px-2 pt-2">
+                  {chartSeries.map((pt) => (
+                    <div
+                      key={`lbl-${pt.key}`}
+                      className="flex-1 text-center text-[10px] font-semibold text-slate-400 tabular-nums"
+                    >
+                      {pt.label}
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {mounted && isVisible("quick_actions") && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <Link
-            href="/dashboard/appointments"
-            className="bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-300 p-4 rounded-xl flex items-center gap-3 transition group"
-          >
-            <div className="w-10 h-10 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0">
-              <Calendar className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="font-bold text-sm text-slate-800 group-hover:text-teal-700">حجز موعد جديد</div>
-              <div className="text-[11px] text-slate-400">الاستقبال وقائمة الانتظار</div>
-            </div>
-          </Link>
-
-          <Link
-            href="/dashboard/consultation"
-            className="bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 p-4 rounded-xl flex items-center gap-3 transition group"
-          >
-            <div className="w-10 h-10 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
-              <Stethoscope className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="font-bold text-sm text-slate-800 group-hover:text-emerald-700">عيادة الطبيب والروشتة</div>
-              <div className="text-[11px] text-slate-400">الفحص الطبي والوصفات</div>
-            </div>
-          </Link>
-
-          <Link
-            href="/dashboard/invoices"
-            className="bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 p-4 rounded-xl flex items-center gap-3 transition group"
-          >
-            <div className="w-10 h-10 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-              <Receipt className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="font-bold text-sm text-slate-800 group-hover:text-blue-700">تحصيل الفواتير</div>
-              <div className="text-[11px] text-slate-400">إصدار وسداد الفواتير</div>
-            </div>
-          </Link>
-
-          <Link
-            href="/dashboard/treasury"
-            className="bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 p-4 rounded-xl flex items-center gap-3 transition group"
-          >
-            <div className="w-10 h-10 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0">
-              <Vault className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="font-bold text-sm text-slate-800 group-hover:text-amber-700">الخزائن وإغلاق اليومية</div>
-              <div className="text-[11px] text-slate-400">المصروفات والجرد اليومي</div>
-            </div>
-          </Link>
-        </div>
-      )}
-
+      {/* Optional Data/Report Widgets (Toggleable via Customization) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {mounted && isVisible("today_appointments") && (
-          <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <div className="p-4 border-b flex justify-between items-center">
+          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex justify-between items-center">
               <div className="font-bold text-slate-800 text-sm flex items-center gap-2">
-                <Clock className="w-4 h-4 text-teal-600" /> حركة المواعيد والعيادات
+                <Calendar className="w-4 h-4 text-[#0284c7]" /> حركة المواعيد والعيادات
               </div>
-              <Link href="/dashboard/appointments" className="text-xs text-teal-600 font-bold flex items-center gap-1">
-                عرض الكل <ArrowUpLeft className="w-3.5 h-3.5" />
-              </Link>
+              <span className="text-xs font-bold text-slate-400 tabular-nums">
+                أحدث {appointments.length} مواعيد
+              </span>
             </div>
             {appointments.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-400">لا توجد مواعيد مسجلة بعد.</div>
+              <div className="p-8 text-center text-xs text-slate-400">
+                لا توجد مواعيد مسجلة بعد.
+              </div>
             ) : (
-              <div className="divide-y">
+              <div className="divide-y divide-slate-100">
                 {appointments.map((apt: any) => (
-                  <div key={apt.id} className="p-3.5 flex flex-wrap justify-between items-center gap-3 hover:bg-slate-50">
+                  <div
+                    key={apt.id}
+                    className="p-3.5 flex flex-wrap justify-between items-center gap-3"
+                  >
                     <div>
                       <div className="font-bold text-sm text-slate-800">
                         {apt.patient?.fullName || apt.patient?.name || "مريض"}
                       </div>
                       <div className="text-xs text-slate-500">
-                        {apt.doctor?.name || "طبيب"} • {new Date(apt.date || apt.appointmentDate || apt.createdAt).toLocaleDateString("ar-EG")}
+                        د. {apt.doctor?.fullName || apt.doctor?.name || "طبيب"}
+                        {apt.specialty?.name ? ` • ${apt.specialty.name}` : ""}
+                        {" • "}
+                        <span className="tabular-nums">
+                          {new Date(
+                            apt.appointmentDate || apt.date || apt.createdAt
+                          ).toLocaleDateString("ar-EG")}
+                        </span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-medium">
-                        {apt.status}
-                      </span>
-                      <Link
-                        href={`/dashboard/consultation?appointmentId=${apt.id}`}
-                        className="bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1"
-                      >
-                        <Stethoscope className="w-3.5 h-3.5" /> بدء الكشف
-                      </Link>
-                    </div>
+                    <span className="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-bold">
+                      {formatAptStatus(apt.status)}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -315,24 +603,34 @@ export default function DashboardClient({
         )}
 
         {mounted && isVisible("safes_summary") && (
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <div className="p-4 border-b flex justify-between items-center">
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex justify-between items-center">
               <div className="font-bold text-slate-800 text-sm flex items-center gap-2">
                 <Vault className="w-4 h-4 text-amber-600" /> أرصدة الخزائن والحسابات
               </div>
-              <Link href="/dashboard/treasury" className="text-xs text-teal-600 font-bold flex items-center gap-1">
-                إدارة <ArrowUpLeft className="w-3.5 h-3.5" />
-              </Link>
+              <span className="text-xs font-bold text-slate-400 tabular-nums">
+                {safes.length} خزائن نشطة
+              </span>
             </div>
             <div className="p-4 space-y-3">
               {safes.length === 0 ? (
-                <div className="text-center text-xs text-slate-400 py-6">لا توجد خزائن مضافة.</div>
+                <div className="text-center text-xs text-slate-400 py-6">
+                  لا توجد خزائن مضافة.
+                </div>
               ) : (
                 safes.map((s: any) => (
-                  <div key={s.id} className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex justify-between items-center">
-                    <span className="font-bold text-xs text-slate-700">{s.name}</span>
-                    <span className="font-extrabold text-sm text-teal-700">
-                      {Number(s.currentBalance ?? s.balance ?? 0).toLocaleString()} ج.م
+                  <div
+                    key={s.id}
+                    className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex justify-between items-center"
+                  >
+                    <span className="font-bold text-xs text-slate-700">
+                      {s.name}
+                    </span>
+                    <span
+                      dir="ltr"
+                      className="font-extrabold text-sm text-slate-900 tabular-nums"
+                    >
+                      {formatEgp(Number(s.currentBalance ?? s.balance ?? 0))}
                     </span>
                   </div>
                 ))
@@ -344,57 +642,92 @@ export default function DashboardClient({
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {mounted && isVisible("recent_invoices") && (
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <div className="p-4 border-b flex justify-between items-center">
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex justify-between items-center">
               <div className="font-bold text-slate-800 text-sm flex items-center gap-2">
                 <Receipt className="w-4 h-4 text-blue-600" /> أحدث الفواتير
               </div>
-              <Link href="/dashboard/invoices" className="text-xs text-teal-600 font-bold">عرض الكل</Link>
+              <span className="text-xs font-bold text-slate-400 tabular-nums">
+                آخر {invoices.length} فواتير
+              </span>
             </div>
-            <div className="divide-y">
+            <div className="divide-y divide-slate-100">
               {invoices.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-400">لا توجد فواتير مسجلة.</div>
+                <div className="p-6 text-center text-xs text-slate-400">
+                  لا توجد فواتير مسجلة.
+                </div>
               ) : (
-                invoices.map((inv: any) => (
-                  <div key={inv.id} className="p-3.5 flex justify-between items-center text-xs">
-                    <div>
-                      <div className="font-bold text-slate-800">{inv.invoiceNumber || "فاتورة"}</div>
-                      <div className="text-slate-500">{inv.patient?.fullName || inv.patient?.name || "مريض"}</div>
+                invoices.map((inv: any) => {
+                  const invStatus = formatInvoiceStatus(inv.status);
+                  return (
+                    <div
+                      key={inv.id}
+                      className="p-3.5 flex justify-between items-center text-xs"
+                    >
+                      <div>
+                        <div className="font-bold text-slate-800 tabular-nums">
+                          {inv.invoiceNumber || "فاتورة"}
+                        </div>
+                        <div className="text-slate-500">
+                          {inv.patient?.fullName || inv.patient?.name || "مريض"}
+                        </div>
+                      </div>
+                      <div className="text-left space-y-1">
+                        <div
+                          dir="ltr"
+                          className="font-bold text-slate-900 tabular-nums"
+                        >
+                          {formatEgp(Number(inv.totalAmount || 0))}
+                        </div>
+                        <span
+                          className={`inline-block text-[10px] px-2 py-0.5 rounded-full font-bold ${invStatus.cls}`}
+                        >
+                          {invStatus.label}
+                        </span>
+                      </div>
                     </div>
-                    <div className="text-left">
-                      <div className="font-bold text-slate-900">{Number(inv.netAmount || inv.totalAmount || 0).toLocaleString()} ج.م</div>
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full ${
-                        inv.status === "PAID" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"
-                      }`}>
-                        {inv.status}
-                      </span>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
         )}
 
         {mounted && isVisible("recent_expenses") && (
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <div className="p-4 border-b flex justify-between items-center">
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex justify-between items-center">
               <div className="font-bold text-slate-800 text-sm flex items-center gap-2">
                 <Activity className="w-4 h-4 text-rose-600" /> أحدث المصروفات اليومية
               </div>
-              <Link href="/dashboard/treasury" className="text-xs text-teal-600 font-bold">إضافة مصروف</Link>
+              <span className="text-xs font-bold text-slate-400 tabular-nums">
+                آخر {expenses.length} سندات صرف
+              </span>
             </div>
-            <div className="divide-y">
+            <div className="divide-y divide-slate-100">
               {expenses.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-400">لا توجد مصروفات مسجلة.</div>
+                <div className="p-6 text-center text-xs text-slate-400">
+                  لا توجد مصروفات مسجلة.
+                </div>
               ) : (
                 expenses.map((ex: any) => (
-                  <div key={ex.id} className="p-3.5 flex justify-between items-center text-xs">
+                  <div
+                    key={ex.id}
+                    className="p-3.5 flex justify-between items-center text-xs"
+                  >
                     <div>
-                      <div className="font-bold text-slate-800">{ex.title || ex.description || "مصروف"}</div>
-                      <div className="text-slate-400">{ex.category || "مصروفات عامة"}</div>
+                      <div className="font-bold text-slate-800">
+                        {ex.description || ex.title || ex.voucherNo || "مصروف"}
+                      </div>
+                      <div className="text-slate-400">
+                        {ex.categoryName || ex.category || "مصروفات عامة"}
+                      </div>
                     </div>
-                    <div className="font-bold text-rose-600">-{Number(ex.amount || 0).toLocaleString()} ج.م</div>
+                    <div
+                      dir="ltr"
+                      className="font-bold text-rose-600 tabular-nums"
+                    >
+                      -{formatEgp(Number(ex.amount || 0))}
+                    </div>
                   </div>
                 ))
               )}
@@ -402,6 +735,50 @@ export default function DashboardClient({
           </div>
         )}
       </div>
+
+      {mounted && isVisible("inventory_alerts") && (
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-slate-100 flex justify-between items-center">
+            <div className="font-bold text-slate-800 text-sm flex items-center gap-2">
+              <Package className="w-4 h-4 text-indigo-600" /> تقرير حالة المخزون والنواقص
+            </div>
+            <div className="text-xs font-bold text-slate-500 tabular-nums">
+              إجمالي الأصناف النشطة: {stats.inventoryTotalCount ?? 0} • نواقص:{" "}
+              {stats.lowStockCount ?? 0}
+            </div>
+          </div>
+          {lowStockItems.length === 0 ? (
+            <div className="p-6 text-center text-xs font-bold text-emerald-700">
+              جميع أصناف المخزن متوفرة فوق الحد الأدنى للتنبيه.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {lowStockItems.map((item: any) => (
+                <div
+                  key={item.id}
+                  className="p-3.5 flex justify-between items-center text-xs"
+                >
+                  <div>
+                    <div className="font-bold text-slate-800">{item.name}</div>
+                    <div className="text-slate-400 tabular-nums">
+                      الحد الأدنى للتنبيه: {item.minStockAlert} {item.unit}
+                    </div>
+                  </div>
+                  <span
+                    className={`font-extrabold px-2.5 py-1 rounded-full tabular-nums ${
+                      Number(item.mainStockQty) <= 0
+                        ? "bg-rose-50 text-rose-700"
+                        : "bg-amber-50 text-amber-700"
+                    }`}
+                  >
+                    المتوفر: {item.mainStockQty} {item.unit}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

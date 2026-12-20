@@ -1,8 +1,7 @@
 'use client';
 
 import { useState } from "react";
-import Link from "next/link";
-import { ArrowRight, Link2, PlusCircle, Trash2 } from "lucide-react";
+import { Link2, PlusCircle, Trash2 } from "lucide-react";
 
 export default function SuppliesLinkClient({ services }: any) {
   const [links, setLinks] = useState([
@@ -33,15 +32,6 @@ export default function SuppliesLinkClient({ services }: any) {
 
   return (
     <div className="p-6 w-full space-y-6">
-      <div className="flex items-center justify-between">
-        <Link href="/dashboard/specialties" className="text-xs font-bold text-teal-700 hover:underline flex items-center gap-1">
-          <ArrowRight className="w-4 h-4" /> العودة إلى العيادات والخدمات
-        </Link>
-        <Link href="/dashboard/inventory" className="text-xs font-bold bg-slate-800 text-white px-3.5 py-2 rounded-xl">
-          إدارة أصناف المخزن
-        </Link>
-      </div>
-
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
         <div>
           <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
@@ -104,7 +94,7 @@ export default function SuppliesLinkClient({ services }: any) {
           </button>
         </form>
 
-        <div className="border rounded-xl overflow-hidden">
+        <div className="border rounded-xl overflow-x-auto">
           <table className="w-full text-sm text-right">
             <thead className="bg-slate-50 text-xs text-slate-500 border-b">
               <tr>

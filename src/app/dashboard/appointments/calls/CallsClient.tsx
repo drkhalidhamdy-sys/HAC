@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, PhoneCall, PlusCircle, CalendarPlus } from "lucide-react";
+import { PhoneCall, PlusCircle, CalendarPlus } from "lucide-react";
 
 interface CallRecord {
   id: string;
@@ -51,12 +51,6 @@ export default function CallsClient() {
 
   return (
     <div className="p-6 w-full space-y-6">
-      <div className="flex items-center justify-between">
-        <Link href="/dashboard/appointments" className="text-xs font-bold text-teal-700 hover:underline flex items-center gap-1">
-          <ArrowRight className="w-4 h-4" /> العودة إلى الاستقبال والمواعيد
-        </Link>
-      </div>
-
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
         <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
           <PhoneCall className="w-6 h-6 text-teal-600" />

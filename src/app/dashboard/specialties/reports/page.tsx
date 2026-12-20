@@ -1,5 +1,3 @@
-import ModuleHubView from "@/components/ModuleHubView";
+import ReportsServicesPage from "@/app/dashboard/reports/services/page";
 
-export default function SubModulePage() {
-  return <ModuleHubView moduleId="specialties" />;
-}
+export default ReportsServicesPage;

@@ -1,12 +1,16 @@
-import { prisma } from "@/lib/security";
+import { db } from "@/db/index.ts";
+import { services } from "@/db/schema.ts";
+import { asc } from "drizzle-orm";
 import SuppliesLinkClient from "./SuppliesLinkClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function SuppliesLinkPage() {
-  let services: any[] = [];
+  let serviceRows: any[] = [];
   try {
-    services = await (prisma as any).service.findMany({ orderBy: { name: "asc" } });
-  } catch {}
-  return <SuppliesLinkClient services={JSON.parse(JSON.stringify(services))} />;
+    serviceRows = await db.select().from(services).orderBy(asc(services.name));
+  } catch (error) {
+    console.error("SuppliesLinkPage query error:", error);
+  }
+  return <SuppliesLinkClient services={JSON.parse(JSON.stringify(serviceRows))} />;
 }

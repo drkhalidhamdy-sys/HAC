@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SYSTEM_NAVIGATION } from "@/lib/navigation";
+import { canAccessSubModule } from "@/lib/permissions";
+import { useAuth } from "@/components/AuthProvider";
 import {
   LayoutGrid, ArrowLeft, Sparkles, FolderOpen,
-  Zap, FileText, Users, Calendar, Calculator, Settings
+  FileText, Users, Calendar, Calculator, Settings
 } from "lucide-react";
 
 const SUB_ICONS = [
-  Zap,
   LayoutGrid,
   FileText,
   Users,
@@ -21,6 +22,7 @@ const SUB_ICONS = [
 
 export default function ModuleHubView({ moduleId }: { moduleId?: string }) {
   const pathname = usePathname() || "";
+  const { dbUser } = useAuth();
   const mod =
     SYSTEM_NAVIGATION.find((m) => m.href === pathname) ||
     SYSTEM_NAVIGATION.find((m) => pathname.startsWith(m.href + "/") && m.href !== "/dashboard") ||
@@ -48,7 +50,12 @@ export default function ModuleHubView({ moduleId }: { moduleId?: string }) {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-        {mod.children.map((sub, idx) => {
+        {(dbUser
+          ? mod.children.filter((sub) =>
+              canAccessSubModule(dbUser.role, dbUser.permissions, mod.id, sub.id)
+            )
+          : []
+        ).map((sub, idx) => {
           const Icon = SUB_ICONS[idx % SUB_ICONS.length];
           const isQuick = sub.id === "quick-actions" || sub.isQuickAction;
 

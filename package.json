@@ -1,11 +1,19 @@
 {
   "dependencies": {
-    "@prisma/client": "^6.19.3",
+    "@google/genai": "^3.9.0",
+    "@types/pg": "^8.23.1",
     "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
+    "dotenv": "^18.0.10",
+    "drizzle-kit": "^0.31.11",
+    "drizzle-orm": "^0.45.4",
+    "firebase": "^13.4.0",
+    "firebase-admin": "^14.5.1",
+    "html5-qrcode": "^2.3.9",
+    "jsbarcode": "^3.12.3",
     "lucide-react": "^1.81.0",
     "next": "^16.4.6",
-    "prisma": "^6.19.3",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwind-merge": "^3.7.1"
@@ -22,10 +30,12 @@
     "typescript": "^7.0.2"
   },
   "scripts": {
-    "postinstall": "prisma skills sync || exit 0",
-    "dev": "next dev",
+    "dev": "next dev -p 3000 -H 0.0.0.0",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -p 3000 -H 0.0.0.0",
+    "start:standalone": "HOSTNAME=0.0.0.0 PORT=${PORT:-3000} node .next/standalone/server.js",
+    "db:push": "drizzle-kit push --config=src/db/drizzle.config.ts",
+    "local:admin": "node deploy/create-local-admin.mjs",
     "s": "pkill -f next || true && next dev -p 3005"
   }
 }

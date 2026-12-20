@@ -1,8 +1,20 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { createDoctor } from '@/actions/doctors';
-import { Stethoscope, Plus, Phone, Percent, BadgeDollarSign } from 'lucide-react';
+import { getAuthHeaders } from '@/lib/firebase';
+import { filterAndRankByName } from '@/lib/name-search';
+import {
+  Stethoscope,
+  Plus,
+  Phone,
+  Pencil,
+  Search,
+  CheckCircle2,
+  UserCheck,
+  X,
+} from 'lucide-react';
 
 interface DoctorItem {
   id: string;
@@ -10,52 +22,183 @@ interface DoctorItem {
   phone: string;
   specialtyId: string;
   specialtyName: string;
+  licenseNumber?: string;
+  deductConsumables?: boolean;
   commissionType: string;
   commissionValue: number;
+  linkedUserId?: string;
+  linkedUserName?: string;
+  linkedUserEmail?: string;
   isActive: boolean;
+}
+
+interface SystemUserOption {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
+function formatDoctorDisplayName(fullName: string) {
+  const clean = fullName.trim();
+  if (/^د\.?\s/.test(clean)) return clean;
+  return `د. ${clean}`;
 }
 
 export default function DoctorsClient({
   initialDoctors,
   specialties,
+  systemUsers = [],
   currentUserId,
 }: {
   initialDoctors: DoctorItem[];
   specialties: { id: string; name: string }[];
+  systemUsers?: SystemUserOption[];
   currentUserId: string;
 }) {
+  const router = useRouter();
+  const [doctorsList, setDoctorsList] = useState<DoctorItem[]>(initialDoctors);
+  const [searchQuery, setSearchQuery] = useState('');
   const [showModal, setShowModal] = useState(false);
+  const [editingDoctor, setEditingDoctor] = useState<DoctorItem | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+
+  useEffect(() => {
+    setDoctorsList(initialDoctors);
+  }, [initialDoctors]);
 
   const [form, setForm] = useState({
     fullName: '',
     phone: '',
     specialtyId: specialties[0]?.id || '',
+    licenseNumber: '',
+    deductConsumables: false,
     commissionType: 'PERCENTAGE',
     commissionValue: 50,
+    linkedUserId: '',
+    isActive: true,
   });
+
+  const filteredDoctors = useMemo(() => {
+    return filterAndRankByName(
+      doctorsList,
+      searchQuery,
+      (d) => [d.fullName],
+      (d) => [d.specialtyName, d.phone, d.licenseNumber, d.linkedUserEmail]
+    );
+  }, [doctorsList, searchQuery]);
+
+  function openCreateModal() {
+    setEditingDoctor(null);
+    setError('');
+    setForm({
+      fullName: '',
+      phone: '',
+      specialtyId: specialties[0]?.id || '',
+      licenseNumber: '',
+      deductConsumables: false,
+      commissionType: 'PERCENTAGE',
+      commissionValue: 50,
+      linkedUserId: '',
+      isActive: true,
+    });
+    setShowModal(true);
+  }
+
+  function openEditModal(doc: DoctorItem) {
+    setEditingDoctor(doc);
+    setError('');
+    setForm({
+      fullName: doc.fullName,
+      phone: doc.phone || '',
+      specialtyId: doc.specialtyId || specialties[0]?.id || '',
+      licenseNumber: doc.licenseNumber || '',
+      deductConsumables: Boolean(doc.deductConsumables),
+      commissionType: doc.commissionType || 'PERCENTAGE',
+      commissionValue: Number(doc.commissionValue ?? 0),
+      linkedUserId: doc.linkedUserId || '',
+      isActive: doc.isActive ?? true,
+    });
+    setShowModal(true);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError('');
+    setSuccessMsg('');
     try {
-      await createDoctor({
-        ...form,
-        commissionValue: Number(form.commissionValue),
-        userId: currentUserId,
-      });
-      setShowModal(false);
-      setForm({
-        fullName: '',
-        phone: '',
-        specialtyId: specialties[0]?.id || '',
-        commissionType: 'PERCENTAGE',
-        commissionValue: 50,
-      });
-    } catch (err: any) {
-      setError(err.message || 'حدث خطأ أثناء إضافة الطبيب');
+      if (editingDoctor) {
+        const headers = await getAuthHeaders();
+        const res = await fetch('/api/doctors', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({
+            id: editingDoctor.id,
+            fullName: form.fullName,
+            phone: form.phone,
+            specialtyId: form.specialtyId,
+            licenseNumber: form.licenseNumber,
+            deductConsumables: form.deductConsumables,
+            commissionType: form.commissionType,
+            commissionValue: Number(form.commissionValue),
+            linkedUserId: form.linkedUserId || null,
+            isActive: form.isActive,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'تعذر تعديل بيانات الطبيب');
+        }
+        const specName =
+          specialties.find((s) => s.id === form.specialtyId)?.name ||
+          editingDoctor.specialtyName;
+        const matchedUser = systemUsers.find((u) => u.id === form.linkedUserId);
+        setDoctorsList((prev) =>
+          prev.map((d) =>
+            d.id === editingDoctor.id
+              ? {
+                  ...d,
+                  fullName: form.fullName.trim(),
+                  phone: form.phone.trim(),
+                  specialtyId: form.specialtyId,
+                  specialtyName: specName,
+                  licenseNumber: form.licenseNumber.trim(),
+                  deductConsumables: form.deductConsumables,
+                  commissionType: form.commissionType,
+                  commissionValue: Number(form.commissionValue),
+                  linkedUserId: form.linkedUserId || '',
+                  linkedUserName: matchedUser?.name || '',
+                  linkedUserEmail: matchedUser?.email || '',
+                  isActive: form.isActive,
+                }
+              : d
+          )
+        );
+        setShowModal(false);
+        setEditingDoctor(null);
+        setSuccessMsg(`تم تحديث بيانات الطبيب (${form.fullName}) بنجاح`);
+        router.refresh();
+      } else {
+        await createDoctor({
+          fullName: form.fullName,
+          phone: form.phone,
+          specialtyId: form.specialtyId,
+          commissionType: form.commissionType,
+          commissionValue: Number(form.commissionValue),
+          userId: currentUserId,
+          linkedUserId: form.linkedUserId || null,
+        });
+        setShowModal(false);
+        setSuccessMsg(`تم إضافة الطبيب (${form.fullName}) بنجاح`);
+        router.refresh();
+      }
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : 'حدث خطأ أثناء حفظ بيانات الطبيب'
+      );
     } finally {
       setLoading(false);
     }
@@ -70,17 +213,46 @@ export default function DoctorsClient({
             إدارة الأطباء ونسب العمولات
           </h1>
           <p className="text-slate-500 text-sm mt-1">
-            بيانات الأطباء، التخصصات الطبية، وقواعد احتساب الحصة المالية من الكشوفات والخدمات
+            بيانات الأطباء، التخصصات الطبية، وتعديل البيانات وقواعد احتساب الحصة المالية
           </p>
         </div>
 
         <button
-          onClick={() => setShowModal(true)}
-          className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2.5 rounded-lg font-medium flex items-center gap-2 shadow-sm transition"
+          type="button"
+          onClick={openCreateModal}
+          className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2.5 rounded-lg font-medium flex items-center gap-2 shadow-sm transition cursor-pointer"
         >
           <Plus className="w-5 h-5" />
           إضافة طبيب جديد
         </button>
+      </div>
+
+      {successMsg && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            {successMsg}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSuccessMsg('')}
+            className="cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Search bar */}
+      <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
+        <Search className="w-4 h-4 text-slate-400 shrink-0" />
+        <input
+          type="text"
+          placeholder="ابحث باسم الطبيب، التخصص، رقم الهاتف، أو رقم الترخيص..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          className="w-full outline-none text-slate-700 text-sm"
+        />
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
@@ -89,45 +261,55 @@ export default function DoctorsClient({
             <tr>
               <th className="p-4">اسم الطبيب</th>
               <th className="p-4">التخصص</th>
+              <th className="p-4">حساب المستخدم (الكشف الطبي)</th>
               <th className="p-4">رقم الهاتف</th>
-              <th className="p-4">نظام العمولة</th>
-              <th className="p-4">قيمة / نسبة الاستحقاق</th>
               <th className="p-4">الحالة</th>
+              <th className="p-4 text-center">إجراءات</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-sm">
-            {initialDoctors.length === 0 ? (
+            {filteredDoctors.length === 0 ? (
               <tr>
                 <td colSpan={6} className="p-8 text-center text-slate-400">
-                  لا يوجد أطباء مسجلون حالياً. اضغط على "إضافة طبيب جديد" للبدء.
+                  لا يوجد أطباء مطابقون حالياً. اضغط على &quot;إضافة طبيب جديد&quot; للبدء.
                 </td>
               </tr>
             ) : (
-              initialDoctors.map((doc) => (
+              filteredDoctors.map((doc) => (
                 <tr key={doc.id} className="hover:bg-slate-50 transition">
-                  <td className="p-4 font-bold text-slate-800">د. {doc.fullName}</td>
+                  <td className="p-4">
+                    <div className="font-bold text-slate-800">
+                      {formatDoctorDisplayName(doc.fullName)}
+                    </div>
+                    {doc.licenseNumber && (
+                      <div className="text-xs text-slate-400 font-mono mt-0.5">
+                        ترخيص: {doc.licenseNumber}
+                      </div>
+                    )}
+                  </td>
                   <td className="p-4 text-slate-600">{doc.specialtyName}</td>
+                  <td className="p-4">
+                    {doc.linkedUserId ? (
+                      <div className="space-y-0.5">
+                        <div className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700">
+                          <UserCheck className="w-3.5 h-3.5" />
+                          {doc.linkedUserName || 'حساب مرتبط'}
+                        </div>
+                        {doc.linkedUserEmail && (
+                          <div className="text-[11px] text-slate-400 font-mono" dir="ltr">
+                            {doc.linkedUserEmail}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-400">غير مرتبط بمستخدم</span>
+                    )}
+                  </td>
                   <td className="p-4 text-slate-600">
                     <span className="inline-flex items-center gap-1.5" dir="ltr">
                       <Phone className="w-3.5 h-3.5 text-slate-400" />
                       {doc.phone || '—'}
                     </span>
-                  </td>
-                  <td className="p-4">
-                    {doc.commissionType === 'PERCENTAGE' ? (
-                      <span className="inline-flex items-center gap-1 bg-teal-50 text-teal-700 px-2.5 py-1 rounded-full text-xs font-medium">
-                        <Percent className="w-3.5 h-3.5" /> نسبة مئوية
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 bg-indigo-50 text-indigo-700 px-2.5 py-1 rounded-full text-xs font-medium">
-                        <BadgeDollarSign className="w-3.5 h-3.5" /> مبلغ ثابت
-                      </span>
-                    )}
-                  </td>
-                  <td className="p-4 font-mono font-bold text-slate-800">
-                    {doc.commissionType === 'PERCENTAGE'
-                      ? `${doc.commissionValue}%`
-                      : `${doc.commissionValue.toFixed(2)} ج.م`}
                   </td>
                   <td className="p-4">
                     <span
@@ -140,6 +322,16 @@ export default function DoctorsClient({
                       {doc.isActive ? 'نشط' : 'غير نشط'}
                     </span>
                   </td>
+                  <td className="p-4 text-center">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(doc)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-teal-50 hover:border-teal-300 hover:text-teal-700 text-slate-700 text-xs font-semibold transition cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      تعديل
+                    </button>
+                  </td>
                 </tr>
               ))
             )}
@@ -148,11 +340,30 @@ export default function DoctorsClient({
       </div>
 
       {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-xl">
-            <h2 className="text-xl font-bold text-slate-800">إضافة طبيب جديد</h2>
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50"
+          onClick={() => setShowModal(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-xl max-h-[92vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h2 className="text-xl font-bold text-slate-800">
+                {editingDoctor ? 'تعديل بيانات الطبيب' : 'إضافة طبيب جديد'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
             {error && (
-              <div className="bg-rose-50 text-rose-700 p-3 rounded-lg text-sm">{error}</div>
+              <div className="bg-rose-50 text-rose-700 p-3 rounded-lg text-sm">
+                {error}
+              </div>
             )}
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
@@ -165,7 +376,7 @@ export default function DoctorsClient({
                   placeholder="مثال: أحمد محمود"
                   value={form.fullName}
                   onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                  className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
+                  className="w-full border border-slate-300 rounded-lg p-2.5 text-sm outline-none focus:border-teal-500"
                 />
               </div>
 
@@ -177,8 +388,10 @@ export default function DoctorsClient({
                   <select
                     required
                     value={form.specialtyId}
-                    onChange={(e) => setForm({ ...form, specialtyId: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
+                    onChange={(e) =>
+                      setForm({ ...form, specialtyId: e.target.value })
+                    }
+                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm outline-none focus:border-teal-500 bg-white"
                   >
                     <option value="">-- اختر التخصص --</option>
                     {specialties.map((s) => (
@@ -198,10 +411,44 @@ export default function DoctorsClient({
                     placeholder="01xxxxxxxxx"
                     value={form.phone}
                     onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
+                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm outline-none focus:border-teal-500"
                   />
                 </div>
               </div>
+
+              {editingDoctor && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      رقم الترخيص الطبي
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="مثال: LIC-4452"
+                      value={form.licenseNumber}
+                      onChange={(e) =>
+                        setForm({ ...form, licenseNumber: e.target.value })
+                      }
+                      className="w-full border border-slate-300 rounded-lg p-2.5 text-sm outline-none focus:border-teal-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      حالة الطبيب
+                    </label>
+                    <select
+                      value={form.isActive ? 'ACTIVE' : 'INACTIVE'}
+                      onChange={(e) =>
+                        setForm({ ...form, isActive: e.target.value === 'ACTIVE' })
+                      }
+                      className="w-full border border-slate-300 rounded-lg p-2.5 text-sm outline-none focus:border-teal-500 bg-white"
+                    >
+                      <option value="ACTIVE">نشط</option>
+                      <option value="INACTIVE">غير نشط (موقوف)</option>
+                    </select>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -210,8 +457,10 @@ export default function DoctorsClient({
                   </label>
                   <select
                     value={form.commissionType}
-                    onChange={(e) => setForm({ ...form, commissionType: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
+                    onChange={(e) =>
+                      setForm({ ...form, commissionType: e.target.value })
+                    }
+                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm outline-none focus:border-teal-500 bg-white"
                   >
                     <option value="PERCENTAGE">نسبة مئوية (%)</option>
                     <option value="FIXED">مبلغ ثابت لكل كشف</option>
@@ -220,7 +469,10 @@ export default function DoctorsClient({
 
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">
-                    {form.commissionType === 'PERCENTAGE' ? 'النسبة (%)' : 'المبلغ (ج.م)'} *
+                    {form.commissionType === 'PERCENTAGE'
+                      ? 'النسبة (%)'
+                      : 'المبلغ (ج.م)'}{' '}
+                    *
                   </label>
                   <input
                     required
@@ -232,25 +484,78 @@ export default function DoctorsClient({
                     onChange={(e) =>
                       setForm({ ...form, commissionValue: Number(e.target.value) })
                     }
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
+                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm outline-none focus:border-teal-500"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-3 pt-2">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  ربط بحساب مستخدم على البرنامج (لظهور مواعيده تلقائياً بشاشة الكشف)
+                </label>
+                <select
+                  value={form.linkedUserId}
+                  onChange={(e) =>
+                    setForm({ ...form, linkedUserId: e.target.value })
+                  }
+                  className="w-full border border-slate-300 rounded-lg p-2.5 text-sm outline-none focus:border-teal-500 bg-white"
+                >
+                  <option value="">-- بدون ربط بمستخدم حالياً --</option>
+                  {systemUsers.map((u) => {
+                    const takenByOther = doctorsList.find(
+                      (d) =>
+                        d.linkedUserId === u.id &&
+                        d.id !== editingDoctor?.id
+                    );
+                    return (
+                      <option
+                        key={u.id}
+                        value={u.id}
+                        disabled={Boolean(takenByOther)}
+                      >
+                        {u.name} ({u.email})
+                        {takenByOther ? ` — مرتبط بـ ${takenByOther.fullName}` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+                <p className="text-xs text-slate-500 mt-1">
+                  عند دخول الطبيب بهذا الحساب، تظهر له قائمة مواعيده ويُفتح المريض الحالي تلقائياً في شاشة الكشف الطبي.
+                </p>
+              </div>
+
+              {editingDoctor && (
+                <label className="flex items-center gap-2.5 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.deductConsumables}
+                    onChange={(e) =>
+                      setForm({ ...form, deductConsumables: e.target.checked })
+                    }
+                    className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                  />
+                  <span>خصم تكلفة المستلزمات الطبية من مستحقات الطبيب</span>
+                </label>
+              )}
+
+              <div className="flex justify-end gap-3 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg text-sm"
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg text-sm cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
                   disabled={loading}
-                  className="bg-teal-600 hover:bg-teal-700 text-white px-5 py-2 rounded-lg text-sm font-medium disabled:opacity-50"
+                  className="bg-teal-600 hover:bg-teal-700 text-white px-5 py-2 rounded-lg text-sm font-medium disabled:opacity-50 cursor-pointer"
                 >
-                  {loading ? 'جاري الحفظ...' : 'حفظ بيانات الطبيب'}
+                  {loading
+                    ? 'جاري الحفظ...'
+                    : editingDoctor
+                    ? 'حفظ التعديلات'
+                    : 'حفظ بيانات الطبيب'}
                 </button>
               </div>
             </form>

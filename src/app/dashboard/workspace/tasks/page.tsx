@@ -6,10 +6,10 @@ export default function WorkspacePage() {
       <div>
         <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
           <Briefcase className="w-7 h-7 text-teal-600" />
-          مساحتي (My Workspace)
+          مساحتي
         </h1>
         <p className="text-slate-500 text-sm mt-1">
-          المهام اليومية وإثبات التنفيذ، سجل الحضور والانصراف، الإشعارات، وطلبات الإجازة والسلف
+          المهام اليومية وتأكيد تنفيذها، سجل الحضور والانصراف، الإشعارات، وطلبات الإجازة والسلف
         </p>
       </div>
 

@@ -1,5 +1,7 @@
-import ModuleHubView from "@/components/ModuleHubView";
+import ReceptionScheduleClient from "./ReceptionScheduleClient";
 
-export default function SubModulePage() {
-  return <ModuleHubView moduleId="appointments" />;
+export const dynamic = "force-dynamic";
+
+export default function ReceptionSchedulePage() {
+  return <ReceptionScheduleClient />;
 }

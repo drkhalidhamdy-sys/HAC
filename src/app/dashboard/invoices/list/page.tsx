@@ -1,30 +1,37 @@
-import { prisma } from "@/lib/security";
+import { db } from "@/db/index.ts";
+import { invoices, safes } from "@/db/schema.ts";
+import { desc, eq } from "drizzle-orm";
 import InvoicesListClient from "./InvoicesListClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function InvoicesListPage() {
-  let invoices: any[] = [];
-  let safes: any[] = [];
+  let invoiceRows: any[] = [];
+  let safeRows: any[] = [];
+
   try {
-    [invoices, safes] = await Promise.all([
-      (prisma as any).invoice.findMany({
-        include: { patient: true, doctor: true, specialty: true },
-        orderBy: { createdAt: "desc" },
-        take: 200,
+    [invoiceRows, safeRows] = await Promise.all([
+      db.query.invoices.findMany({
+        with: {
+          patient: true,
+          doctor: true,
+          specialty: true,
+          items: { with: { service: true } },
+          payments: { with: { safe: true, paymentMethod: true } },
+        },
+        orderBy: [desc(invoices.createdAt)],
+        limit: 200,
       }),
-      (prisma as any).safe.findMany({ where: { isActive: true } }),
+      db.select().from(safes).where(eq(safes.isActive, true)),
     ]);
-  } catch {
-    try {
-      invoices = await (prisma as any).invoice.findMany({ orderBy: { createdAt: "desc" }, take: 200 });
-    } catch {}
+  } catch (error) {
+    console.error("InvoicesListPage query error:", error);
   }
 
   return (
     <InvoicesListClient
-      initialInvoices={JSON.parse(JSON.stringify(invoices))}
-      safes={JSON.parse(JSON.stringify(safes))}
+      initialInvoices={JSON.parse(JSON.stringify(invoiceRows))}
+      safes={JSON.parse(JSON.stringify(safeRows))}
     />
   );
 }

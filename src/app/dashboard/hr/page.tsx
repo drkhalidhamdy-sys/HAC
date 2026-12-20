@@ -1,31 +1,38 @@
 import { getDepartmentsList } from "./departments/actions";
 import Link from "next/link";
-import { prisma } from "@/lib/security";
+import { db } from "@/db/index.ts";
+import { expenses, users } from "@/db/schema.ts";
+import { count, like } from "drizzle-orm";
 import {
   Users,
-  UserPlus,
   Clock,
   Banknote,
   CalendarOff,
   CalendarClock,
   Award,
   ArrowLeft,
+  ClipboardCheck,
 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
 export default async function HrHubPage() {
   let employeesCount = 0;
-  try {
-    employeesCount = await (prisma as any).user.count();
-  } catch {}
-
   let hrExpenses: any[] = [];
+
   try {
-    hrExpenses = await (prisma as any).expense.findMany({
-      where: { description: { contains: "[HR_" } },
-    });
-  } catch {}
+    const [uCountRes, expRows] = await Promise.all([
+      db.select({ value: count() }).from(users),
+      db
+        .select()
+        .from(expenses)
+        .where(like(expenses.description, "%[HR_%")),
+    ]);
+    employeesCount = Number(uCountRes[0]?.value ?? 0);
+    hrExpenses = expRows;
+  } catch (error) {
+    console.error("HrHubPage query error:", error);
+  }
 
   const totalPayrollOut = hrExpenses.reduce((acc, e) => acc + Number(e.amount || 0), 0);
 
@@ -38,11 +45,18 @@ export default async function HrHubPage() {
       badge: `${employeesCount} موظف`,
     },
     {
-      title: "الحضور والانصراف اليومي",
-      desc: "تسجيل الحضور والانصراف الفوري ومتابعة التزام الموظفين بمواعيد العمل",
+      title: "المهام اليومية الخاصة",
+      desc: "تكليف موظف محدد أو قسم كامل بمهمة يومية مخصوصة ومتابعة حالة التنفيذ",
+      href: "/dashboard/hr/daily-tasks",
+      icon: ClipboardCheck,
+      badge: "تكليف ومتابعة",
+    },
+    {
+      title: "الحضور والانصراف وجهاز البصمة",
+      desc: "ربط أجهزة البصمة (ZKTeco / Hikvision / USB)، استيراد الحركات، ومتابعة الحضور والتأخيرات تلقائياً",
       href: "/dashboard/hr/attendance",
       icon: Clock,
-      badge: "سجل اليوم",
+      badge: "البصمة واليوم",
     },
     {
       title: "الرواتب والسلف والحوافز",
@@ -74,29 +88,16 @@ export default async function HrHubPage() {
     },
   ];
 
-  const departments = await getDepartmentsList();
+  await getDepartmentsList();
+
   return (
     <div className="p-6 w-full space-y-6">
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap justify-between items-center gap-4">
         <div>
-          <h1 className="text-2xl font-black text-slate-800">إدارة الموارد البشرية وشؤون الموظفين (HR)</h1>
+          <h1 className="text-2xl font-black text-slate-800">إدارة الموارد البشرية وشؤون الموظفين</h1>
           <p className="text-xs text-slate-500 mt-1">
             منظومة متكاملة لإدارة ملفات الموظفين، الحضور والانصراف، الورديات، الإجازات، والرواتب المربوطة بالخزينة
           </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href="/dashboard/hr/employees"
-            className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm"
-          >
-            <UserPlus className="w-4 h-4" /> + إضافة موظف جديد
-          </Link>
-          <Link
-            href="/dashboard/hr/payroll"
-            className="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5"
-          >
-            <Banknote className="w-4 h-4" /> صرف سلفة / راتب
-          </Link>
         </div>
       </div>
 

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, PlusCircle, Wallet, Receipt, Search, CheckCircle2 } from "lucide-react";
 import GlobalActionModal, { ModalActionType } from "@/components/GlobalActionModal";
+import { filterAndRankByName } from "@/lib/name-search";
 
 export default function CleanInvoicesView({ invoices = [], initialInvoices = [] }: any) {
   const router = useRouter();
@@ -11,12 +12,12 @@ export default function CleanInvoicesView({ invoices = [], initialInvoices = [] 
   const [popupModal, setPopupModal] = useState<ModalActionType>(null);
   const [search, setSearch] = useState("");
 
-  const filtered = list.filter((inv: any) => {
-    if (!search.trim()) return true;
-    const q = search.trim().toLowerCase();
-    const p = (inv.patient?.name || inv.patient?.fullName || inv.patientName || "").toLowerCase();
-    return p.includes(q);
-  });
+  const filtered = filterAndRankByName(
+    list,
+    search,
+    (inv: any) => [inv.patient?.name || inv.patient?.fullName || inv.patientName],
+    (inv: any) => [inv.invoiceNumber, inv.doctor?.fullName || inv.doctor?.name]
+  );
 
   return (
     <div className="p-6 md:p-8 w-full space-y-6">

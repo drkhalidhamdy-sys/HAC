@@ -1,21 +1,26 @@
+const extraServerActionOrigins = (process.env.SERVER_ACTION_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((item) => item.trim())
+  .filter(Boolean);
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  output: 'standalone',
+  poweredByHeader: false,
+  allowedDevOrigins: [
+    '**.run.app',
+    '**.aistudio.google.com',
+    'localhost',
+    '127.0.0.1',
+  ],
   experimental: {
     serverActions: {
       allowedOrigins: [
-        "friendly-trout-gxpjxww9j6qj3wqgg-3005.app.github.dev",
-        "*.app.github.dev",
-        "localhost:3000",
-        "localhost:3005"
-      ],
-    },
-  },
-  experimental: {
-    serverActions: {
-      allowedOrigins: [
-        "localhost:3000",
-        "*.app.github.dev",
-        "*.github.dev",
+        'localhost:3000',
+        '**.run.app',
+        '*.app.github.dev',
+        '*.github.dev',
+        ...extraServerActionOrigins,
       ],
     },
   },

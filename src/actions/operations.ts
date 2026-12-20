@@ -1,33 +1,69 @@
 'use server';
 
-import { prisma, logAudit } from '@/lib/security';
+import { and, asc, count, desc, eq } from 'drizzle-orm';
+import { db } from '@/db/index.ts';
+import {
+  appointments,
+  doctorLedgers,
+  doctors,
+  doctorServiceRates,
+  invoiceItems,
+  invoices,
+  patients,
+  paymentMethods,
+  payments,
+  safes,
+  safeTransactions,
+  services,
+  specialties,
+  users,
+} from '@/db/schema.ts';
+import { logAudit } from '@/lib/security';
+import {
+  generateNextInvoiceNumber,
+  generateNextReceiptNumber,
+} from '@/lib/numbering';
 import { revalidatePath } from 'next/cache';
 
-// ============================================================================
-// 1. إدارة المواعيد وحركة العيادات (Appointments)
-// ============================================================================
-
 export async function getAppointmentsData() {
-  const [appointments, patients, doctors, specialties] = await Promise.all([
-    prisma.appointment.findMany({
-      include: {
-        patient: true,
-        doctor: { include: { user: true } },
-        specialty: true,
-        invoice: true,
-      },
-      orderBy: { appointmentDate: 'desc' },
-      take: 50,
-    }),
-    prisma.patient.findMany({ orderBy: { fullName: 'asc' } }),
-    prisma.doctor.findMany({
-      where: { isActive: true },
-      include: { user: true, specialty: true },
-    }),
-    prisma.specialty.findMany({ where: { isActive: true } }),
-  ]);
+  try {
+    const [appointmentList, patientList, doctorList, specialtyList] = await Promise.all([
+      db.query.appointments.findMany({
+        with: {
+          patient: true,
+          doctor: { with: { user: true } },
+          specialty: true,
+          invoice: {
+            with: {
+              items: {
+                with: {
+                  service: true,
+                },
+              },
+            },
+          },
+        },
+        orderBy: [desc(appointments.appointmentDate)],
+        limit: 50,
+      }),
+      db.select().from(patients).orderBy(asc(patients.fullName)),
+      db.query.doctors.findMany({
+        where: eq(doctors.isActive, true),
+        with: { user: true, specialty: true },
+      }),
+      db.select().from(specialties).where(eq(specialties.isActive, true)),
+    ]);
 
-  return { appointments, patients, doctors, specialties };
+    return {
+      appointments: appointmentList,
+      patients: patientList,
+      doctors: doctorList,
+      specialties: specialtyList,
+    };
+  } catch (error) {
+    console.error('Database query failed:', error);
+    return { appointments: [], patients: [], doctors: [], specialties: [] };
+  }
 }
 
 export async function createAppointment(data: {
@@ -44,8 +80,9 @@ export async function createAppointment(data: {
     throw new Error('جميع الحقول الأساسية للموعد (المريض، الطبيب، التخصص، التاريخ، والوقت) مطلوبة.');
   }
 
-  const appointment = await prisma.appointment.create({
-    data: {
+  const [appointment] = await db
+    .insert(appointments)
+    .values({
       patientId: data.patientId,
       doctorId: data.doctorId,
       specialtyId: data.specialtyId,
@@ -54,18 +91,24 @@ export async function createAppointment(data: {
       type: data.type || 'EXAMINATION',
       status: 'SCHEDULED',
       notes: data.notes?.trim() || null,
-    },
-  });
+    })
+    .returning();
 
-  await logAudit({
-    userId: data.userId,
-    action: 'CREATE_APPOINTMENT',
-    entity: 'Appointment',
-    entityId: appointment.id,
-    newData: appointment,
-  });
+  if (data.userId) {
+    await logAudit({
+      userId: data.userId,
+      action: 'CREATE_APPOINTMENT',
+      entity: 'Appointment',
+      entityId: appointment.id,
+      newData: appointment,
+    });
+  }
 
   revalidatePath('/dashboard/appointments');
+  revalidatePath('/dashboard/appointments/booking');
+  revalidatePath('/dashboard/appointments/waiting-list');
+  revalidatePath('/dashboard/appointments/reception-log');
+  revalidatePath('/dashboard');
   return appointment;
 }
 
@@ -74,54 +117,77 @@ export async function updateAppointmentStatus(data: {
   status: 'SCHEDULED' | 'ARRIVED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW';
   userId: string;
 }) {
-  const updated = await prisma.appointment.update({
-    where: { id: data.appointmentId },
-    data: { status: data.status },
-  });
+  const [updated] = await db
+    .update(appointments)
+    .set({ status: data.status })
+    .where(eq(appointments.id, data.appointmentId))
+    .returning();
 
-  await logAudit({
-    userId: data.userId,
-    action: 'UPDATE_APPOINTMENT_STATUS',
-    entity: 'Appointment',
-    entityId: updated.id,
-    newData: { status: data.status },
-  });
+  if (data.userId) {
+    await logAudit({
+      userId: data.userId,
+      action: 'UPDATE_APPOINTMENT_STATUS',
+      entity: 'Appointment',
+      entityId: updated.id,
+      newData: { status: data.status },
+    });
+  }
 
   revalidatePath('/dashboard/appointments');
+  revalidatePath('/dashboard/appointments/booking');
+  revalidatePath('/dashboard/appointments/waiting-list');
+  revalidatePath('/dashboard/appointments/reception-log');
+  revalidatePath('/dashboard');
   return updated;
 }
 
-// ============================================================================
-// 2. الفوترة السريعة والتحصيل واحتساب عمولة الطبيب تلقائياً (Billing & Commissions)
-// ============================================================================
-
 export async function getBillingSetupData() {
-  const [invoices, patients, doctors, services, safes, paymentMethods] = await Promise.all([
-    prisma.invoice.findMany({
-      include: {
-        patient: true,
-        doctor: { include: { user: true } },
-        specialty: true,
-        items: { include: { service: true } },
-        payments: { include: { safe: true, paymentMethod: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 40,
-    }),
-    prisma.patient.findMany({ orderBy: { fullName: 'asc' } }),
-    prisma.doctor.findMany({
-      where: { isActive: true },
-      include: { user: true, specialty: true, serviceRates: true },
-    }),
-    prisma.service.findMany({
-      where: { isActive: true },
-      include: { specialty: true },
-    }),
-    prisma.safe.findMany({ where: { isActive: true } }),
-    prisma.paymentMethod.findMany({ where: { isActive: true } }),
-  ]);
+  try {
+    const [invoiceList, patientList, doctorList, serviceList, safeList, methodList] =
+      await Promise.all([
+        db.query.invoices.findMany({
+          with: {
+            patient: true,
+            doctor: { with: { user: true } },
+            specialty: true,
+            items: { with: { service: true } },
+            payments: { with: { safe: true, paymentMethod: true } },
+          },
+          orderBy: [desc(invoices.createdAt)],
+          limit: 40,
+        }),
+        db.select().from(patients).orderBy(asc(patients.fullName)),
+        db.query.doctors.findMany({
+          where: eq(doctors.isActive, true),
+          with: { user: true, specialty: true, serviceRates: true },
+        }),
+        db.query.services.findMany({
+          where: eq(services.isActive, true),
+          with: { specialty: true },
+        }),
+        db.select().from(safes).where(eq(safes.isActive, true)),
+        db.select().from(paymentMethods).where(eq(paymentMethods.isActive, true)),
+      ]);
 
-  return { invoices, patients, doctors, services, safes, paymentMethods };
+    return {
+      invoices: invoiceList,
+      patients: patientList,
+      doctors: doctorList,
+      services: serviceList,
+      safes: safeList,
+      paymentMethods: methodList,
+    };
+  } catch (error) {
+    console.error('Database query failed:', error);
+    return {
+      invoices: [],
+      patients: [],
+      doctors: [],
+      services: [],
+      safes: [],
+      paymentMethods: [],
+    };
+  }
 }
 
 export async function createFastInvoiceAndCollect(data: {
@@ -142,23 +208,34 @@ export async function createFastInvoiceAndCollect(data: {
     throw new Error('يجب اختيار الخزينة التي سيتم إيداع المبلغ المحصل بها.');
   }
 
-  const result = await prisma.$transaction(async (tx) => {
-    const service = await tx.service.findUnique({ where: { id: data.serviceId } });
+  let resolvedUserId = data.userId;
+  if (!resolvedUserId) {
+    const [firstUser] = await db.select().from(users).limit(1);
+    resolvedUserId = firstUser?.id || '';
+  }
+
+  const result = await db.transaction(async (tx) => {
+    const [service] = await tx.select().from(services).where(eq(services.id, data.serviceId));
     if (!service) throw new Error('الخدمة الطبية غير موجودة.');
 
-    const doctor = await tx.doctor.findUnique({
-      where: { id: data.doctorId },
-      include: { serviceRates: { where: { serviceId: data.serviceId } } },
-    });
+    const [doctor] = await tx.select().from(doctors).where(eq(doctors.id, data.doctorId));
     if (!doctor) throw new Error('الطبيب غير موجود.');
+
+    const [customRate] = await tx
+      .select()
+      .from(doctorServiceRates)
+      .where(
+        and(
+          eq(doctorServiceRates.doctorId, data.doctorId),
+          eq(doctorServiceRates.serviceId, data.serviceId)
+        )
+      );
 
     const subtotal = Number(service.price);
     const discount = Math.max(0, data.discount || 0);
     const totalAmount = Math.max(0, subtotal - discount);
     const paidAmount = Math.max(0, data.paidAmount || 0);
 
-    // احتساب عمولة الطبيب تلقائياً من قاعدة البيانات
-    const customRate = doctor.serviceRates[0];
     let doctorShare = 0;
     if (customRate) {
       doctorShare =
@@ -167,122 +244,117 @@ export async function createFastInvoiceAndCollect(data: {
           : Number(customRate.commissionValue);
     }
 
-    // توليد رقم فاتورة تسلسلي
-    const invCount = await tx.invoice.count();
-    const invoiceNumber = `INV-${new Date().getFullYear()}-${String(invCount + 1001).padStart(5, '0')}`;
+    const invoiceNumber = await generateNextInvoiceNumber(tx);
 
-    const status =
-      paidAmount >= totalAmount ? 'PAID' : paidAmount > 0 ? 'PARTIAL' : 'NEW';
+    const status = paidAmount >= totalAmount ? 'PAID' : paidAmount > 0 ? 'PARTIAL' : 'NEW';
 
-    const invoice = await tx.invoice.create({
-      data: {
+    const [invoice] = await tx
+      .insert(invoices)
+      .values({
         invoiceNumber,
         patientId: data.patientId,
         doctorId: data.doctorId,
         specialtyId: service.specialtyId,
         appointmentId: data.appointmentId || null,
-        createdById: data.userId,
+        createdById: resolvedUserId || null,
         subtotal,
         discount,
         totalAmount,
         paidAmount,
         status,
-        items: {
-          create: {
-            serviceId: service.id,
-            quantity: 1,
-            unitPrice: subtotal,
-            totalPrice: totalAmount,
-          },
-        },
-      },
+      })
+      .returning();
+
+    await tx.insert(invoiceItems).values({
+      invoiceId: invoice.id,
+      serviceId: service.id,
+      quantity: 1,
+      unitPrice: subtotal,
+      totalPrice: totalAmount,
     });
 
-    // تسجيل مستحق الطبيب في دفتر الأستاذ (DoctorLedger) تلقائياً
     if (doctorShare > 0) {
-      await tx.doctorLedger.create({
-        data: {
-          doctorId: doctor.id,
-          invoiceId: invoice.id,
-          type: 'EARNING',
-          amount: doctorShare,
-          notes: `مستحق كشف/خدمة (${service.name}) - فاتورة ${invoice.invoiceNumber}`,
-        },
+      await tx.insert(doctorLedgers).values({
+        doctorId: doctor.id,
+        invoiceId: invoice.id,
+        type: 'EARNING',
+        amount: doctorShare,
+        notes: `مستحق كشف/خدمة (${service.name}) - فاتورة ${invoice.invoiceNumber}`,
       });
     }
 
-    // إذا تم تحصيل مبلغ: تسجيل إيصال الدفع وتحديث رصيد الخزينة في دفتر الأستاذ
     if (paidAmount > 0) {
-      const safe = await tx.safe.findUnique({ where: { id: data.safeId } });
+      const [safe] = await tx.select().from(safes).where(eq(safes.id, data.safeId));
       if (!safe || !safe.isActive) {
         throw new Error('الخزينة المختارة غير موجودة أو مغلقة.');
       }
 
-      let method = await tx.paymentMethod.findFirst({ where: { isActive: true } });
+      let [method] = await tx
+        .select()
+        .from(paymentMethods)
+        .where(eq(paymentMethods.isActive, true))
+        .limit(1);
+
       if (!method) {
-        method = await tx.paymentMethod.create({
-          data: { name: data.paymentMethodName || 'كاش (نقدي)', isActive: true },
-        });
+        [method] = await tx
+          .insert(paymentMethods)
+          .values({ name: data.paymentMethodName || 'كاش (نقدي)', isActive: true })
+          .returning();
       }
 
-      const payCount = await tx.payment.count();
-      const receiptNumber = `REC-${new Date().getFullYear()}-${String(payCount + 1001).padStart(5, '0')}`;
+      const receiptNumber = await generateNextReceiptNumber(tx);
 
-      await tx.payment.create({
-        data: {
-          receiptNumber,
-          invoiceId: invoice.id,
-          safeId: safe.id,
-          paymentMethodId: method.id,
-          amount: paidAmount,
-        },
+      await tx.insert(payments).values({
+        receiptNumber,
+        invoiceId: invoice.id,
+        safeId: safe.id,
+        paymentMethodId: method.id,
+        amount: paidAmount,
       });
 
       const balanceBefore = Number(safe.currentBalance);
       const balanceAfter = balanceBefore + paidAmount;
 
-      await tx.safeTransaction.create({
-        data: {
+      if (resolvedUserId) {
+        await tx.insert(safeTransactions).values({
           safeId: safe.id,
-          userId: data.userId,
+          userId: resolvedUserId,
           type: 'INCOME',
           amount: paidAmount,
           balanceBefore,
           balanceAfter,
           referenceId: invoice.invoiceNumber,
           notes: `تحصيل فاتورة رقم ${invoice.invoiceNumber} (${receiptNumber})`,
-        },
-      });
+        });
+      }
 
-      await tx.safe.update({
-        where: { id: safe.id },
-        data: { currentBalance: balanceAfter },
-      });
+      await tx.update(safes).set({ currentBalance: balanceAfter }).where(eq(safes.id, safe.id));
     }
 
-    // تحديث حالة الموعد إلى مكتمل إذا كانت الفاتورة مرتبطة بموعد
     if (data.appointmentId) {
-      await tx.appointment.update({
-        where: { id: data.appointmentId },
-        data: { status: 'COMPLETED' },
-      });
+      await tx
+        .update(appointments)
+        .set({ status: 'COMPLETED' })
+        .where(eq(appointments.id, data.appointmentId));
     }
 
     return { invoice, doctorShare };
   });
 
-  await logAudit({
-    userId: data.userId,
-    action: 'CREATE_FAST_INVOICE',
-    entity: 'Invoice',
-    entityId: result.invoice.id,
-    newData: {
-      invoiceNumber: result.invoice.invoiceNumber,
-      totalAmount: Number(result.invoice.totalAmount),
-      paidAmount: Number(result.invoice.paidAmount),
-      doctorShare: result.doctorShare,
-    },
-  });
+  if (resolvedUserId) {
+    await logAudit({
+      userId: resolvedUserId,
+      action: 'CREATE_FAST_INVOICE',
+      entity: 'Invoice',
+      entityId: result.invoice.id,
+      newData: {
+        invoiceNumber: result.invoice.invoiceNumber,
+        totalAmount: Number(result.invoice.totalAmount),
+        paidAmount: Number(result.invoice.paidAmount),
+        doctorShare: result.doctorShare,
+      },
+    });
+  }
 
   revalidatePath('/dashboard/invoices');
   revalidatePath('/dashboard/safes');

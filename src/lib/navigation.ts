@@ -6,6 +6,11 @@ export interface SubModuleItem {
   isQuickAction?: boolean;
 }
 
+export interface QuickActionItem {
+  label: string;
+  href: string;
+}
+
 export interface MainModuleItem {
   id: string;
   number: string;
@@ -13,7 +18,7 @@ export interface MainModuleItem {
   href: string;
   iconName: string;
   description: string;
-  quickActions?: { label: string; href: string }[];
+  quickActions?: QuickActionItem[];
   children: SubModuleItem[];
 }
 
@@ -30,14 +35,24 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
   {
     id: "workspace",
     number: "1",
-    label: "مساحتي (My Workspace)",
+    label: "مساحتي",
     href: "/dashboard/workspace",
     iconName: "Briefcase",
-    description: "إدارة المهام اليومية وإثبات التنفيذ، الإشعارات، والطلبات الشخصية",
+    description: "إدارة المهام اليومية ومتابعة تأكيد المدير المباشر، الإشعارات، والطلبات الشخصية",
+    quickActions: [
+      { label: "مهامي اليومية", href: "/dashboard/workspace/my-tasks" },
+      { label: "مهام Google Tasks", href: "/dashboard/workspace/google-tasks" },
+      { label: "مهام Microsoft To Do", href: "/dashboard/workspace/microsoft-todo" },
+      { label: "طلب إجازة أو سلفة", href: "/dashboard/workspace/my-requests" },
+      { label: "مفكرتي وملاحظاتي", href: "/dashboard/workspace/notes" },
+      { label: "التعميمات الإدارية", href: "/dashboard/management/announcements" },
+    ],
     children: [
-      { id: "quick-actions-workspace", label: "⚡ إجراءات سريعة", href: "/dashboard/workspace/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
-      { id: "daily-tasks", label: "المهام اليومية وإثبات التنفيذ", href: "/dashboard/workspace/my-tasks", description: "متابعة المهام المكلف بها وإرفاق إثبات التنفيذ" },
-      { id: "notifications", label: "الإشعارات", href: "/dashboard/workspace", description: "التنبيهات والإشعارات الفورية الخاصة بك" },
+      { id: "quick-actions-workspace", label: "إجراءات سريعة", href: "/dashboard/workspace/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "daily-tasks", label: "المهام اليومية والوظيفية", href: "/dashboard/workspace/my-tasks", description: "متابعة المهام المكلف بها وتأكيد تنفيذها عبر المدير المباشر" },
+      { id: "google-tasks", label: "مهام Google Tasks", href: "/dashboard/workspace/google-tasks", description: "ربط ومزامنة مهامك مباشرة مع تطبيق Google Tasks" },
+      { id: "microsoft-todo", label: "مهام Microsoft To Do", href: "/dashboard/workspace/microsoft-todo", description: "ربط ومزامنة مهامك مباشرة مع تطبيق Microsoft To Do" },
+      { id: "notifications", label: "الإشعارات", href: "/dashboard/workspace/notifications", description: "التنبيهات والإشعارات الفورية الخاصة بك" },
       { id: "requests", label: "الطلبات", href: "/dashboard/workspace/my-requests", description: "تقديم ومتابعة الطلبات الإدارية والمالية" },
     ],
   },
@@ -49,13 +64,13 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     iconName: "CalendarCheck",
     description: "إدارة الحجوزات، قوائم الانتظار، دفتر الاستقبال، والمكالمات",
     quickActions: [
-      { label: "مريض جديد", href: "/dashboard/patients" },
-      { label: "كشف جديد", href: "/dashboard/appointments/booking" },
-      { label: "حجز متابعة", href: "/dashboard/appointments/booking" },
-      { label: "فاتورة جديدة", href: "/dashboard/invoices" },
+      { label: "مريض جديد", href: "/dashboard/patients?modal=patient" },
+      { label: "كشف جديد", href: "/dashboard/appointments?modal=appointment" },
+      { label: "قائمة الانتظار", href: "/dashboard/appointments/waiting-list" },
+      { label: "فاتورة جديدة", href: "/dashboard/invoices?modal=invoice" },
     ],
     children: [
-      { id: "quick-actions", label: "⚡ إجراءات سريعة", href: "/dashboard/workspace/my-tasks/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "quick-actions-appointments", label: "إجراءات سريعة", href: "/dashboard/appointments/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
       { id: "booking", label: "المواعيد", href: "/dashboard/appointments/booking", description: "حجز وإدارة مواعيد العيادات والزيارات" },
       { id: "waiting-list", label: "قائمة الانتظار والوصول", href: "/dashboard/appointments/waiting-list", description: "تتبع وصول المرضى وترتيب الدخول للعيادات" },
       { id: "reception-log", label: "دفتر الاستقبال", href: "/dashboard/appointments/reception-log", description: "السجل اليومي الشامل لحركة الاستقبال" },
@@ -73,11 +88,13 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     iconName: "Users",
     description: "سجل المرضى، الملف الطبي الشامل، كشف الحساب، ونقاط الولاء",
     quickActions: [
-      { label: "إضافة مريض جديد", href: "/dashboard/patients/list" },
+      { label: "إضافة مريض جديد", href: "/dashboard/patients?modal=patient" },
       { label: "فتح ملف طبي", href: "/dashboard/patients/medical-file" },
+      { label: "كشف حساب مريض", href: "/dashboard/patients/statement" },
+      { label: "نقاط الولاء", href: "/dashboard/patients/loyalty" },
     ],
     children: [
-      { id: "quick-actions", label: "⚡ إجراءات سريعة", href: "/dashboard/appointments/booking/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "quick-actions-patients", label: "إجراءات سريعة", href: "/dashboard/patients/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
       { id: "list", label: "المرضى", href: "/dashboard/patients/list", description: "قاعدة بيانات المرضى والبحث السريع" },
       { id: "medical-file", label: "الملف الطبي (تخصصات، أشعة، تحاليل، روشتات)", href: "/dashboard/patients/medical-file", description: "ملف طبي متكامل لكل تخصص والأشعات والتحاليل والروشتات" },
       { id: "statement", label: "كشف حساب مريض", href: "/dashboard/patients/statement", description: "حركة المدفوعات والفواتير والأرصدة لكل مريض" },
@@ -97,15 +114,18 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     quickActions: [
       { label: "فتح شاشة الكشف الطبي", href: "/dashboard/consultation" },
       { label: "إضافة طبيب", href: "/dashboard/doctors/list" },
+      { label: "كشف حساب طبيب", href: "/dashboard/doctors/statement" },
+      { label: "جدول الأطباء", href: "/dashboard/doctors/schedule" },
     ],
     children: [
-      { id: "quick-actions", label: "⚡ إجراءات سريعة", href: "/dashboard/patients/list/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "quick-actions-doctors", label: "إجراءات سريعة", href: "/dashboard/doctors/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
       { id: "consultation", label: "شاشة الكشف الطبي", href: "/dashboard/consultation", description: "الفحص السريري، التشخيص، الروشتة، وطلب الفحوصات" },
       { id: "list", label: "الأطباء", href: "/dashboard/doctors/list", description: "بيانات الأطباء وتخصصاتهم ودرجاتهم العلمية" },
       { id: "commissions", label: "نسب الخدمات", href: "/dashboard/doctors/commissions", description: "تحديد نسب وعمولات الأطباء على الكشوفات والخدمات" },
       { id: "schedule", label: "جدول الاطباء", href: "/dashboard/doctors/schedule", description: "مواعيد تواجد الأطباء وأيام العيادات" },
       { id: "statement", label: "كشف حساب طبيب", href: "/dashboard/doctors/statement", description: "مستحقات الطبيب والدفعات المسددة والخصومات" },
       { id: "reports", label: "تقارير الاطباء", href: "/dashboard/doctors/reports", description: "تحليل أداء وإيرادات كل طبيب" },
+      { id: "notifications", label: "الاشعارات", href: "/dashboard/doctors/notifications", description: "تنبيهات مواعيد الأطباء وانتهاء التراخيص الطبية" },
     ],
   },
   {
@@ -117,16 +137,20 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     description: "التخصصات الطبية، الأدوار والغرف، الخدمات، الباقات والمستلزمات",
     quickActions: [
       { label: "إضافة تخصص", href: "/dashboard/specialties/list" },
-      { label: "إضافة خدمة", href: "/dashboard/specialties/services" },
+      { label: "إضافة خدمة", href: "/dashboard/specialties/services?new=1" },
+      { label: "ربط مستلزمات الخدمة", href: "/dashboard/specialties/supplies" },
+      { label: "الباقات والعروض", href: "/dashboard/specialties/packages" },
     ],
     children: [
-      { id: "quick-actions-consultation", label: "⚡ إجراءات سريعة", href: "/dashboard/consultation/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "quick-actions-specialties", label: "إجراءات سريعة", href: "/dashboard/specialties/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
       { id: "list", label: "التخصصات", href: "/dashboard/specialties/list", description: "إدارة الأقسام والتخصصات الطبية بالمركز" },
       { id: "rooms", label: "ادوار و غرف العيادات", href: "/dashboard/specialties/rooms", description: "توزيع الأدوار والطوابق وغرف الكشف" },
+      { id: "room-occupancy", label: "جدول إشغال الغرف", href: "/dashboard/specialties/room-occupancy", description: "عرض جدول إشغال كل غرفة يومياً والتخصصات الموجودة بها (للعرض فقط)" },
       { id: "services", label: "الخدمات", href: "/dashboard/specialties/services", description: "قائمة الخدمات الطبية وأسعارها" },
       { id: "packages", label: "الباقات و العروض", href: "/dashboard/specialties/packages", description: "تصميم الباقات العلاجية والعروض الترويجية" },
       { id: "supplies", label: "المستلزمات المرتبطة بالخدمات", href: "/dashboard/specialties/supplies", description: "ربط كل خدمة بالمستلزمات المستهلكة من المخزن" },
       { id: "reports", label: "تقارير الخدمات", href: "/dashboard/specialties/reports", description: "الخدمات الأكثر طلباً وإيراداً" },
+      { id: "notifications", label: "الاشعارات", href: "/dashboard/specialties/notifications", description: "تنبيهات العيادات والخدمات والمستلزمات" },
     ],
   },
   {
@@ -136,8 +160,14 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     href: "/dashboard/crm",
     iconName: "Megaphone",
     description: "العملاء المحتملون، الحملات الإعلانية، آراء المرضى، وخدمة العملاء",
+    quickActions: [
+      { label: "إضافة عميل محتمل", href: "/dashboard/crm/leads" },
+      { label: "الحملات الإعلانية", href: "/dashboard/crm/campaigns" },
+      { label: "العروض والباقات", href: "/dashboard/crm/offers" },
+      { label: "الشكاوى والاقتراحات", href: "/dashboard/crm/complaints" },
+    ],
     children: [
-      { id: "quick-actions", label: "⚡ إجراءات سريعة", href: "/dashboard/specialties/list/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "quick-actions-crm", label: "إجراءات سريعة", href: "/dashboard/crm/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
       { id: "leads", label: "العملاء المحتملون Leads", href: "/dashboard/crm/leads", description: "متابعة العملاء المهتمين وتحويلهم إلى مرضى" },
       { id: "sources", label: "مصادر المرضى", href: "/dashboard/crm/sources", description: "تحليل قنوات وصول المرضى (سوشيال ميديا، إحالات، إلخ)" },
       { id: "campaigns", label: "الحملات الاعلانية", href: "/dashboard/crm/campaigns", description: "إدارة وقياس عائد الحملات التسويقية" },
@@ -157,17 +187,20 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     iconName: "Calculator",
     description: "الفواتير، الخزائن، المصروفات، الجرد والإقفال اليومي، والمديونيات",
     quickActions: [
-      { label: "تسجيل مصروف", href: "/dashboard/treasury" },
+      { label: "فاتورة جديدة", href: "/dashboard/invoices?modal=invoice" },
+      { label: "تسجيل مصروف", href: "/dashboard/invoices/expenses?modal=expense" },
+      { label: "كشف الإيرادات والمصروفات", href: "/dashboard/invoices/revenue-expenses" },
       { label: "دفعة طبيب", href: "/dashboard/doctors/statement" },
-      { label: "سلفة موظف", href: "/dashboard/hr/payroll" },
       { label: "مصروف طبيب (نسبة تحمل)", href: "/dashboard/invoices/doctor-expenses" },
     ],
     children: [
-      { id: "quick-actions", label: "⚡ إجراءات سريعة", href: "/dashboard/crm/leads/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "quick-actions-invoices", label: "إجراءات سريعة", href: "/dashboard/invoices/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
       { id: "list", label: "الفواتير", href: "/dashboard/invoices/list", description: "إصدار وتحصيل ومتابعة فواتير المرضى" },
       { id: "safes", label: "الخزائن", href: "/dashboard/treasury", description: "إدارة الخزائن النقدية والبنكية والمحافظ الإلكترونية" },
       { id: "expenses", label: "المصروفات", href: "/dashboard/invoices/expenses", description: "تسجيل وتصنيف المصروفات التشغيلية ومصروفات الأطباء" },
+      { id: "revenue-expenses", label: "كشف الإيرادات والمصروفات", href: "/dashboard/invoices/revenue-expenses", description: "كشف مالي للعرض والمراجعة فقط بإجمالي اليوم أو تفصيلي اليوم" },
       { id: "closing", label: "الجرد والإقفال اليومي", href: "/dashboard/invoices/closing", description: "مطابقة النقدية واعتماد إغلاق الوردية واليومية" },
+      { id: "period-lock", label: "إقفال الفترات والأثر الرجعي", href: "/dashboard/invoices/period-lock", description: "تحديد تاريخ الإقفال المحاسبي واعتماد طلبات التعديل والإدخال بأثر رجعي" },
       { id: "receivables", label: "المديونيات المستحقة", href: "/dashboard/invoices/receivables", description: "متابعة المبالغ المتبقية على المرضى وشركات التأمين" },
       { id: "payables", label: "مستحقات الموردين", href: "/dashboard/invoices/payables", description: "الدفعات المستحقة للموردين والشركات" },
       { id: "daily-report", label: "التقرير اليومي المختصر", href: "/dashboard/invoices/daily-report", description: "ملخص الإيرادات والمصروفات وصافي اليوم للواتساب" },
@@ -181,12 +214,19 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     href: "/dashboard/finance",
     iconName: "Landmark",
     description: "القوائم المالية، الأصول الثابتة، الميزانيات التقديرية، والتحليل المالي",
+    quickActions: [
+      { label: "القوائم المالية", href: "/dashboard/finance/statements" },
+      { label: "الأصول الثابتة", href: "/dashboard/finance/assets" },
+      { label: "الميزانيات التقديرية", href: "/dashboard/finance/budgets" },
+      { label: "التحليل المالي", href: "/dashboard/finance/analysis" },
+    ],
     children: [
-      { id: "quick-actions", label: "⚡ إجراءات سريعة", href: "/dashboard/invoices/list/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "quick-actions-finance", label: "إجراءات سريعة", href: "/dashboard/finance/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
       { id: "statements", label: "القوائم المالية", href: "/dashboard/finance/statements", description: "قائمة الدخل والميزانية العمومية والتدفقات النقدية" },
       { id: "assets", label: "الأصول الثابتة", href: "/dashboard/finance/assets", description: "سجل الأصول الثابتة وإهلاكاتها" },
       { id: "budgets", label: "الميزانيات", href: "/dashboard/finance/budgets", description: "تخطيط ومراقبة الميزانيات التقديرية" },
       { id: "analysis", label: "التحليل المالي", href: "/dashboard/finance/analysis", description: "مؤشرات الربحية ونسب الأداء المالي" },
+      { id: "notifications", label: "الاشعارات", href: "/dashboard/finance/notifications", description: "تنبيهات الأرصدة والمصروفات والتحليل المالي" },
     ],
   },
   {
@@ -198,11 +238,17 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     description: "الأصناف، فواتير المشتريات، طلبات الشراء، العهدة، والجرد والنواقص",
     quickActions: [
       { label: "صنف جديد", href: "/dashboard/inventory/items" },
+      { label: "صرف مستلزمات لطبيب", href: "/dashboard/inventory/doctor-disbursements" },
       { label: "فاتورة مشتريات جديدة", href: "/dashboard/inventory/invoices" },
+      { label: "خزينة المخزن", href: "/dashboard/inventory/safe" },
+      { label: "طلب شراء", href: "/dashboard/inventory/purchase-orders" },
+      { label: "الجرد والنواقص", href: "/dashboard/inventory/stocktaking" },
     ],
     children: [
-      { id: "quick-actions", label: "⚡ إجراءات سريعة", href: "/dashboard/finance/statements/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "quick-actions-inventory", label: "إجراءات سريعة", href: "/dashboard/inventory/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "store-safe", label: "خزينة المخزن", href: "/dashboard/inventory/safe", description: "الخزينة المستقلة الخاصة بحسابات ومشتريات وتوريدات المخزن" },
       { id: "items", label: "الأصناف", href: "/dashboard/inventory/items", description: "دليل المستلزمات الطبية والأدوية والأرصدة" },
+      { id: "doctor-disbursements", label: "صرف مستلزمات للأطباء", href: "/dashboard/inventory/doctor-disbursements", description: "صرف مستلزمات المخزن للأطباء مع تحديد نسبة التحميل بين الطبيب والمخزن لكل فاتورة" },
       { id: "invoices", label: "الفواتير", href: "/dashboard/inventory/invoices", description: "فواتير المشتريات والمرتجعات" },
       { id: "purchase-orders", label: "طلبات الشراء", href: "/dashboard/inventory/purchase-orders", description: "طلبات الشراء واعتمادها من الإدارة" },
       { id: "custody", label: "العهدة", href: "/dashboard/inventory/custody", description: "عهدة العيادات والموظفين" },
@@ -222,9 +268,11 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     quickActions: [
       { label: "إضافة جهاز طبي", href: "/dashboard/equipment/devices" },
       { label: "بلاغ عطل جديد", href: "/dashboard/equipment/tickets" },
+      { label: "جدول الصيانة الدورية", href: "/dashboard/equipment/schedule" },
+      { label: "عقود الصيانة", href: "/dashboard/equipment/contracts" },
     ],
     children: [
-      { id: "quick-actions", label: "⚡ إجراءات سريعة", href: "/dashboard/inventory/items/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "quick-actions-equipment", label: "إجراءات سريعة", href: "/dashboard/equipment/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
       { id: "devices", label: "الأجهزة الطبية", href: "/dashboard/equipment/devices", description: "قاعدة بيانات الأجهزة الطبية ومواقعها" },
       { id: "contracts", label: "عقود الصيانة", href: "/dashboard/equipment/contracts", description: "عقود الصيانة الدورية ومواعيد تجديدها" },
       { id: "warranties", label: "فواتير الاجهزة والضمان", href: "/dashboard/equipment/warranties", description: "مستندات الشراء وشهادات الضمان" },
@@ -243,8 +291,14 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     href: "/dashboard/government",
     iconName: "ShieldCheck",
     description: "تراخيص المنشأة، الضرائب والتأمينات، النفايات الطبية، والحماية المدنية",
+    quickActions: [
+      { label: "تراخيص المنشأة", href: "/dashboard/government/licenses" },
+      { label: "سجلات النفايات الطبية", href: "/dashboard/government/medical-waste" },
+      { label: "الملف الضريبي", href: "/dashboard/government/tax-file" },
+      { label: "الحماية المدنية", href: "/dashboard/government/civil-defense" },
+    ],
     children: [
-      { id: "quick-actions", label: "⚡ إجراءات سريعة", href: "/dashboard/equipment/devices/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "quick-actions-government", label: "إجراءات سريعة", href: "/dashboard/government/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
       { id: "licenses", label: "تراخيص المنشأة", href: "/dashboard/government/licenses", description: "تراخيص وزارة الصحة والمحليات ومواعيد التجديد" },
       { id: "taxes-insurance", label: "الضرائب والتامينات", href: "/dashboard/government/taxes-insurance", description: "مرتبطة بالحسابات والموارد البشرية" },
       { id: "signage", label: "اللوحات الاعلانية", href: "/dashboard/government/signage", description: "تراخيص ورسوم اللوحات الإعلانية" },
@@ -257,19 +311,23 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
   {
     id: "hr",
     number: "12",
-    label: "الموارد البشرية (HR)",
+    label: "الموارد البشرية",
     href: "/dashboard/hr",
     iconName: "UserCog",
     description: "الهيكل الإداري، شؤون الموظفين، الحضور والانصراف، الرواتب، والتقييمات",
     quickActions: [
-      { label: "إضافة موظف", href: "/dashboard/hr/employees" },
-      { label: "تسجيل سلفة / حافز", href: "/dashboard/hr/payroll" },
+      { label: "إضافة موظف", href: "/dashboard/hr/employees?modal=employee" },
+      { label: "تكليف مهمة يومية خاصة", href: "/dashboard/hr/daily-tasks" },
+      { label: "المهام الوظيفية والتوصيف", href: "/dashboard/hr/job-duties" },
+      { label: "الحضور والانصراف", href: "/dashboard/hr/attendance" },
     ],
     children: [
-      { id: "quick-actions", label: "⚡ إجراءات سريعة", href: "/dashboard/government/licenses/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "quick-actions-hr", label: "إجراءات سريعة", href: "/dashboard/hr/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
       { id: "org-chart", label: "الهيكل الاداري", href: "/dashboard/hr/org-chart", description: "التسلسل الإداري والصلاحيات" },
       { id: "employees", label: "الموظفين", href: "/dashboard/hr/employees", description: "ملفات الموظفين وعقود العمل" },
       { id: "departments", label: "الأقسام والوظائف", href: "/dashboard/hr/departments", description: "تعريف الإدارات والمسميات الوظيفية" },
+      { id: "job-duties", label: "المهام الوظيفية", href: "/dashboard/hr/job-duties", description: "التوصيف الوظيفي لكل وظيفة داخل كل قسم وربطها بالموظفين لتظهر في مساحتهم الخاصة" },
+      { id: "daily-tasks", label: "المهام اليومية", href: "/dashboard/hr/daily-tasks", description: "تكليف موظف محدد أو قسم كامل بمهمة يومية خاصة ومتابعة تنفيذها وتأكيد المدير المباشر" },
       { id: "shifts", label: "جداول العمل", href: "/dashboard/hr/shifts", description: "مواعيد الورديات والإجازات الأسبوعية" },
       { id: "attendance", label: "الحضور والانصراف", href: "/dashboard/hr/attendance", description: "سجل البصمة والتأخيرات والإجازات" },
       { id: "payroll", label: "الرواتب والسلف", href: "/dashboard/hr/payroll", description: "مسير الرواتب الشهري والسلف والاستقطاعات" },
@@ -283,14 +341,23 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
   {
     id: "ai",
     number: "13",
-    label: "المساعد الذكي (AI Copilot)",
+    label: "المساعد الذكي",
     href: "/dashboard/ai",
     iconName: "Bot",
-    description: "المحلل المالي الذكي ومساعد الطبيب المدمج في شاشة الكشف",
+    description: "المحلل المالي الذكي، المسعر الذكي، مدير التسويق، ومساعد الطبيب المدمج في شاشة الكشف",
+    quickActions: [
+      { label: "المحلل المالي الذكي", href: "/dashboard/ai/financial-analyst" },
+      { label: "المسعر الذكي", href: "/dashboard/ai/smart-pricer" },
+      { label: "مدير التسويق", href: "/dashboard/ai/marketing-manager" },
+      { label: "مساعد الطبيب بالعيادة", href: "/dashboard/consultation" },
+    ],
     children: [
-      { id: "quick-actions", label: "⚡ إجراءات سريعة", href: "/dashboard/hr/org-chart/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "quick-actions-ai", label: "إجراءات سريعة", href: "/dashboard/ai/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
       { id: "financial-analyst", label: "المحلل المالي الذكي", href: "/dashboard/ai/financial-analyst", description: "تحليل الإيرادات والمصروفات واكتشاف فرص النمو" },
+      { id: "smart-pricer", label: "المسعر الذكي", href: "/dashboard/ai/smart-pricer", description: "حساب التسعير الأمثل للخدمات والباقات بناءً على التكلفة ونسب الأطباء والطلب" },
+      { id: "marketing-manager", label: "مدير التسويق", href: "/dashboard/ai/marketing-manager", description: "تصميم الحملات الإعلانية وخطط المحتوى ورسائل الواتساب ورفع حجوزات المركز" },
       { id: "doctor-assistant", label: "مساعد الطبيب (مدمج في شاشة الكشف)", href: "/dashboard/consultation", description: "اقتراح التشخيص والتفاعلات الدوائية داخل العيادة" },
+      { id: "notifications", label: "الاشعارات", href: "/dashboard/ai/notifications", description: "التنبيهات والتوصيات الذكية للمركز" },
     ],
   },
   {
@@ -300,10 +367,15 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     href: "/dashboard/management",
     iconName: "Crown",
     description: "التعميمات الإدارية وتكليف المهام للأقسام والموظفين",
+    quickActions: [
+      { label: "إصدار تعميم إداري", href: "/dashboard/management/announcements" },
+      { label: "تكليف مهمة جديدة", href: "/dashboard/management/tasks" },
+    ],
     children: [
-      { id: "quick-actions", label: "⚡ إجراءات سريعة", href: "/dashboard/ai/financial-analyst/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "quick-actions-management", label: "إجراءات سريعة", href: "/dashboard/management/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
       { id: "announcements", label: "التعميمات", href: "/dashboard/management/announcements", description: "إصدار تعميم إداري لجميع المستخدمين أو أقسام محددة" },
       { id: "tasks", label: "المهام", href: "/dashboard/management/tasks", description: "تكليف الموظفين أو الأقسام بمهام ومتابعة إنجازها" },
+      { id: "notifications", label: "الاشعارات", href: "/dashboard/management/notifications", description: "التنبيهات الإدارية والرقابية لجميع الأقسام" },
     ],
   },
   {
@@ -313,8 +385,14 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     href: "/dashboard/reports",
     iconName: "BarChart3",
     description: "منظومة التقارير الشاملة والمخصصة وتقارير الواتساب",
+    quickActions: [
+      { label: "التقرير الشامل", href: "/dashboard/reports/comprehensive" },
+      { label: "تقرير الواتساب اليومي", href: "/dashboard/reports/whatsapp" },
+      { label: "تقارير الأطباء", href: "/dashboard/reports/doctors" },
+      { label: "تقارير المرضى", href: "/dashboard/reports/patients" },
+    ],
     children: [
-      { id: "quick-actions", label: "⚡ إجراءات سريعة", href: "/dashboard/management/announcements/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "quick-actions-reports", label: "إجراءات سريعة", href: "/dashboard/reports/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
       { id: "patients", label: "تقارير المرضى", href: "/dashboard/reports/patients", description: "تحليلات الزيارات والمرضى الجدد والمترددين" },
       { id: "doctors", label: "تقارير الاطباء", href: "/dashboard/reports/doctors", description: "إنتاجية وإيرادات ونسب الأطباء" },
       { id: "employees", label: "تقارير الموظفين", href: "/dashboard/reports/employees", description: "الحضور والأداء والإنجاز" },
@@ -323,6 +401,7 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
       { id: "custom", label: "تقرير مخصص", href: "/dashboard/reports/custom", description: "بناء تقرير مخصص حسب الفلاتر المطلوبة" },
       { id: "comprehensive", label: "التقرير الشامل", href: "/dashboard/reports/comprehensive", description: "التقرير التنفيذي الموحد للمركز" },
       { id: "whatsapp", label: "تقرير الواتساب", href: "/dashboard/reports/whatsapp", description: "توليد ومشاركة الملخص اليومي عبر واتساب" },
+      { id: "notifications", label: "الاشعارات", href: "/dashboard/reports/notifications", description: "تنبيهات التقارير اليومية والأداء العام" },
     ],
   },
   {
@@ -331,18 +410,31 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     label: "الإعدادات",
     href: "/dashboard/settings",
     iconName: "Settings",
-    description: "ملف المركز، المستخدمون والصلاحيات، سجلات الرقابة، والطباعة",
+    description: "ملف المركز، المظهر والخطوط، المستخدمون والصلاحيات، سجلات الرقابة، والطباعة",
+    quickActions: [
+      { label: "الاستيراد والتصدير والنسخ الاحتياطي", href: "/dashboard/settings/maintenance-tools" },
+      { label: "إدارة البطاقات الحية", href: "/dashboard/settings/live-cards" },
+      { label: "المظهر والألوان والخطوط", href: "/dashboard/settings/appearance" },
+      { label: "تطبيق الأندرويد (APK / Google Play)", href: "/dashboard/settings/android-app" },
+      { label: "إدارة الإجراءات السريعة للأقسام", href: "/dashboard/settings/quick-actions" },
+      { label: "ملف المركز", href: "/dashboard/settings/center-profile" },
+      { label: "المستخدمون والصلاحيات", href: "/dashboard/settings/users-roles" },
+      { label: "الترقيم والضريبة والعملة", href: "/dashboard/settings/numbering-tax" },
+    ],
     children: [
-      { id: "quick-actions", label: "⚡ إجراءات سريعة", href: "/dashboard/reports/patients/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
+      { id: "quick-actions-manage", label: "إدارة الإجراءات السريعة", href: "/dashboard/settings/quick-actions", description: "إضافة وتخصيص أزرار الاختصارات السريعة لكل قسم", isQuickAction: true },
+      { id: "live-cards", label: "إدارة البطاقات الحية", href: "/dashboard/settings/live-cards", description: "إضافة وإزالة وترتيب البطاقات الحية في مساحتي من أقسام النظام" },
+      { id: "appearance", label: "المظهر", href: "/dashboard/settings/appearance", description: "اختيار لون النظام الأساسي، حجم الخط، ونوع الخط العربي" },
+      { id: "android-app", label: "تطبيق الأندرويد و Google Play", href: "/dashboard/settings/android-app", description: "تجهيز ملف APK / AAB ورابط سياسة الخصوصية وملف التحقق لمتجر Google Play" },
       { id: "center-profile", label: "ملف المركز", href: "/dashboard/settings/center-profile", description: "اسم المركز، الشعار، العنوان، وبيانات التواصل" },
       { id: "users-roles", label: "المستخدمون والصلاحيات", href: "/dashboard/settings/users-roles", description: "إدارة الحسابات وصلاحيات الوصول لكل شاشة وأداة" },
       { id: "audit-log", label: "سجل التدقيق", href: "/dashboard/settings/audit-log", description: "تتبع جميع التعديلات والعمليات الحساسة" },
       { id: "delete-log", label: "سجل الحذف", href: "/dashboard/settings/delete-log", description: "سجل العناصر المحذوفة ومن قام بحذفها" },
       { id: "monitoring-log", label: "سجل الرقابة", href: "/dashboard/settings/monitoring-log", description: "مراقبة الدخول والنشاط العام على النظام" },
-      { id: "maintenance-tools", label: "ادوات الصيانة", href: "/dashboard/settings/maintenance-tools", description: "النسخ الاحتياطي وتحديث البيانات وصيانة النظام" },
+      { id: "maintenance-tools", label: "الاستيراد والتصدير والنسخ الاحتياطي", href: "/dashboard/settings/maintenance-tools", description: "تصدير واستيراد البيانات بصيغ CSV وJSON، وإنشاء واستعادة النسخ الاحتياطية المؤمّنة" },
       { id: "numbering-tax", label: "الترقيم والضريبة والعملة", href: "/dashboard/settings/numbering-tax", description: "بادئة الفواتير، نسبة الضريبة، والعملة الافتراضية" },
       { id: "print-templates", label: "قوالب واعدادات الطباعة", href: "/dashboard/settings/print-templates", description: "تصميم الروشتة والفاتورة الحرارية و A4" },
-      { id: "quick-actions", label: "إدارة الإجراءات السريعة", href: "/dashboard/settings/quick-actions", description: "تخصيص أزرار الاختصارات السريعة لكل قسم" },
+      { id: "notifications", label: "الاشعارات", href: "/dashboard/settings/notifications", description: "تنبيهات سجل التدقيق والحذف والأمان" },
     ],
   },
 ];

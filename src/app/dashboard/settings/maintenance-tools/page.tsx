@@ -1,5 +1,9 @@
-import ModuleHubView from "@/components/ModuleHubView";
+import { loadDataManagementDashboard } from '@/lib/data-management-server';
+import DataManagementClient from './DataManagementClient';
 
-export default function SubModulePage() {
-  return <ModuleHubView moduleId="settings" />;
+export const dynamic = 'force-dynamic';
+
+export default async function MaintenanceToolsPage() {
+  const initialData = await loadDataManagementDashboard();
+  return <DataManagementClient initialData={initialData} />;
 }

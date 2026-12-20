@@ -1,39 +1,31 @@
-import { prisma } from "@/lib/security";
-import InvoicesClient from "./InvoicesClient";
+import { db } from "@/db/index.ts";
+import { invoices, safes } from "@/db/schema.ts";
+import { desc, eq } from "drizzle-orm";
+import InvoicesListClient from "./list/InvoicesListClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function InvoicesPage() {
-  let invoices: any[] = [];
-  let patients: any[] = [];
-  let doctors: any[] = [];
-  let services: any[] = [];
-  let safes: any[] = [];
+  let invoiceRows: any[] = [];
+  let safeRows: any[] = [];
 
   try {
-    invoices = await (prisma as any).invoice.findMany({
-      include: { patient: true },
-      orderBy: { createdAt: "desc" },
-      take: 50,
-    });
-  } catch {
-    try { invoices = await (prisma as any).invoice.findMany({ take: 50 }); } catch {}
+    [invoiceRows, safeRows] = await Promise.all([
+      db.query.invoices.findMany({
+        with: { patient: true, doctor: true, specialty: true },
+        orderBy: [desc(invoices.createdAt)],
+        limit: 200,
+      }),
+      db.select().from(safes).where(eq(safes.isActive, true)),
+    ]);
+  } catch (error) {
+    console.error("InvoicesPage query error:", error);
   }
 
-  try { patients = await (prisma as any).patient.findMany({ take: 100 }); } catch {}
-  try {
-    doctors = await (prisma as any).user.findMany({ where: { role: "DOCTOR" } });
-  } catch {}
-  try { services = await (prisma as any).service.findMany(); } catch {}
-  try { safes = await (prisma as any).safe.findMany(); } catch {}
-
   return (
-    <InvoicesClient
-      invoices={JSON.parse(JSON.stringify(invoices))}
-      patients={JSON.parse(JSON.stringify(patients))}
-      doctors={JSON.parse(JSON.stringify(doctors))}
-      services={JSON.parse(JSON.stringify(services))}
-      safes={JSON.parse(JSON.stringify(safes))}
+    <InvoicesListClient
+      initialInvoices={JSON.parse(JSON.stringify(invoiceRows))}
+      safes={JSON.parse(JSON.stringify(safeRows))}
     />
   );
 }

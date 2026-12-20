@@ -1,74 +1,115 @@
-import Link from "next/link";
-import { prisma } from "@/lib/security";
-import { ArrowRight, Award } from "lucide-react";
+import { desc, eq } from 'drizzle-orm';
+import { db } from '@/db/index.ts';
+import {
+  centerSettings,
+  invoices,
+  patientLoyaltyTransactions,
+  patients,
+} from '@/db/schema.ts';
+import {
+  computeAutoPoints,
+  computeLoyaltyTier,
+  extractLoyaltySettingsFromTemplates,
+} from '@/lib/loyalty-settings';
+import LoyaltyClient from './LoyaltyClient';
 
-export const dynamic = "force-dynamic";
+export const dynamic = 'force-dynamic';
 
 export default async function PatientLoyaltyPage() {
-  const [patients, invoices] = await Promise.all([
-    (prisma as any).patient.findMany({ orderBy: { createdAt: "desc" } }),
-    (prisma as any).invoice.findMany({ where: { status: "PAID" } }),
+  const [[settingsRow], patientRows, invoiceRows, txRows] = await Promise.all([
+    db
+      .select({
+        printTemplates: centerSettings.printTemplates,
+      })
+      .from(centerSettings)
+      .where(eq(centerSettings.id, 'default'))
+      .limit(1),
+    db
+      .select({
+        id: patients.id,
+        fullName: patients.fullName,
+        fileNumber: patients.fileNumber,
+        phone: patients.phone,
+        loyaltyPoints: patients.loyaltyPoints,
+      })
+      .from(patients)
+      .orderBy(desc(patients.createdAt)),
+    db
+      .select({
+        patientId: invoices.patientId,
+        paidAmount: invoices.paidAmount,
+        status: invoices.status,
+      })
+      .from(invoices),
+    db
+      .select({
+        id: patientLoyaltyTransactions.id,
+        patientId: patientLoyaltyTransactions.patientId,
+        patientName: patients.fullName,
+        patientFileNumber: patients.fileNumber,
+        type: patientLoyaltyTransactions.type,
+        points: patientLoyaltyTransactions.points,
+        amountValue: patientLoyaltyTransactions.amountValue,
+        reason: patientLoyaltyTransactions.reason,
+        referenceNo: patientLoyaltyTransactions.referenceNo,
+        createdAt: patientLoyaltyTransactions.createdAt,
+      })
+      .from(patientLoyaltyTransactions)
+      .leftJoin(patients, eq(patientLoyaltyTransactions.patientId, patients.id))
+      .orderBy(desc(patientLoyaltyTransactions.createdAt)),
   ]);
 
-  // احتساب 1 نقطة لكل 10 جنيهات مدفوعة تلقائياً
-  const loyaltyRows = patients.map((p: any) => {
-    const paidSum = invoices
-      .filter((i: any) => i.patientId === p.id)
-      .reduce((acc: number, i: any) => acc + Number(i.paidAmount || i.netAmount || 0), 0);
-    const points = Math.floor(paidSum / 10);
-    const tier = points >= 500 ? "بلاتيني (VIP)" : points >= 200 ? "ذهبي" : "فضي / أساسي";
-    return { ...p, paidSum, points, tier };
+  const loyaltySettings = extractLoyaltySettingsFromTemplates(
+    settingsRow?.printTemplates
+  );
+
+  const initialTransactions = txRows.map((t) => ({
+    id: t.id,
+    patientId: t.patientId,
+    patientName: t.patientName || 'مريض غير محدد',
+    patientFileNumber: t.patientFileNumber || '',
+    type: t.type,
+    points: Number(t.points || 0),
+    amountValue: Number(t.amountValue || 0),
+    reason: t.reason,
+    referenceNo: t.referenceNo || '',
+    createdAt: t.createdAt?.toISOString() || new Date().toISOString(),
+  }));
+
+  const initialPatients = patientRows.map((p) => {
+    const paidSum = invoiceRows
+      .filter((i) => i.patientId === p.id && i.status !== 'CANCELLED')
+      .reduce((acc, i) => acc + Number(i.paidAmount || 0), 0);
+    const autoPoints = computeAutoPoints(paidSum, loyaltySettings);
+    const pTxs = initialTransactions.filter((t) => t.patientId === p.id);
+    const manualAdded = pTxs
+      .filter((t) => t.type === 'EARN' || t.type === 'BONUS')
+      .reduce((acc, t) => acc + t.points, 0);
+    const redeemedPoints = pTxs
+      .filter((t) => t.type === 'REDEEM' || t.type === 'DEDUCT')
+      .reduce((acc, t) => acc + t.points, 0);
+    const netPoints = Math.max(0, autoPoints + manualAdded - redeemedPoints);
+    const tier = computeLoyaltyTier(netPoints, loyaltySettings);
+
+    return {
+      id: p.id,
+      fullName: p.fullName,
+      fileNumber: p.fileNumber,
+      phone: p.phone,
+      paidSum,
+      autoPoints,
+      manualAdded,
+      redeemedPoints,
+      netPoints,
+      tier,
+    };
   });
 
   return (
-    <div className="p-6 w-full space-y-6">
-      <div className="flex items-center justify-between">
-        <Link href="/dashboard/patients" className="text-xs font-bold text-teal-700 hover:underline flex items-center gap-1">
-          <ArrowRight className="w-4 h-4" /> العودة إلى قسم المرضى
-        </Link>
-        <Link href="/dashboard/crm/loyalty-settings" className="text-xs font-bold bg-slate-800 text-white px-3.5 py-2 rounded-xl">
-          إعدادات نقاط الولاء
-        </Link>
-      </div>
-
-      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-        <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-          <Award className="w-6 h-6 text-amber-500" />
-          برنامج نقاط الولاء للمرضى
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          يتم احتساب النقاط تلقائياً بناءً على إجمالي مدفوعات المريض بالمركز (1 نقطة لكل 10 ج.م)
-        </p>
-
-        <div className="mt-5 overflow-x-auto border rounded-xl">
-          <table className="w-full text-sm text-right">
-            <thead className="bg-slate-50 text-xs text-slate-500 border-b">
-              <tr>
-                <th className="p-3">المريض</th>
-                <th className="p-3">الهاتف</th>
-                <th className="p-3">إجمالي المدفوعات</th>
-                <th className="p-3">رصيد النقاط</th>
-                <th className="p-3">فئة العضوية</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {loyaltyRows.map((row: any) => (
-                <tr key={row.id} className="hover:bg-slate-50">
-                  <td className="p-3 font-bold text-slate-800">{row.fullName || row.name}</td>
-                  <td className="p-3 text-xs text-slate-500">{row.phone || "—"}</td>
-                  <td className="p-3 text-xs font-bold">{row.paidSum.toLocaleString()} ج.م</td>
-                  <td className="p-3 font-black text-amber-600">{row.points} نقطة</td>
-                  <td className="p-3">
-                    <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800">
-                      {row.tier}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
+    <LoyaltyClient
+      initialPatients={initialPatients}
+      initialTransactions={initialTransactions}
+      loyaltySettings={loyaltySettings}
+    />
   );
 }

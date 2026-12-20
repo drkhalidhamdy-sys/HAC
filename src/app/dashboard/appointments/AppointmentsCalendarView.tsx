@@ -60,6 +60,12 @@ export default function AppointmentsCalendarView({
         const datePart = rawDate ? new Date(rawDate).toISOString().split("T")[0] : selectedDate;
         const rawTime = apt.time || apt.startTime || (typeof rawDate === "string" && rawDate.includes("T") ? rawDate.split("T")[1]?.slice(0, 5) : "10:00");
         const hourPrefix = (rawTime || "10:00").slice(0, 2) + ":00";
+        const serviceText =
+          Array.isArray(apt.serviceNames) && apt.serviceNames.length > 0
+            ? apt.serviceNames.join(" + ")
+            : apt.type === "FOLLOW_UP"
+              ? "متابعة"
+              : "كشف جديد";
         return {
           ...apt,
           _date: datePart,
@@ -67,6 +73,7 @@ export default function AppointmentsCalendarView({
           _hourSlot: timeSlots.includes(hourPrefix) ? hourPrefix : "10:00",
           _patient: apt.patient?.name || apt.patient?.fullName || apt.patientName || "مريض",
           _doctor: apt.doctor?.name || apt.doctor?.fullName || apt.doctorName || "طبيب عام",
+          _service: serviceText,
         };
       })
       .filter((apt: any) => selectedDoctor === "ALL" || apt.doctorId === selectedDoctor);
@@ -272,7 +279,10 @@ export default function AppointmentsCalendarView({
                               </div>
                               <div className="text-[10px] opacity-80 flex items-center gap-1 mt-0.5 truncate">
                                 <Stethoscope className="w-3 h-3 shrink-0" />
-                                د. {apt._doctor}
+                                {String(apt._doctor).trim().startsWith("د.") ? apt._doctor : `د. ${apt._doctor}`}
+                              </div>
+                              <div className="text-[10px] opacity-75 truncate mt-0.5">
+                                {apt._service}
                               </div>
                             </div>
                           ))}

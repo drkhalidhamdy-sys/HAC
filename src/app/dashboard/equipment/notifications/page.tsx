@@ -1,5 +1,7 @@
-import ModuleHubView from "@/components/ModuleHubView";
+import DepartmentNotificationsClient from "@/components/DepartmentNotificationsClient";
 
-export default function SubModulePage() {
-  return <ModuleHubView moduleId="equipment" />;
+export const dynamic = "force-dynamic";
+
+export default function EquipmentNotificationsPage() {
+  return <DepartmentNotificationsClient moduleId="equipment" />;
 }

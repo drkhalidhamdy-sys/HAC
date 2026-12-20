@@ -1,54 +1,78 @@
-import { prisma } from "@/lib/security";
-import { getDepartmentsList } from "../departments/actions";
-import Link from "next/link";
+import { asc, desc, eq } from 'drizzle-orm';
+import { db } from '@/db/index.ts';
+import { departments, hrIncentives, users } from '@/db/schema.ts';
+import { loadHrPointsDashboardData } from '@/lib/hr-points-server';
+import IncentivesClient from './IncentivesClient';
 
-export const dynamic = "force-dynamic";
+export const dynamic = 'force-dynamic';
 
-export default async function HrSubModulePage() {
-  const departments = await getDepartmentsList();
-  let employees: any[] = [];
-  try {
-    employees = await (prisma as any).user.findMany({ orderBy: { createdAt: "desc" } });
-  } catch {}
+export default async function HrIncentivesPage() {
+  const [incentiveRows, employeeRows, departmentRows, pointsData] =
+    await Promise.all([
+      db
+        .select({
+          id: hrIncentives.id,
+          employeeId: hrIncentives.employeeId,
+          employeeName: users.fullName,
+          employeeDepartment: users.department,
+          employeeJobTitle: users.jobTitle,
+          type: hrIncentives.type,
+          title: hrIncentives.title,
+          amount: hrIncentives.amount,
+          month: hrIncentives.month,
+          status: hrIncentives.status,
+          notes: hrIncentives.notes,
+          createdAt: hrIncentives.createdAt,
+        })
+        .from(hrIncentives)
+        .leftJoin(users, eq(hrIncentives.employeeId, users.id))
+        .orderBy(desc(hrIncentives.month), desc(hrIncentives.createdAt)),
+      db
+        .select({
+          id: users.id,
+          fullName: users.fullName,
+          department: users.department,
+          jobTitle: users.jobTitle,
+        })
+        .from(users)
+        .orderBy(asc(users.fullName)),
+      db
+        .select({ name: departments.name })
+        .from(departments)
+        .orderBy(asc(departments.name)),
+      loadHrPointsDashboardData(),
+    ]);
+
+  const initialItems = incentiveRows.map((r) => ({
+    id: r.id,
+    employeeId: r.employeeId,
+    employeeName: r.employeeName || 'موظف غير محدد',
+    employeeDepartment: r.employeeDepartment || 'غير محدد',
+    employeeJobTitle: r.employeeJobTitle || '',
+    type: r.type,
+    title: r.title,
+    amount: Number(r.amount || 0),
+    month: r.month,
+    status: r.status,
+    notes: r.notes || '',
+    createdAt: r.createdAt?.toISOString() || new Date().toISOString(),
+  }));
+
+  const employees = employeeRows.map((u) => ({
+    id: u.id,
+    fullName: u.fullName,
+    department: u.department || '',
+    jobTitle: u.jobTitle || '',
+  }));
+
+  const departmentNames = departmentRows.map((d) => d.name).filter(Boolean);
 
   return (
-    <div className="p-6 w-full space-y-6">
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap justify-between items-center gap-4">
-        <div>
-          <span className="text-[11px] font-bold bg-sky-50 text-sky-700 px-2.5 py-1 rounded-full">
-            {"المكافآت والخصومات"}
-          </span>
-          <h1 className="text-xl font-black text-slate-800 mt-2">{"الحوافز والجزاءات"}</h1>
-          <p className="text-xs text-slate-500 mt-1">{"تسجيل المكافآت الشهرية والبدلات والخصومات الإدارية وربطها بكشف الرواتب."}</p>
-        </div>
-        <div className="flex gap-2">
-          <Link href="/dashboard/hr/departments" className="bg-sky-50 text-sky-700 hover:bg-sky-100 px-4 py-2 rounded-xl text-xs font-bold">
-            إدارة الأقسام ({departments.length})
-          </Link>
-          <Link href="/dashboard/hr/employees" className="bg-sky-600 text-white hover:bg-sky-700 px-4 py-2 rounded-xl text-xs font-bold">
-            إدارة الموظفين ({employees.length})
-          </Link>
-        </div>
-      </div>
-
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-              <div className="p-4 border-b bg-slate-50 font-bold text-xs text-slate-700">
-                سجل الموظفين والأقسام المرتبطة ({employees.length})
-              </div>
-              <div className="divide-y">
-                {employees.map((emp: any) => (
-                  <div key={emp.id} className="p-4 flex flex-wrap justify-between items-center gap-2 text-xs">
-                    <div>
-                      <p className="font-black text-slate-800">{emp.name}</p>
-                      <p className="text-slate-500">{emp.department || emp.specialty || "غير محدد القسم"} — {emp.role}</p>
-                    </div>
-                    <span className="bg-emerald-50 text-emerald-700 font-bold px-3 py-1 rounded-full">
-                      نشط بالخدمة
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-    </div>
+    <IncentivesClient
+      initialItems={initialItems}
+      employees={employees}
+      departments={departmentNames}
+      initialPointsData={JSON.parse(JSON.stringify(pointsData))}
+    />
   );
 }

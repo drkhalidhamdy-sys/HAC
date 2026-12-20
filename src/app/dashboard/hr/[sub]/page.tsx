@@ -1,6 +1,5 @@
-import Link from "next/link";
 import { SYSTEM_NAVIGATION } from "@/lib/navigation";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 
 export default async function SubModulePage({ params }: { params: Promise<{ sub: string }> }) {
   const { sub } = await params;
@@ -9,11 +8,6 @@ export default async function SubModulePage({ params }: { params: Promise<{ sub:
 
   return (
     <div className="p-6 w-full space-y-6">
-      <div className="flex items-center justify-between">
-        <Link href="/dashboard/hr" className="text-xs font-bold text-teal-700 hover:underline flex items-center gap-1">
-          <ArrowRight className="w-4 h-4" /> العودة إلى {mod?.label}
-        </Link>
-      </div>
       <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm space-y-4">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-50 text-teal-700 text-xs font-bold">
           <Sparkles className="w-3.5 h-3.5" /> {mod?.label}

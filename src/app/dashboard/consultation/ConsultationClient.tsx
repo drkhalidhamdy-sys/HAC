@@ -15,6 +15,27 @@ const QUICK_TEMPLATES = [
   { name: "Controloc 40mg Tab", dose: "قرص قبل الإفطار بنصف ساعة", duration: "14 يوم" },
 ];
 
+function safeParseVitals(raw: unknown) {
+  const fallback = { bp: "120/80", hr: "78", temp: "37.0", weight: "", sugar: "" };
+  if (!raw || typeof raw !== "string") return fallback;
+  try {
+    const parsed = JSON.parse(raw);
+    return typeof parsed === "object" && parsed !== null ? { ...fallback, ...parsed } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function safeParseMeds(raw: unknown) {
+  if (!raw || typeof raw !== "string") return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return raw.trim() ? [{ name: raw.trim(), dose: "-", duration: "-" }] : [];
+  }
+}
+
 export default function ConsultationClient({
   appointment,
   patient,
@@ -24,13 +45,8 @@ export default function ConsultationClient({
   services,
 }: any) {
   const router = useRouter();
-  const initialVitals = existingConsultation?.vitals
-    ? JSON.parse(existingConsultation.vitals)
-    : { bp: "120/80", hr: "78", temp: "37.0", weight: "", sugar: "" };
-
-  const initialMeds = existingConsultation?.prescription
-    ? JSON.parse(existingConsultation.prescription)
-    : [];
+  const initialVitals = safeParseVitals(existingConsultation?.vitals);
+  const initialMeds = safeParseMeds(existingConsultation?.prescription);
 
   const [vitals, setVitals] = useState(initialVitals);
   const [complaint, setComplaint] = useState(existingConsultation?.complaint || "");
@@ -247,7 +263,7 @@ export default function ConsultationClient({
             </div>
 
             {meds.length > 0 && (
-              <div className="border rounded-xl overflow-hidden">
+              <div className="border rounded-xl overflow-x-auto">
                 <table className="w-full text-sm text-right">
                   <thead className="bg-slate-50 text-slate-600 text-xs">
                     <tr>

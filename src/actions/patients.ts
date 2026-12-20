@@ -1,31 +1,101 @@
 'use server';
 
-import { prisma, logAudit } from '@/lib/security';
+import { count, desc, eq, ilike, or } from 'drizzle-orm';
+import { db } from '@/db/index.ts';
+import { appointments, invoices, patients } from '@/db/schema.ts';
+import { logAudit } from '@/lib/security';
+import { generateNextPatientFileNumber } from '@/lib/numbering';
+import { filterAndRankByName } from '@/lib/name-search';
 import { revalidatePath } from 'next/cache';
 
-// 1. جلب المرضى مع إمكانية البحث السريع بالاسم أو رقم الهاتف أو الكود
 export async function getPatients(search?: string) {
-  return await prisma.patient.findMany({
-    where: search?.trim()
-      ? {
-          OR: [
-            { fullName: { contains: search.trim(), mode: 'insensitive' } },
-            { phone: { contains: search.trim() } },
-            { fileNumber: { contains: search.trim(), mode: 'insensitive' } },
-          ],
-        }
-      : undefined,
-    include: {
-      _count: {
-        select: { appointments: true, invoices: true },
-      },
-    },
-    orderBy: { createdAt: 'desc' },
-    take: 50,
-  });
+  try {
+    const term = search?.trim();
+    const list = await db
+      .select()
+      .from(patients)
+      .where(
+        term
+          ? or(
+              ilike(patients.fullName, `%${term}%`),
+              ilike(patients.phone, `%${term}%`),
+              ilike(patients.fileNumber, `%${term}%`)
+            )
+          : undefined
+      )
+      .orderBy(desc(patients.createdAt))
+      .limit(200);
+
+    const [aptCounts, invRows] = await Promise.all([
+      db
+        .select({ patientId: appointments.patientId, total: count() })
+        .from(appointments)
+        .groupBy(appointments.patientId),
+      db
+        .select({
+          patientId: invoices.patientId,
+          totalAmount: invoices.totalAmount,
+          paidAmount: invoices.paidAmount,
+          status: invoices.status,
+        })
+        .from(invoices),
+    ]);
+
+    const aptMap = new Map(aptCounts.map((r) => [r.patientId, Number(r.total)]));
+    const invSummaryMap = new Map<
+      string,
+      { count: number; totalBilled: number; totalPaid: number }
+    >();
+
+    for (const row of invRows) {
+      if (!row.patientId) continue;
+      const prev = invSummaryMap.get(row.patientId) ?? {
+        count: 0,
+        totalBilled: 0,
+        totalPaid: 0,
+      };
+      prev.count += 1;
+      if (row.status !== 'CANCELLED' && row.status !== 'REFUNDED') {
+        prev.totalBilled += Number(row.totalAmount ?? 0);
+        prev.totalPaid += Number(row.paidAmount ?? 0);
+      }
+      invSummaryMap.set(row.patientId, prev);
+    }
+
+    const mapped = list.map((p) => {
+      const fin = invSummaryMap.get(p.id) ?? {
+        count: 0,
+        totalBilled: 0,
+        totalPaid: 0,
+      };
+      return {
+        ...p,
+        totalBilled: fin.totalBilled,
+        totalPaid: fin.totalPaid,
+        balanceDue: Math.max(0, fin.totalBilled - fin.totalPaid),
+        _count: {
+          appointments: aptMap.get(p.id) ?? 0,
+          invoices: fin.count,
+        },
+      };
+    });
+
+    if (term) {
+      return filterAndRankByName(
+        mapped,
+        term,
+        (p) => [p.fullName],
+        (p) => [p.phone, p.fileNumber]
+      );
+    }
+
+    return mapped;
+  } catch (error) {
+    console.error('Database query failed:', error);
+    return [];
+  }
 }
 
-// 2. تسجيل مريض جديد برقم ملف تلقائي
 export async function createPatient(data: {
   fullName: string;
   phone: string;
@@ -33,6 +103,7 @@ export async function createPatient(data: {
   birthDate?: string;
   nationalId?: string;
   address?: string;
+  leadSource?: string;
   medicalHistory?: string;
   allergies?: string;
   userId: string;
@@ -41,31 +112,41 @@ export async function createPatient(data: {
     throw new Error('اسم المريض ورقم الهاتف حقول إجبارية.');
   }
 
-  const count = await prisma.patient.count();
-  const fileNumber = `PT-${String(count + 1001).padStart(5, '0')}`;
+  try {
+    const fileNumber = await generateNextPatientFileNumber(db);
 
-  const patient = await prisma.patient.create({
-    data: {
-      fileNumber,
-      fullName: data.fullName.trim(),
-      phone: data.phone.trim(),
-      gender: data.gender || 'MALE',
-      birthDate: data.birthDate ? new Date(data.birthDate) : null,
-      nationalId: data.nationalId?.trim() || null,
-      address: data.address?.trim() || null,
-      chronicDiseases: data.medicalHistory?.trim() || null,
-      allergies: data.allergies?.trim() || null,
-    },
-  });
+    const [patient] = await db
+      .insert(patients)
+      .values({
+        fileNumber,
+        fullName: data.fullName.trim(),
+        phone: data.phone.trim(),
+        gender: data.gender || 'MALE',
+        birthDate: data.birthDate ? new Date(data.birthDate) : null,
+        nationalId: data.nationalId?.trim() || null,
+        address: data.address?.trim() || null,
+        leadSource: data.leadSource?.trim() || null,
+        chronicDiseases: data.medicalHistory?.trim() || null,
+        allergies: data.allergies?.trim() || null,
+      })
+      .returning();
 
-  await logAudit({
-    userId: data.userId,
-    action: 'CREATE_PATIENT',
-    entity: 'Patient',
-    entityId: patient.id,
-    newData: patient,
-  });
+    if (data.userId) {
+      await logAudit({
+        userId: data.userId,
+        action: 'CREATE_PATIENT',
+        entity: 'Patient',
+        entityId: patient.id,
+        newData: patient,
+      });
+    }
 
-  revalidatePath('/dashboard/patients');
-  return patient;
+    revalidatePath('/dashboard/patients');
+    revalidatePath('/dashboard/patients/list');
+    revalidatePath('/dashboard');
+    return patient;
+  } catch (error) {
+    console.error('Database query failed:', error);
+    throw new Error('تعذر تسجيل بيانات المريض. تأكد من عدم تكرار رقم الهاتف.', { cause: error });
+  }
 }
