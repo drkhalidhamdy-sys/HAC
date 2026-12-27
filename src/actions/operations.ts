@@ -23,6 +23,7 @@ import {
   generateNextInvoiceNumber,
   generateNextReceiptNumber,
 } from '@/lib/numbering';
+import { awardAppointmentPointsIfEligible } from '@/lib/hr-points-server';
 import { revalidatePath } from 'next/cache';
 
 export async function getAppointmentsData() {
@@ -95,19 +96,45 @@ export async function createAppointment(data: {
     .returning();
 
   if (data.userId) {
-    await logAudit({
-      userId: data.userId,
-      action: 'CREATE_APPOINTMENT',
-      entity: 'Appointment',
-      entityId: appointment.id,
-      newData: appointment,
-    });
+    const [actor] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, data.userId))
+      .limit(1);
+
+    if (actor) {
+      const [pat] = await db
+        .select({ fullName: patients.fullName })
+        .from(patients)
+        .where(eq(patients.id, data.patientId))
+        .limit(1);
+
+      await awardAppointmentPointsIfEligible({
+        appointmentId: appointment.id,
+        employeeId: actor.id,
+        patientName: pat?.fullName || '',
+        timeSlot: appointment.timeSlot,
+        createdAt: appointment.createdAt || new Date(),
+        createdById: actor.id,
+      });
+
+      await logAudit({
+        userId: actor.id,
+        action: 'CREATE_APPOINTMENT',
+        entity: 'Appointment',
+        entityId: appointment.id,
+        newData: appointment,
+      });
+    }
   }
 
   revalidatePath('/dashboard/appointments');
   revalidatePath('/dashboard/appointments/booking');
   revalidatePath('/dashboard/appointments/waiting-list');
   revalidatePath('/dashboard/appointments/reception-log');
+  revalidatePath('/dashboard/hr/incentives');
+  revalidatePath('/dashboard/hr/performance');
+  revalidatePath('/dashboard/workspace/my-tasks');
   revalidatePath('/dashboard');
   return appointment;
 }

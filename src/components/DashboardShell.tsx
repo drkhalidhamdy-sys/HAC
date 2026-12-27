@@ -14,6 +14,7 @@ import {
   ChevronLeft,
   CornerDownLeft,
   Crown,
+  Globe,
   Landmark,
   LayoutDashboard,
   Loader2,
@@ -805,6 +806,15 @@ export default function DashboardShell({
             >
               <Search className="w-4 h-4" />
             </button>
+
+            <Link
+              href="/"
+              title="عرض الموقع الإلكتروني العام للمركز"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+            >
+              <Globe className="w-3.5 h-3.5 shrink-0" />
+              <span>موقع المركز</span>
+            </Link>
 
             <PWAInstallButton variant="header" />
 

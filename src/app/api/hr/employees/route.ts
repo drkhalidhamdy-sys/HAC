@@ -290,6 +290,7 @@ export async function PATCH(req: Request) {
     });
 
     revalidatePath('/dashboard/hr/employees');
+    revalidatePath(`/dashboard/hr/employees/${updated.id}`);
     revalidatePath('/dashboard/hr/payroll');
     revalidatePath('/dashboard/hr/attendance');
     revalidatePath('/dashboard/hr/shifts');

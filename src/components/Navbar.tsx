@@ -235,9 +235,18 @@ export default function Navbar({
 
       {/* القائمة الجانبية للديسكتوب والشاشات المتوسطة */}
       <aside className="hidden md:flex md:flex-col w-64 lg:w-72 bg-white border-l border-slate-200 h-screen sticky top-0 shrink-0 print:hidden">
-        <div className="p-4 border-b border-slate-100">
-          <div className="font-black text-base text-teal-700">المركز الطبي المتكامل</div>
-          <div className="text-[11px] text-slate-400 mt-0.5">نظام ERP الطبي والإداري</div>
+        <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="font-black text-base text-teal-700 truncate">المركز الطبي المتكامل</div>
+            <div className="text-[11px] text-slate-400 mt-0.5">نظام ERP الطبي والإداري</div>
+          </div>
+          <Link
+            href="/"
+            title="عرض الموقع الإلكتروني للمركز"
+            className="text-[11px] font-bold text-teal-700 hover:text-teal-800 bg-teal-50 hover:bg-teal-100 px-2.5 py-1.5 rounded-lg transition shrink-0 whitespace-nowrap"
+          >
+            الموقع
+          </Link>
         </div>
         {renderNavItems()}
         {renderCleanSwitch()}

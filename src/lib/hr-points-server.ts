@@ -233,6 +233,72 @@ export async function revokeInvoicePointsOnRefund(params: {
   }
 }
 
+export async function awardAppointmentPointsIfEligible(params: {
+  appointmentId: string;
+  employeeId?: string | null;
+  patientName?: string | null;
+  timeSlot?: string | null;
+  createdAt?: Date | null;
+  createdById?: string | null;
+}) {
+  if (!params.employeeId || !params.appointmentId) return null;
+  const config = await loadHrPointsConfig();
+  if (!config.enabled || config.appointmentPoints <= 0) return null;
+
+  const month = getCurrentYearMonth(params.createdAt || new Date());
+  const cleanPatient = (params.patientName || '').trim();
+  const title = cleanPatient
+    ? `تسجيل حجز موعد جديد — ${cleanPatient}`
+    : 'تسجيل حجز موعد جديد';
+  const notes = params.timeSlot
+    ? `وقت الموعد: ${params.timeSlot}`
+    : 'مكافأة تسجيل حجز موعد جديد';
+
+  return syncPointTransaction({
+    employeeId: params.employeeId,
+    sourceType: 'APPOINTMENT',
+    sourceKey: `appointment:${params.appointmentId}`,
+    title,
+    points: config.appointmentPoints,
+    month,
+    notes,
+    createdById: params.createdById || params.employeeId,
+  });
+}
+
+export async function awardManagerConfirmationPointsIfEligible(params: {
+  sourceKey: string;
+  managerId?: string | null;
+  taskTitle?: string | null;
+  employeeName?: string | null;
+  month?: string;
+  createdById?: string | null;
+}) {
+  if (!params.managerId || !params.sourceKey) return null;
+  const config = await loadHrPointsConfig();
+  if (!config.enabled || config.managerConfirmationPoints <= 0) return null;
+
+  const cleanTitle = (params.taskTitle || '').trim();
+  const cleanEmployee = (params.employeeName || '').trim();
+  const title = cleanTitle
+    ? `تأكيد تنفيذ مهمة: ${cleanTitle}`
+    : 'تأكيد تنفيذ مهمة (المدير المباشر)';
+  const notes = cleanEmployee
+    ? `لصالح المدير المباشر · تنفيذ الموظف: ${cleanEmployee}`
+    : 'مكافأة تأكيد تنفيذ مهمة لصالح المدير المباشر';
+
+  return syncPointTransaction({
+    employeeId: params.managerId,
+    sourceType: 'MANAGER_CONFIRMATION',
+    sourceKey: params.sourceKey,
+    title,
+    points: config.managerConfirmationPoints,
+    month: params.month || getCurrentYearMonth(),
+    notes,
+    createdById: params.createdById || params.managerId,
+  });
+}
+
 export async function loadHrPointsDashboardData(monthInput?: string): Promise<{
   config: HrPointsConfig;
   month: string;
@@ -297,6 +363,8 @@ export async function loadHrPointsDashboardData(monthInput?: string): Promise<{
       jobDutyPoints: 0,
       dailyTaskPoints: 0,
       invoicePoints: 0,
+      appointmentPoints: 0,
+      managerConfirmationPoints: 0,
       manualPoints: 0,
       totalPoints: 0,
       estimatedAmountEgp: 0,
@@ -324,6 +392,8 @@ export async function loadHrPointsDashboardData(monthInput?: string): Promise<{
         jobDutyPoints: 0,
         dailyTaskPoints: 0,
         invoicePoints: 0,
+        appointmentPoints: 0,
+        managerConfirmationPoints: 0,
         manualPoints: 0,
         totalPoints: 0,
         estimatedAmountEgp: 0,
@@ -344,6 +414,12 @@ export async function loadHrPointsDashboardData(monthInput?: string): Promise<{
       tx.sourceType === 'INVOICE_REFUND'
     ) {
       row.invoicePoints = roundPoints(row.invoicePoints + pts);
+    } else if (tx.sourceType === 'APPOINTMENT') {
+      row.appointmentPoints = roundPoints(row.appointmentPoints + pts);
+    } else if (tx.sourceType === 'MANAGER_CONFIRMATION') {
+      row.managerConfirmationPoints = roundPoints(
+        row.managerConfirmationPoints + pts
+      );
     } else {
       row.manualPoints = roundPoints(row.manualPoints + pts);
     }
@@ -392,6 +468,8 @@ export async function loadEmployeePointsByPeriodMap(): Promise<{
       jobDutyPoints: number;
       dailyTaskPoints: number;
       invoicePoints: number;
+      appointmentPoints: number;
+      managerConfirmationPoints: number;
       estimatedAmountEgp: number;
     }
   >;
@@ -408,6 +486,8 @@ export async function loadEmployeePointsByPeriodMap(): Promise<{
       jobDutyPoints: number;
       dailyTaskPoints: number;
       invoicePoints: number;
+      appointmentPoints: number;
+      managerConfirmationPoints: number;
       estimatedAmountEgp: number;
     }
   > = {};
@@ -420,6 +500,8 @@ export async function loadEmployeePointsByPeriodMap(): Promise<{
         jobDutyPoints: 0,
         dailyTaskPoints: 0,
         invoicePoints: 0,
+        appointmentPoints: 0,
+        managerConfirmationPoints: 0,
         estimatedAmountEgp: 0,
       };
     }
@@ -434,6 +516,12 @@ export async function loadEmployeePointsByPeriodMap(): Promise<{
       r.sourceType === 'INVOICE_REFUND'
     ) {
       map[key].invoicePoints = roundPoints(map[key].invoicePoints + pts);
+    } else if (r.sourceType === 'APPOINTMENT') {
+      map[key].appointmentPoints = roundPoints(map[key].appointmentPoints + pts);
+    } else if (r.sourceType === 'MANAGER_CONFIRMATION') {
+      map[key].managerConfirmationPoints = roundPoints(
+        map[key].managerConfirmationPoints + pts
+      );
     }
     map[key].estimatedAmountEgp = Math.max(
       0,

@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { asc, desc, eq } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db/index.ts";
 import {
   expenseCategories,
@@ -34,6 +35,8 @@ export default async function SafeDetailPage({
     notFound();
   }
 
+  const registeredByUser = alias(users, "registered_by_user");
+
   const [
     transactionsRows,
     expensesRows,
@@ -52,11 +55,19 @@ export default async function SafeDetailPage({
         balanceAfter: safeTransactions.balanceAfter,
         referenceId: safeTransactions.referenceId,
         notes: safeTransactions.notes,
+        isRegistered: safeTransactions.isRegistered,
+        registeredAt: safeTransactions.registeredAt,
+        registeredById: safeTransactions.registeredById,
         createdAt: safeTransactions.createdAt,
         userName: users.fullName,
+        registeredByName: registeredByUser.fullName,
       })
       .from(safeTransactions)
       .leftJoin(users, eq(safeTransactions.userId, users.id))
+      .leftJoin(
+        registeredByUser,
+        eq(safeTransactions.registeredById, registeredByUser.id)
+      )
       .where(eq(safeTransactions.safeId, safeId))
       .orderBy(desc(safeTransactions.createdAt))
       .limit(300),

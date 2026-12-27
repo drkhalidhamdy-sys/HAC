@@ -182,56 +182,55 @@ export function PastelKpiCard({
 
   return (
     <div
-      className={`${isClassic ? 'bg-white border-slate-200/80 shadow-xs' : `pastel-kpi-card ${t.bg} ${t.border}`} rounded-2xl border ${
-        compact ? 'px-4 py-3.5' : 'px-5 py-4.5'
+      className={`kpi-card-root flex flex-col justify-between ${isClassic ? 'bg-white border-slate-200/80 shadow-xs' : `pastel-kpi-card ${t.bg} ${t.border}`} rounded-2xl border ${
+        compact ? 'px-3.5 py-3' : 'px-4 py-3.5'
       } transition-colors duration-150 ${className}`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 text-right">
-          <div
-            className={`text-xs font-bold leading-snug ${
-              isClassic ? 'text-slate-500' : t.label
-            }`}
-          >
-            {label}
-          </div>
-          <div
-            dir={dir}
-            className={`${
-              compact ? 'text-lg sm:text-xl mt-1.5' : 'text-xl sm:text-2xl mt-2'
-            } font-black font-mono tabular-nums tracking-tight text-right ${
-              isClassic ? c.value : t.value
-            }`}
-          >
-            {value}
-          </div>
-          {meta && (
-            <div
-              className={`text-[11px] font-bold font-mono tabular-nums mt-0.5 ${
-                isClassic ? 'text-slate-500' : `${t.label} opacity-85`
-              }`}
-            >
-              {meta}
-            </div>
-          )}
-          {subtitle && (
-            <div
-              className={`text-[11px] font-medium mt-1.5 leading-snug ${
-                isClassic ? 'text-slate-500' : t.sub
-              }`}
-            >
-              {subtitle}
-            </div>
-          )}
+      <div className="flex items-start justify-between gap-2">
+        <div
+          className={`min-w-0 flex-1 text-right text-xs font-bold leading-snug ${
+            isClassic ? 'text-slate-500' : t.label
+          }`}
+        >
+          {label}
         </div>
 
         {Icon && (
           <div
-            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+            className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
               isClassic ? `${c.iconBg} ${c.iconText}` : `${t.iconBg} ${t.iconText}`
             }`}
           >
             <Icon className="w-4 h-4" />
+          </div>
+        )}
+      </div>
+
+      <div className={compact ? 'mt-2' : 'mt-2.5'}>
+        <div
+          dir={dir}
+          className={`kpi-card-value text-xl font-black font-mono tabular-nums tracking-tight text-right ${
+            isClassic ? c.value : t.value
+          }`}
+        >
+          {value}
+        </div>
+        {meta && (
+          <div
+            className={`text-[11px] font-bold font-mono tabular-nums mt-0.5 text-right ${
+              isClassic ? 'text-slate-500' : `${t.label} opacity-85`
+            }`}
+          >
+            {meta}
+          </div>
+        )}
+        {subtitle && (
+          <div
+            className={`text-[11px] font-medium mt-1.5 leading-snug text-right ${
+              isClassic ? 'text-slate-500' : t.sub
+            }`}
+          >
+            {subtitle}
           </div>
         )}
       </div>

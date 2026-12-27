@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { db } from '@/db/index.ts';
 import {
@@ -302,6 +302,132 @@ export async function POST(req: Request) {
     console.error('Treasury tx error:', error);
     return NextResponse.json(
       { error: error?.message || 'خطأ في الخادم' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(req: Request) {
+  const auth = await requireApiAuth(req);
+  if ('errorResponse' in auth && auth.errorResponse) return auth.errorResponse;
+
+  if (auth.dbUser.role !== 'SUPER_ADMIN') {
+    const eff = resolveEffectivePermissions(
+      auth.dbUser.role,
+      auth.dbUser.permissions
+    );
+    const canOperate =
+      Boolean(eff.subModules['invoices:safes']?.edit) ||
+      Boolean(eff.subModules['invoices:safes']?.create);
+    if (!canOperate) {
+      return NextResponse.json(
+        { error: 'ليس لديك صلاحية تأكيد تسجيل حركات الخزنة' },
+        { status: 403 }
+      );
+    }
+  }
+
+  try {
+    const body = await req.json();
+    const transactionId =
+      typeof body?.transactionId === 'string' ? body.transactionId.trim() : '';
+    const safeId = typeof body?.safeId === 'string' ? body.safeId.trim() : '';
+
+    if (!transactionId) {
+      return NextResponse.json(
+        { error: 'معرف حركة الخزنة مطلوب' },
+        { status: 400 }
+      );
+    }
+
+    // Explicitly block any attempt to unset/undo the registered mark
+    if (body?.isRegistered === false) {
+      return NextResponse.json(
+        { error: 'لا يمكن إلغاء علامة تم التسجيل بعد وضعها' },
+        { status: 400 }
+      );
+    }
+
+    const [existing] = await db
+      .select()
+      .from(safeTransactions)
+      .where(eq(safeTransactions.id, transactionId))
+      .limit(1);
+
+    if (!existing || (safeId && existing.safeId !== safeId)) {
+      return NextResponse.json(
+        { error: 'حركة الخزنة غير موجودة' },
+        { status: 404 }
+      );
+    }
+
+    if (existing.isRegistered) {
+      return NextResponse.json(
+        {
+          error: 'تم تسجيل هذه الحركة بالفعل ولا يمكن إلغاء العلامة',
+          alreadyRegistered: true,
+        },
+        { status: 409 }
+      );
+    }
+
+    const now = new Date();
+    // Atomic one-way update: only succeeds while isRegistered is still false
+    const [updated] = await db
+      .update(safeTransactions)
+      .set({
+        isRegistered: true,
+        registeredAt: now,
+        registeredById: auth.dbUser.id,
+      })
+      .where(
+        and(
+          eq(safeTransactions.id, transactionId),
+          eq(safeTransactions.isRegistered, false)
+        )
+      )
+      .returning();
+
+    if (!updated) {
+      return NextResponse.json(
+        {
+          error: 'تم تسجيل هذه الحركة بالفعل ولا يمكن إلغاء العلامة',
+          alreadyRegistered: true,
+        },
+        { status: 409 }
+      );
+    }
+
+    await logAudit({
+      userId: auth.dbUser.id,
+      action: 'MARK_SAFE_TX_REGISTERED',
+      entity: 'safe_transactions',
+      entityId: updated.id,
+      oldData: { isRegistered: false },
+      newData: {
+        isRegistered: true,
+        registeredAt: updated.registeredAt,
+        registeredById: auth.dbUser.id,
+      },
+    });
+
+    revalidatePath('/dashboard/treasury');
+    revalidatePath(`/dashboard/treasury/${updated.safeId}`);
+
+    return NextResponse.json({
+      success: true,
+      transaction: {
+        id: updated.id,
+        isRegistered: true,
+        registeredAt: updated.registeredAt?.toISOString() || now.toISOString(),
+        registeredById: updated.registeredById,
+        registeredByName: auth.dbUser.fullName,
+      },
+    });
+  } catch (error) {
+    console.error('PATCH /api/finance/treasury-tx error:', error);
+    return NextResponse.json(
+      { error: 'تعذر حفظ علامة تم التسجيل' },
       { status: 500 }
     );
   }

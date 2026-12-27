@@ -440,28 +440,36 @@ export default function DashboardClient({
             </div>
           </div>
 
-          {hoveredPoint && (
-            <div className="flex flex-wrap items-center gap-4 text-xs font-bold text-slate-700 bg-slate-50 border border-slate-100 rounded-xl px-4 py-2">
-              <span className="tabular-nums">اليوم {hoveredPoint.label}:</span>
-              <span
-                className={`tabular-nums ${
-                  isPastelMode ? "text-[#1B7039]" : "text-[#9333ea]"
-                }`}
-                dir="ltr"
-              >
-                {formatEgp(hoveredPoint.revenue)}
+          <div className="min-h-[38px] flex flex-wrap items-center gap-4 text-xs font-bold text-slate-700 bg-slate-50 border border-slate-100 rounded-xl px-4 py-2 transition-colors">
+            {hoveredPoint ? (
+              <>
+                <span className="tabular-nums">اليوم {hoveredPoint.label}:</span>
+                <span className="text-slate-500 font-semibold">الإيرادات</span>
+                <span
+                  className={`tabular-nums ${
+                    isPastelMode ? "text-[#1B7039]" : "text-[#9333ea]"
+                  }`}
+                  dir="ltr"
+                >
+                  {formatEgp(hoveredPoint.revenue)}
+                </span>
+                <span className="text-slate-300">|</span>
+                <span className="text-slate-500 font-semibold">المصروفات</span>
+                <span
+                  className={`tabular-nums ${
+                    isPastelMode ? "text-[#A8242C]" : "text-[#ca8a04]"
+                  }`}
+                  dir="ltr"
+                >
+                  {formatEgp(hoveredPoint.expense)}
+                </span>
+              </>
+            ) : (
+              <span className="text-slate-400 font-medium">
+                مرّر المؤشر على أي عمود لعرض تفاصيل الإيرادات والمصروفات لليوم
               </span>
-              <span className="text-slate-300">|</span>
-              <span
-                className={`tabular-nums ${
-                  isPastelMode ? "text-[#A8242C]" : "text-[#ca8a04]"
-                }`}
-                dir="ltr"
-              >
-                {formatEgp(hoveredPoint.expense)}
-              </span>
-            </div>
-          )}
+            )}
+          </div>
 
           {/* Chart Body (LTR layout so Y-axis sits on left like the reference screenshot) */}
           <div dir="ltr" className="w-full pt-2">
@@ -475,7 +483,10 @@ export default function DashboardClient({
 
               {/* Plot Area */}
               <div className="flex-1 flex flex-col min-w-0">
-                <div className="relative flex-1 flex items-end gap-1.5 sm:gap-2.5 border-b border-slate-200 px-2">
+                <div
+                  onMouseLeave={() => setHoveredPoint(null)}
+                  className="relative flex-1 flex items-end gap-1.5 sm:gap-2.5 border-b border-slate-200 px-2"
+                >
                   {/* Horizontal Grid Lines */}
                   <div className="absolute inset-0 flex flex-col justify-between pointer-events-none">
                     {yTicks.map((_, idx) => (
@@ -500,18 +511,21 @@ export default function DashboardClient({
                       100,
                       yMax > 0 ? (pt.expense / yMax) * 100 : 0
                     );
+                    const isHovered = hoveredPoint?.key === pt.key;
                     return (
                       <div
                         key={pt.key}
-                        onMouseEnter={() => setHoveredPoint(pt)}
-                        onMouseLeave={() => setHoveredPoint(null)}
-                        className="relative z-10 flex-1 h-full flex items-end justify-center gap-0.5 sm:gap-1 group"
-                        title={`اليوم ${pt.label} — الإيرادات: ${formatEgp(
-                          pt.revenue
-                        )} | المصروفات: ${formatEgp(pt.expense)}`}
+                        onMouseEnter={() => {
+                          if (hoveredPoint?.key !== pt.key) {
+                            setHoveredPoint(pt);
+                          }
+                        }}
+                        className={`relative z-10 flex-1 h-full flex items-end justify-center gap-0.5 sm:gap-1 group rounded-t-md transition-colors ${
+                          isHovered ? "bg-slate-100/70" : ""
+                        }`}
                       >
                         <div
-                          className={`w-2 sm:w-3.5 rounded-t-sm transition-all ${
+                          className={`w-2 sm:w-3.5 rounded-t-sm transition-colors ${
                             isPastelMode
                               ? "bg-[#72B088] group-hover:bg-[#53936A]"
                               : "bg-[#9333ea] group-hover:bg-[#7e22ce]"
@@ -522,7 +536,7 @@ export default function DashboardClient({
                           }}
                         />
                         <div
-                          className={`w-2 sm:w-3.5 rounded-t-sm transition-all ${
+                          className={`w-2 sm:w-3.5 rounded-t-sm transition-colors ${
                             isPastelMode
                               ? "bg-[#D64E8A] group-hover:bg-[#B83870]"
                               : "bg-[#eab308] group-hover:bg-[#ca8a04]"

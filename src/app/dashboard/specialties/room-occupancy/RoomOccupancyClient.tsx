@@ -337,7 +337,7 @@ export default function RoomOccupancyClient({
             <span>إجمالي الغرف النشطة</span>
             <DoorOpen className="w-4 h-4 text-[#0284c7]" />
           </div>
-          <p className="text-2xl font-black text-slate-900 mt-2">
+          <p className="text-2xl font-black text-slate-900 tabular-nums mt-2">
             {stats.totalRooms}{" "}
             <span className="text-xs font-bold text-slate-400">غرفة</span>
           </p>
@@ -348,7 +348,7 @@ export default function RoomOccupancyClient({
             <span>الغرف المشغولة اليوم ({todayLabel})</span>
             <Building2 className="w-4 h-4 text-teal-600" />
           </div>
-          <p className="text-2xl font-black text-teal-700 mt-2">
+          <p className="text-2xl font-black text-teal-700 tabular-nums mt-2">
             {stats.occupiedTodayCount}{" "}
             <span className="text-xs font-bold text-slate-400">
               من {stats.totalRooms}
@@ -361,7 +361,7 @@ export default function RoomOccupancyClient({
             <span>التخصصات الموزعة على الغرف</span>
             <Stethoscope className="w-4 h-4 text-indigo-600" />
           </div>
-          <p className="text-2xl font-black text-slate-900 mt-2">
+          <p className="text-2xl font-black text-slate-900 tabular-nums mt-2">
             {stats.scheduledSpecialtiesCount}{" "}
             <span className="text-xs font-bold text-slate-400">تخصص</span>
           </p>

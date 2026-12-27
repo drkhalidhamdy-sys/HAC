@@ -1000,13 +1000,45 @@ const MODULE_HEADER_ALIASES: Record<
     isActive: ['نشط', 'مفعل', 'active', 'is_active'],
   },
   inventory_items: {
-    name: ['الاسم', 'اسم الصنف', 'الصنف', 'name', 'item_name'],
-    sku: ['الكود', 'كود الصنف', 'الباركود', 'sku', 'code', 'barcode'],
-    category: ['التصنيف', 'الفئة', 'category'],
-    unit: ['الوحدة', 'وحدة القياس', 'unit'],
-    mainStockQty: ['الرصيد', 'الكمية', 'الرصيد الحالي', 'main_stock_qty', 'qty', 'quantity', 'stock'],
-    minStockAlert: ['الحد الأدنى', 'حد الطلب', 'min_stock_alert', 'min_stock', 'min_qty'],
-    unitCost: ['التكلفة', 'سعر الوحدة', 'سعر الشراء', 'unit_cost', 'cost', 'price'],
+    name: ['اسم الصنف', 'الصنف', 'الاسم', 'اسم المنتج', 'المنتج', 'اسم المستلزم', 'المستلزم', 'اسم الدواء', 'الدواء', 'name', 'item_name', 'product_name', 'item', 'product'],
+    sku: ['كود الصنف', 'الكود', 'الباركود', 'رمز الصنف', 'رقم الصنف', 'sku', 'code', 'barcode', 'item_code'],
+    category: ['التصنيف', 'الفئة', 'القسم', 'category'],
+    unit: ['الوحدة', 'وحدة القياس', 'العبوة', 'نوع الوحدة', 'unit', 'uom'],
+    mainStockQty: ['الرصيد الحالي', 'الرصيد', 'الكمية', 'الكمية الحالية', 'الكمية المتاحة', 'رصيد المخزن', 'المخزون', 'الرصيد الافتتاحي', 'العدد', 'كمية', 'رصيد', 'main_stock_qty', 'mainstockqty', 'qty', 'quantity', 'stock', 'balance', 'count'],
+    minStockAlert: ['حد التنبيه الأدنى', 'الحد الأدنى', 'حد الطلب', 'حد التنبيه', 'أقل كمية', 'min_stock_alert', 'minstockalert', 'min_stock', 'min_qty', 'reorder_level'],
+    unitCost: [
+      'تكلفة الوحدة',
+      'سعر الوحدة',
+      'سعر الشراء',
+      'سعر التكلفة',
+      'سعر الصنف',
+      'السعر',
+      'سعر البيع',
+      'سعر القطعة',
+      'سعر العبوة',
+      'سعر العلبة',
+      'سعر',
+      'التكلفة',
+      'تكلفة الصنف',
+      'تكلفة الشراء',
+      'تكلفة',
+      'ثمن الوحدة',
+      'الثمن',
+      'القيمة',
+      'unit_cost',
+      'unitcost',
+      'unit_price',
+      'unitprice',
+      'purchase_price',
+      'purchaseprice',
+      'selling_price',
+      'sellingprice',
+      'buy_price',
+      'sale_price',
+      'item_price',
+      'cost',
+      'price',
+    ],
     expiryDate: ['تاريخ الصلاحية', 'الصلاحية', 'expiry_date', 'expiry'],
     isActive: ['نشط', 'مفعل', 'active', 'is_active'],
   },
@@ -1319,6 +1351,46 @@ const MODULE_HEADER_ALIASES: Record<
   },
 };
 
+const DIGIT_NORMALIZED_IMPORT_KEYS = new Set([
+  'phone',
+  'patientPhone',
+  'doctorPhone',
+  'secondaryPhone',
+  'nationalId',
+  'fileNumber',
+  'code',
+  'sku',
+  'barcode',
+  'biometricId',
+  'licenseNumber',
+  'roomNumber',
+  'invoiceNumber',
+  'receiptNumber',
+  'serialNumber',
+  'referenceNumber',
+  'taxNumber',
+  'month',
+  'periodMonth',
+  'workDate',
+  'birthDate',
+  'createdAt',
+  'paidAt',
+  'purchaseDate',
+  'expenseDate',
+  'expiryDate',
+  'appointmentDate',
+  'timeSlot',
+  'age',
+]);
+
+function normalizeArabicDigits(input: string): string {
+  return input
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/٫/g, '.')
+    .replace(/٬/g, ',');
+}
+
 function normalizeImportRow(
   moduleKey: ImportableModuleKey,
   rawInput: unknown
@@ -1363,11 +1435,23 @@ function normalizeImportRow(
 
   for (const [rawKey, rawVal] of Object.entries(raw)) {
     const cleanKey = normalizeArabicHeaderKey(rawKey);
-    const match = labelToTarget.get(cleanKey);
+    const strippedParenKey = cleanKey
+      .replace(/\([^)]*\)/g, '')
+      .replace(/\[[^\]]*\]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const spaceKey = strippedParenKey.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const match =
+      labelToTarget.get(cleanKey) ||
+      (strippedParenKey ? labelToTarget.get(strippedParenKey) : undefined) ||
+      (spaceKey ? labelToTarget.get(spaceKey) : undefined);
     const mapped = match?.key || rawKey.trim();
     const priority = match?.priority ?? 50;
-    const valStr =
+    const rawStr =
       rawVal === null || rawVal === undefined ? '' : String(rawVal).trim();
+    const valStr = DIGIT_NORMALIZED_IMPORT_KEYS.has(mapped)
+      ? normalizeArabicDigits(rawStr)
+      : rawStr;
 
     if (!(mapped in normalized)) {
       normalized[mapped] = valStr;
@@ -1381,14 +1465,6 @@ function normalizeImportRow(
     }
   }
   return normalized;
-}
-
-function normalizeArabicDigits(input: string): string {
-  return input
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
-    .replace(/٫/g, '.')
-    .replace(/٬/g, ',');
 }
 
 function normalizeDoctorNameForMatch(name: string): string {
@@ -1409,8 +1485,11 @@ function parseBool(val: string | undefined, fallback: boolean): boolean {
 function parseNum(val: string | undefined, fallback = 0): number {
   if (!val) return fallback;
   let cleaned = normalizeArabicDigits(val)
-    .replace(/,/g, '')
-    .replace(/ج\.?\s*م\.?|جنيه\s*مصري|جنيه|ر\.?\s*س\.?|egp|le|sar|usd|[$€£%]/gi, '')
+    .replace(/[,،\u00a0]/g, '')
+    .replace(
+      /ج\.?\s*م\.?|جنيه\s*مصري|جنيهاً|جنيها|جنيه|ر\.?\s*س\.?|ريال|درهم|دينار|دولار|e\.?g\.?p\.?|l\.?e\.?|sar|aed|usd|[$€£%]/gi,
+      ''
+    )
     .replace(/\s+/g, '')
     .trim();
   // Support accounting negative format like (500)
@@ -1940,7 +2019,13 @@ export async function runModuleImport(params: {
             rowNumber,
             status: 'DUPLICATE_SKIP',
             message: `الصنف موجود مسبقاً (${match.name}) — سيتم التخطي`,
-            preview: { sku: sku || match.sku || '', name, mainStockQty: String(qty) },
+            preview: {
+              sku: sku || match.sku ? `الكود: ${sku || match.sku}` : '',
+              name,
+              unit: row.unit ? `الوحدة: ${row.unit}` : '',
+              mainStockQty: `الكمية: ${qty}`,
+              unitCost: `السعر: ${cost}`,
+            },
           });
           continue;
         }
@@ -1952,7 +2037,7 @@ export async function runModuleImport(params: {
               unit: row.unit || match.unit,
               minStockAlert: row.minStockAlert ? minAlert : match.minStockAlert,
               mainStockQty: row.mainStockQty ? qty : match.mainStockQty,
-              unitCost: row.unitCost ? cost : match.unitCost,
+              unitCost: row.unitCost !== undefined && row.unitCost !== '' ? cost : match.unitCost,
               isActive: row.isActive ? parseBool(row.isActive, match.isActive) : match.isActive,
             })
             .where(eq(inventoryItems.id, match.id));
@@ -1961,8 +2046,14 @@ export async function runModuleImport(params: {
         previewRows.push({
           rowNumber,
           status: 'DUPLICATE_UPDATE',
-          message: `الصنف موجود مسبقاً — سيتم تحديث الرصيد والتكلفة`,
-          preview: { sku: sku || match.sku || '', name, mainStockQty: String(qty) },
+          message: `الصنف موجود مسبقاً — سيتم تحديث الرصيد (${qty}) والسعر (${cost})`,
+          preview: {
+            sku: sku || match.sku ? `الكود: ${sku || match.sku}` : '',
+            name,
+            unit: row.unit ? `الوحدة: ${row.unit}` : '',
+            mainStockQty: `الكمية: ${qty}`,
+            unitCost: `السعر: ${cost}`,
+          },
         });
       } else {
         validNewCount += 1;
@@ -1987,7 +2078,13 @@ export async function runModuleImport(params: {
           rowNumber,
           status: 'NEW',
           message: 'صنف مخزن جديد جاهز للإضافة',
-          preview: { sku: sku || '', name, mainStockQty: String(qty) },
+          preview: {
+            sku: sku ? `الكود: ${sku}` : '',
+            name,
+            unit: row.unit ? `الوحدة: ${row.unit}` : '',
+            mainStockQty: `الكمية: ${qty}`,
+            unitCost: `السعر: ${cost}`,
+          },
         });
       }
     }

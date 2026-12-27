@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { formatEGP, isStoreSafe } from '@/lib/safes';
 import { calculateStraightLineDepreciation } from '@/lib/finance-utils';
+import { isStoreSupplyTransferExpense } from '@/lib/inventory-types';
 import { getAuthHeaders } from '@/lib/firebase';
 
 export interface StatementSafe {
@@ -524,7 +525,10 @@ export default function FinancialStatementsClient({
       (r) => inPeriod(r.date) && isClinicSafeId(r.safeId)
     );
     const periodExpenses = expenses.filter(
-      (e) => inPeriod(e.date) && isClinicSafeId(e.safeId)
+      (e) =>
+        inPeriod(e.date) &&
+        isClinicSafeId(e.safeId) &&
+        !isStoreSupplyTransferExpense(e.description, e.categoryName)
     );
     const periodSafeTx = safeTransactions.filter(
       (t) => inPeriod(t.date) && isClinicSafeId(t.safeId)
@@ -788,7 +792,10 @@ export default function FinancialStatementsClient({
   // =========================================================================
   const storeData = useMemo(() => {
     const periodStoreExpenses = expenses.filter(
-      (e) => inPeriod(e.date) && isStoreSafeId(e.safeId)
+      (e) =>
+        inPeriod(e.date) &&
+        isStoreSafeId(e.safeId) &&
+        !isStoreSupplyTransferExpense(e.description, e.categoryName)
     );
     const periodStoreSafeTx = safeTransactions.filter(
       (t) => inPeriod(t.date) && isStoreSafeId(t.safeId)

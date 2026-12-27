@@ -39,6 +39,11 @@ function isNodeExempt(node: Node): boolean {
   return false;
 }
 
+function hasConvertibleDigits(text: string, style: NumeralStyleId): boolean {
+  if (!text) return false;
+  return style === 'arabic' ? /[0-9]/.test(text) : /[٠-٩]|[۰-۹]/.test(text);
+}
+
 function applyDigitsToTree(root: Node, style: NumeralStyleId) {
   if (typeof document === 'undefined') return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -46,7 +51,7 @@ function applyDigitsToTree(root: Node, style: NumeralStyleId) {
 
   while (current) {
     const textVal = current.nodeValue;
-    if (textVal && /\d|[٠-٩]|[۰-۹]/.test(textVal) && !isNodeExempt(current)) {
+    if (textVal && hasConvertibleDigits(textVal, style) && !isNodeExempt(current)) {
       const formatted = formatDigitsByStyle(textVal, style);
       if (formatted !== textVal) {
         current.nodeValue = formatted;
@@ -61,10 +66,14 @@ export default function AppearanceProvider() {
   const isMutatingRef = useRef(false);
 
   useEffect(() => {
+    let active = true;
+    let rafId: number | null = null;
+    let settleTimer: number | null = null;
+    let observerStarted = false;
+
     const localPrefs = readLocalAppearance();
     const initialPrefs = localPrefs || DEFAULT_APPEARANCE;
     activeStyleRef.current = initialPrefs.numeralStyle;
-    applyAppearanceToDocument(initialPrefs, false);
 
     const runTransform = (target: Node) => {
       if (isMutatingRef.current) return;
@@ -72,7 +81,11 @@ export default function AppearanceProvider() {
       try {
         if (target.nodeType === Node.TEXT_NODE) {
           const val = target.nodeValue;
-          if (val && /\d|[٠-٩]|[۰-۹]/.test(val) && !isNodeExempt(target)) {
+          if (
+            val &&
+            hasConvertibleDigits(val, activeStyleRef.current) &&
+            !isNodeExempt(target)
+          ) {
             const nextVal = formatDigitsByStyle(val, activeStyleRef.current);
             if (nextVal !== val) {
               target.nodeValue = nextVal;
@@ -86,10 +99,6 @@ export default function AppearanceProvider() {
       }
     };
 
-    if (document.body) {
-      runTransform(document.body);
-    }
-
     const observer = new MutationObserver((mutations) => {
       if (isMutatingRef.current) return;
       for (const m of mutations) {
@@ -101,19 +110,44 @@ export default function AppearanceProvider() {
       }
     });
 
-    if (document.body) {
-      observer.observe(document.body, {
-        childList: true,
-        subtree: true,
-        characterData: true,
+    const startPostHydrationDomTransforms = () => {
+      if (!active || observerStarted) return;
+      observerStarted = true;
+      if (document.body) {
+        runTransform(document.body);
+        observer.observe(document.body, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+        });
+      }
+    };
+
+    const schedulePostHydration = () => {
+      if (!active) return;
+      // Apply CSS variables after initial paint frame
+      rafId = window.requestAnimationFrame(() => {
+        if (!active) return;
+        applyAppearanceToDocument(initialPrefs, false);
+        // Wait for any streamed Suspense boundaries to finish hydrating before touching text nodes
+        settleTimer = window.setTimeout(() => {
+          startPostHydrationDomTransforms();
+        }, 300);
       });
+    };
+
+    const onWindowLoad = () => schedulePostHydration();
+    if (document.readyState === 'complete') {
+      schedulePostHydration();
+    } else {
+      window.addEventListener('load', onWindowLoad, { once: true });
     }
 
     const handleAppearanceEvent = (e: Event) => {
       const detail = (e as CustomEvent<AppearancePreferences>).detail;
       if (detail?.numeralStyle) {
         activeStyleRef.current = detail.numeralStyle;
-        if (document.body) {
+        if (observerStarted && document.body) {
           runTransform(document.body);
         }
       }
@@ -121,7 +155,7 @@ export default function AppearanceProvider() {
 
     window.addEventListener('appearance-change', handleAppearanceEvent);
 
-    let active = true;
+    let lastSyncedUid: string | null = null;
     const syncFromServer = async () => {
       try {
         const headers = await getAuthHeaders();
@@ -140,13 +174,20 @@ export default function AppearanceProvider() {
     };
 
     const unsub = onAnyAuthStateChanged((user) => {
-      if (user) {
-        syncFromServer();
+      if (!user) {
+        lastSyncedUid = null;
+        return;
       }
+      if (user.uid === lastSyncedUid) return;
+      lastSyncedUid = user.uid;
+      syncFromServer();
     });
 
     return () => {
       active = false;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+      window.removeEventListener('load', onWindowLoad);
       observer.disconnect();
       window.removeEventListener('appearance-change', handleAppearanceEvent);
       unsub();

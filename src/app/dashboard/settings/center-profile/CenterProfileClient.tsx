@@ -114,7 +114,10 @@ export default function CenterProfileClient({
         </div>
 
         {lastSaved && (
-          <div className="text-xs text-slate-500 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl">
+          <div
+            suppressHydrationWarning
+            className="text-xs text-slate-500 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl"
+          >
             آخر تحديث: {new Date(lastSaved).toLocaleString('ar-EG')}
           </div>
         )}

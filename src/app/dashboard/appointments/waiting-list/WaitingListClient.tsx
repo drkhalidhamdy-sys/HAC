@@ -69,15 +69,15 @@ export default function WaitingListClient({ appointments, doctors }: any) {
       <div className="grid grid-cols-3 gap-4">
         <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl">
           <div className="text-xs text-amber-800 font-bold">في صالة الانتظار حالياً</div>
-          <div className="text-2xl font-black text-amber-900 mt-1">{waitingCount}</div>
+          <div className="text-2xl font-black text-amber-900 tabular-nums mt-1">{waitingCount}</div>
         </div>
         <div className="bg-teal-50 border border-teal-200 p-4 rounded-xl">
           <div className="text-xs text-teal-800 font-bold">داخل العيادات الآن</div>
-          <div className="text-2xl font-black text-teal-900 mt-1">{inProgressCount}</div>
+          <div className="text-2xl font-black text-teal-900 tabular-nums mt-1">{inProgressCount}</div>
         </div>
         <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl">
           <div className="text-xs text-slate-600 font-bold">حجوزات قادمة اليوم</div>
-          <div className="text-2xl font-black text-slate-800 mt-1">{scheduledCount}</div>
+          <div className="text-2xl font-black text-slate-800 tabular-nums mt-1">{scheduledCount}</div>
         </div>
       </div>
 

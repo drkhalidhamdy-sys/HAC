@@ -258,6 +258,7 @@ export function getDefaultPermissionsForRole(role: string): UserPermissions {
     }
     setModuleAndChildren(modules, subModules, 'settings', standardWriteModule());
     subModules['settings:maintenance-tools'] = viewOnlyModule();
+    subModules['settings:data-deletion'] = emptyModule();
     subModules['invoices:revenue-expenses'] = viewOnlyModule();
     subModules['specialties:room-occupancy'] = viewOnlyModule();
     return {

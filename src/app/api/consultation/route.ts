@@ -4,9 +4,11 @@ import { revalidatePath } from 'next/cache';
 import { db } from '@/db/index.ts';
 import {
   appointments,
+  centerSettings,
   clinicRooms,
   consultations,
   doctors,
+  invoiceItems,
   invoices,
   patientMedicalEntries,
   patients,
@@ -21,6 +23,7 @@ import {
   summarizeChronicConditions,
 } from '@/lib/specialty-emr';
 import { generateNextInvoiceNumber } from '@/lib/numbering';
+import { extractUnifiedSettings } from '@/lib/center-settings';
 
 function canAccessConsultation(
   dbUser: { role: string; permissions: unknown },
@@ -110,9 +113,15 @@ export async function GET(req: Request) {
         }
       : null;
 
-    // 2. Fetch core lookup lists + appointment queue
-    const [allPatients, allSpecialties, allDoctors, allServices, rawAppointments] =
-      await Promise.all([
+    // 2. Fetch core lookup lists + appointment queue + center print settings
+    const [
+      allPatients,
+      allSpecialties,
+      allDoctors,
+      allServices,
+      rawAppointments,
+      [centerSettingsRow],
+    ] = await Promise.all([
         db
           .select({
             id: patients.id,
@@ -187,6 +196,11 @@ export async function GET(req: Request) {
           )
           .orderBy(desc(appointments.appointmentDate), asc(appointments.timeSlot))
           .limit(60),
+        db
+          .select()
+          .from(centerSettings)
+          .where(eq(centerSettings.id, 'default'))
+          .limit(1),
       ]);
 
     const today = new Date();
@@ -364,67 +378,107 @@ export async function GET(req: Request) {
         entriesCount: number;
         lastVisitDate: string;
       }[];
+      invoices: {
+        id: string;
+        invoiceNumber: string;
+        appointmentId: string | null;
+        issueDate: string;
+        status: string;
+        subtotal: number;
+        discount: number;
+        tax: number;
+        totalAmount: number;
+        paidAmount: number;
+        notes: string;
+        items: {
+          id: string;
+          name: string;
+          quantity: number;
+          unitPrice: number;
+          totalPrice: number;
+        }[];
+      }[];
     } | null = null;
 
     if (targetPatientId) {
-      const [[patientRow], patientConsults, patientEntries] = await Promise.all([
-        db
-          .select()
-          .from(patients)
-          .where(eq(patients.id, targetPatientId))
-          .limit(1),
-        db
-          .select({
-            id: consultations.id,
-            appointmentId: consultations.appointmentId,
-            patientId: consultations.patientId,
-            doctorId: consultations.doctorId,
-            doctorName: doctors.fullName,
-            doctorSpecialtyId: doctors.specialtyId,
-            specialtyId: consultations.specialtyId,
-            specialtyName: specialties.name,
-            vitals: consultations.vitals,
-            complaint: consultations.complaint,
-            diagnosis: consultations.diagnosis,
-            prescription: consultations.prescription,
-            specialtyData: consultations.specialtyData,
-            notes: consultations.notes,
-            createdAt: consultations.createdAt,
-            updatedAt: consultations.updatedAt,
-          })
-          .from(consultations)
-          .leftJoin(doctors, eq(consultations.doctorId, doctors.id))
-          .leftJoin(specialties, eq(consultations.specialtyId, specialties.id))
-          .where(eq(consultations.patientId, targetPatientId))
-          .orderBy(desc(consultations.createdAt)),
-        db
-          .select({
-            id: patientMedicalEntries.id,
-            doctorId: patientMedicalEntries.doctorId,
-            doctorName: doctors.fullName,
-            specialtyId: patientMedicalEntries.specialtyId,
-            specialtyName: specialties.name,
-            category: patientMedicalEntries.category,
-            title: patientMedicalEntries.title,
-            summary: patientMedicalEntries.summary,
-            resultValue: patientMedicalEntries.resultValue,
-            attachmentUrl: patientMedicalEntries.attachmentUrl,
-            status: patientMedicalEntries.status,
-            recordDate: patientMedicalEntries.recordDate,
-            createdAt: patientMedicalEntries.createdAt,
-          })
-          .from(patientMedicalEntries)
-          .leftJoin(doctors, eq(patientMedicalEntries.doctorId, doctors.id))
-          .leftJoin(
-            specialties,
-            eq(patientMedicalEntries.specialtyId, specialties.id)
-          )
-          .where(eq(patientMedicalEntries.patientId, targetPatientId))
-          .orderBy(
-            desc(patientMedicalEntries.recordDate),
-            desc(patientMedicalEntries.createdAt)
-          ),
-      ]);
+      const [[patientRow], patientConsults, patientEntries, patientInvoiceRows] =
+        await Promise.all([
+          db
+            .select()
+            .from(patients)
+            .where(eq(patients.id, targetPatientId))
+            .limit(1),
+          db
+            .select({
+              id: consultations.id,
+              appointmentId: consultations.appointmentId,
+              patientId: consultations.patientId,
+              doctorId: consultations.doctorId,
+              doctorName: doctors.fullName,
+              doctorSpecialtyId: doctors.specialtyId,
+              specialtyId: consultations.specialtyId,
+              specialtyName: specialties.name,
+              vitals: consultations.vitals,
+              complaint: consultations.complaint,
+              diagnosis: consultations.diagnosis,
+              prescription: consultations.prescription,
+              specialtyData: consultations.specialtyData,
+              notes: consultations.notes,
+              createdAt: consultations.createdAt,
+              updatedAt: consultations.updatedAt,
+            })
+            .from(consultations)
+            .leftJoin(doctors, eq(consultations.doctorId, doctors.id))
+            .leftJoin(specialties, eq(consultations.specialtyId, specialties.id))
+            .where(eq(consultations.patientId, targetPatientId))
+            .orderBy(desc(consultations.createdAt)),
+          db
+            .select({
+              id: patientMedicalEntries.id,
+              doctorId: patientMedicalEntries.doctorId,
+              doctorName: doctors.fullName,
+              specialtyId: patientMedicalEntries.specialtyId,
+              specialtyName: specialties.name,
+              category: patientMedicalEntries.category,
+              title: patientMedicalEntries.title,
+              summary: patientMedicalEntries.summary,
+              resultValue: patientMedicalEntries.resultValue,
+              attachmentUrl: patientMedicalEntries.attachmentUrl,
+              status: patientMedicalEntries.status,
+              recordDate: patientMedicalEntries.recordDate,
+              createdAt: patientMedicalEntries.createdAt,
+            })
+            .from(patientMedicalEntries)
+            .leftJoin(doctors, eq(patientMedicalEntries.doctorId, doctors.id))
+            .leftJoin(
+              specialties,
+              eq(patientMedicalEntries.specialtyId, specialties.id)
+            )
+            .where(eq(patientMedicalEntries.patientId, targetPatientId))
+            .orderBy(
+              desc(patientMedicalEntries.recordDate),
+              desc(patientMedicalEntries.createdAt)
+            ),
+          db
+            .select({
+              id: invoices.id,
+              invoiceNumber: invoices.invoiceNumber,
+              appointmentId: invoices.appointmentId,
+              subtotal: invoices.subtotal,
+              discount: invoices.discount,
+              tax: invoices.tax,
+              totalAmount: invoices.totalAmount,
+              paidAmount: invoices.paidAmount,
+              status: invoices.status,
+              notes: invoices.notes,
+              invoiceDate: invoices.invoiceDate,
+              createdAt: invoices.createdAt,
+            })
+            .from(invoices)
+            .where(eq(invoices.patientId, targetPatientId))
+            .orderBy(desc(invoices.createdAt))
+            .limit(12),
+        ]);
 
       if (patientRow) {
         const specNameById = new Map(allSpecialties.map((s) => [s.id, s.name]));
@@ -521,6 +575,87 @@ export async function GET(req: Request) {
           }
         }
 
+        const patientInvoiceIds = patientInvoiceRows.map((i) => i.id);
+        const rawInvoiceItems =
+          patientInvoiceIds.length > 0
+            ? await db
+                .select({
+                  id: invoiceItems.id,
+                  invoiceId: invoiceItems.invoiceId,
+                  serviceName: services.name,
+                  quantity: invoiceItems.quantity,
+                  unitPrice: invoiceItems.unitPrice,
+                  totalPrice: invoiceItems.totalPrice,
+                })
+                .from(invoiceItems)
+                .leftJoin(services, eq(invoiceItems.serviceId, services.id))
+                .where(inArray(invoiceItems.invoiceId, patientInvoiceIds))
+            : [];
+
+        const itemsByInvoiceId = new Map<
+          string,
+          {
+            id: string;
+            name: string;
+            quantity: number;
+            unitPrice: number;
+            totalPrice: number;
+          }[]
+        >();
+        for (const it of rawInvoiceItems) {
+          const arr = itemsByInvoiceId.get(it.invoiceId) || [];
+          arr.push({
+            id: it.id,
+            name: it.serviceName || 'خدمة طبية',
+            quantity: Number(it.quantity || 1),
+            unitPrice: Number(it.unitPrice || 0),
+            totalPrice: Number(it.totalPrice || 0),
+          });
+          itemsByInvoiceId.set(it.invoiceId, arr);
+        }
+
+        const formattedInvoices = patientInvoiceRows
+          .filter((inv) => inv.status !== 'CANCELLED')
+          .map((inv) => {
+            const lineItems = itemsByInvoiceId.get(inv.id) || [];
+            const fallbackItems =
+              lineItems.length > 0
+                ? lineItems
+                : [
+                    {
+                      id: `${inv.id}-summary`,
+                      name: inv.notes?.trim() || 'خدمات طبية وكشف',
+                      quantity: 1,
+                      unitPrice: Number(inv.totalAmount || inv.subtotal || 0),
+                      totalPrice: Number(inv.totalAmount || inv.subtotal || 0),
+                    },
+                  ];
+            const dateObj = inv.invoiceDate || inv.createdAt;
+            return {
+              id: inv.id,
+              invoiceNumber: inv.invoiceNumber,
+              appointmentId: inv.appointmentId || null,
+              issueDate: dateObj ? new Date(dateObj).toISOString().slice(0, 10) : '',
+              status: inv.status,
+              subtotal: Number(inv.subtotal || 0),
+              discount: Number(inv.discount || 0),
+              tax: Number(inv.tax || 0),
+              totalAmount: Number(inv.totalAmount || 0),
+              paidAmount: Number(inv.paidAmount || 0),
+              notes: inv.notes || '',
+              items: fallbackItems,
+            };
+          })
+          .sort((a, b) => {
+            const aMatchesApt =
+              activeAppointment && a.appointmentId === activeAppointment.id;
+            const bMatchesApt =
+              activeAppointment && b.appointmentId === activeAppointment.id;
+            if (aMatchesApt && !bMatchesApt) return -1;
+            if (bMatchesApt && !aMatchesApt) return 1;
+            return 0;
+          });
+
         clinicalBundle = {
           patient: {
             id: patientRow.id,
@@ -547,6 +682,7 @@ export async function GET(req: Request) {
           specialtySummaries: Array.from(summaryMap.values()).sort((a, b) =>
             b.lastVisitDate.localeCompare(a.lastVisitDate)
           ),
+          invoices: formattedInvoices,
         };
       }
     }
@@ -583,6 +719,7 @@ export async function GET(req: Request) {
         price: Number(s.price || 0),
         specialtyId: s.specialtyId,
       })),
+      centerSettings: extractUnifiedSettings(centerSettingsRow),
       clinicalBundle,
     });
   } catch (error: unknown) {
@@ -846,19 +983,33 @@ export async function POST(req: Request) {
       );
       if (total > 0) {
         const invoiceNumber = await generateNextInvoiceNumber(db);
-        await db.insert(invoices).values({
-          invoiceNumber,
-          patientId,
-          doctorId,
-          specialtyId,
-          subtotal: total,
-          totalAmount: total,
-          paidAmount: 0,
-          status: 'UNPAID',
-          notes:
-            'خدمات محولة من عيادة الطبيب: ' +
-            selectedServices.map((s) => s.name).join(' + '),
-        });
+        const [createdInvoice] = await db
+          .insert(invoices)
+          .values({
+            invoiceNumber,
+            patientId,
+            doctorId,
+            specialtyId,
+            subtotal: total,
+            totalAmount: total,
+            paidAmount: 0,
+            status: 'UNPAID',
+            notes:
+              'خدمات محولة من عيادة الطبيب: ' +
+              selectedServices.map((s) => s.name).join(' + '),
+          })
+          .returning({ id: invoices.id });
+        if (createdInvoice) {
+          await db.insert(invoiceItems).values(
+            selectedServices.map((s) => ({
+              invoiceId: createdInvoice.id,
+              serviceId: s.id,
+              quantity: 1,
+              unitPrice: Number(s.price || 0),
+              totalPrice: Number(s.price || 0),
+            }))
+          );
+        }
       }
     }
 

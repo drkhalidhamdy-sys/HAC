@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   createDepartmentAction,
@@ -17,6 +18,7 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
@@ -269,6 +271,13 @@ export default function DepartmentsClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/dashboard/hr/recruitment"
+            className="bg-sky-50 hover:bg-sky-100 text-[#0284c7] border border-sky-200 px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition whitespace-nowrap"
+          >
+            <UserCheck className="w-4 h-4" />
+            طلبات العمل والمقابلات
+          </Link>
           <button
             type="button"
             onClick={() => openAddJobModal()}

@@ -6,6 +6,7 @@ import {
   doctors,
   expenseCategories,
   expenses,
+  inventoryDoctorDisbursements,
   safes,
   safeTransactions,
   specialExpenseTypes,
@@ -16,6 +17,7 @@ import { hasPermission } from '@/lib/permissions';
 import { fetchSpecialExpensesContext } from '@/lib/special-expenses';
 import { checkDateLockStatus } from '@/lib/period-lock';
 import { logAudit, logDeletion } from '@/lib/security';
+import { isStoreSupplyTransferExpense } from '@/lib/inventory-types';
 import {
   generateNextExpenseVoucherNo,
   normalizeLegacyExpenseVouchers,
@@ -543,6 +545,26 @@ export async function DELETE(req: Request) {
 
     if (!expPreview) {
       return NextResponse.json({ error: 'سند المصروف غير موجود' }, { status: 404 });
+    }
+
+    const [linkedDisbursement] = await db
+      .select({
+        id: inventoryDoctorDisbursements.id,
+        voucherNumber: inventoryDoctorDisbursements.voucherNumber,
+      })
+      .from(inventoryDoctorDisbursements)
+      .where(eq(inventoryDoctorDisbursements.centerExpenseId, expPreview.id))
+      .limit(1);
+
+    if (linkedDisbursement || isStoreSupplyTransferExpense(expPreview.description)) {
+      return NextResponse.json(
+        {
+          error: linkedDisbursement
+            ? `هذا المصروف مرتبط تلقائياً بفاتورة صرف مستلزمات الطبيب (${linkedDisbursement.voucherNumber}) وتوريد قيمتها لخزينة المخزن؛ لإلغائه يرجى إلغاء فاتورة الصرف الأصلية من شاشة «صرف مستلزمات للأطباء» ليتم تسوية الخزينتين والمخزون تلقائياً.`
+            : 'هذا المصروف مرتبط بتوريد مستلزمات لخزينة المخزن؛ يرجى إلغاء فاتورة صرف المستلزمات الأصلية من قسم المخزن.',
+        },
+        { status: 400 }
+      );
     }
 
     const deleteLockCheck = await checkDateLockStatus({

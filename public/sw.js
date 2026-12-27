@@ -1,4 +1,4 @@
-const CACHE_NAME = 'medical-erp-shell-v1';
+const CACHE_NAME = 'medical-erp-shell-v2';
 const STATIC_ASSETS = [
   '/offline.html',
   '/icon.svg',
@@ -64,7 +64,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static immutable Next.js bundles and PWA icons: stale-while-revalidate
+  // Next.js bundles & PWA icons: network-first so client JS never drifts from SSR HTML,
+  // falling back to cache only when offline
   const isStaticAsset =
     url.pathname.startsWith('/_next/static/') ||
     STATIC_ASSETS.includes(url.pathname);
@@ -72,17 +73,22 @@ self.addEventListener('fetch', (event) => {
   if (isStaticAsset) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
-        const cached = await cache.match(request);
-        const networkPromise = fetch(request)
-          .then((response) => {
-            if (response && response.ok && response.type === 'basic') {
-              cache.put(request, response.clone()).catch(() => {});
-            }
-            return response;
-          })
-          .catch(() => cached);
-
-        return cached || networkPromise;
+        try {
+          const response = await fetch(request);
+          if (response && response.ok && response.type === 'basic') {
+            cache.put(request, response.clone()).catch(() => {});
+          }
+          return response;
+        } catch {
+          const cached = await cache.match(request);
+          return (
+            cached ||
+            new Response('Offline', {
+              status: 503,
+              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+            })
+          );
+        }
       })
     );
   }

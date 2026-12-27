@@ -2,6 +2,7 @@ import { getDepartmentsList, getJobPositionsList } from "../departments/actions"
 import { db } from "@/db/index.ts";
 import { users } from "@/db/schema.ts";
 import { desc } from "drizzle-orm";
+import { extractSafeAvatarUrl } from "@/lib/user-avatar";
 import EmployeesClient from "./EmployeesClient";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ export default async function EmployeesPage() {
         jobTitle: users.jobTitle,
         biometricId: users.biometricId,
         baseSalary: users.baseSalary,
+        dashboardWidgets: users.dashboardWidgets,
         isActive: users.isActive,
         createdAt: users.createdAt,
       })
@@ -37,6 +39,7 @@ export default async function EmployeesPage() {
       jobTitle: u.jobTitle || "",
       biometricId: u.biometricId || "",
       baseSalary: Number(u.baseSalary || 0),
+      avatarUrl: extractSafeAvatarUrl(u.dashboardWidgets),
       isActive: u.isActive !== false,
       createdAt: u.createdAt ? u.createdAt.toISOString() : null,
     }));

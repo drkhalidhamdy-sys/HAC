@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Building2,
   CheckCircle2,
+  Clock,
   Eye,
   PackageMinus,
   Percent,
@@ -15,6 +17,7 @@ import {
   Search,
   Stethoscope,
   Trash2,
+  Wallet,
   X,
 } from 'lucide-react';
 import { getAuthHeaders } from '@/lib/firebase';
@@ -22,8 +25,10 @@ import {
   DoctorDisbursementRecord,
   DoctorOptionRecord,
   InventoryItemRecord,
+  SafeOptionRecord,
   formatCurrency,
   formatUtcDate,
+  formatUtcDateTime,
 } from '@/lib/inventory-types';
 import BarcodeScannerModal, {
   playScanBeep,
@@ -47,6 +52,8 @@ export default function InventoryDoctorDisbursementsPage() {
   const [disbursements, setDisbursements] = useState<DoctorDisbursementRecord[]>([]);
   const [items, setItems] = useState<InventoryItemRecord[]>([]);
   const [doctors, setDoctors] = useState<DoctorOptionRecord[]>([]);
+  const [clinicSafes, setClinicSafes] = useState<SafeOptionRecord[]>([]);
+  const [storeSafe, setStoreSafe] = useState<SafeOptionRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -67,16 +74,24 @@ export default function InventoryDoctorDisbursementsPage() {
   );
   const [doctorSharePercent, setDoctorSharePercent] = useState<number>(50);
   const [storeMarkupPercent, setStoreMarkupPercent] = useState<string>('0');
+  const [settleCenterShareNow, setSettleCenterShareNow] = useState<boolean>(true);
+  const [centerSourceSafeId, setCenterSourceSafeId] = useState<string>('');
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<DraftDisbursementLine[]>([
     { itemId: '', qty: '1', unitCost: '0' },
   ]);
 
-  // Inspect & Cancel modal states
+  // Inspect, Settle & Cancel modal states
   const [inspectVoucher, setInspectVoucher] =
     useState<DoctorDisbursementRecord | null>(null);
   const [cancelTarget, setCancelTarget] =
     useState<DoctorDisbursementRecord | null>(null);
+  const [settleTarget, setSettleTarget] =
+    useState<DoctorDisbursementRecord | null>(null);
+  const [settleSafeId, setSettleSafeId] = useState<string>('');
+  const [settleDate, setSettleDate] = useState<string>(() =>
+    new Date().toISOString().slice(0, 10)
+  );
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -88,6 +103,8 @@ export default function InventoryDoctorDisbursementsPage() {
       setDisbursements(Array.isArray(data.disbursements) ? data.disbursements : []);
       setItems(Array.isArray(data.items) ? data.items : []);
       setDoctors(Array.isArray(data.doctors) ? data.doctors : []);
+      setClinicSafes(Array.isArray(data.clinicSafes) ? data.clinicSafes : []);
+      setStoreSafe(data.storeSafe || null);
     } catch (err: unknown) {
       setFeedback({
         type: 'error',
@@ -151,11 +168,29 @@ export default function InventoryDoctorDisbursementsPage() {
 
   const kpis = useMemo(() => {
     const posted = disbursements.filter((d) => d.status === 'POSTED');
+    const totalCost = posted.reduce((s, d) => s + Number(d.totalCost || 0), 0);
+    const storeTotal = posted.reduce((s, d) => s + Number(d.storeShareAmount || 0), 0);
+    const storeSettledTotal = posted
+      .filter((d) => d.centerSettlementStatus === 'SETTLED')
+      .reduce(
+        (s, d) =>
+          s + Number(d.storeSettledAmount ?? d.storeShareAmount ?? 0),
+        0
+      );
+    const storePendingTotal = posted
+      .filter(
+        (d) =>
+          Number(d.totalCost || 0) > 0 &&
+          d.centerSettlementStatus !== 'SETTLED'
+      )
+      .reduce((s, d) => s + Number(d.totalCost || 0), 0);
     return {
       count: posted.length,
-      totalCost: posted.reduce((s, d) => s + Number(d.totalCost || 0), 0),
+      totalCost,
       doctorTotal: posted.reduce((s, d) => s + Number(d.doctorShareAmount || 0), 0),
-      storeTotal: posted.reduce((s, d) => s + Number(d.storeShareAmount || 0), 0),
+      storeTotal,
+      storeSettledTotal,
+      storePendingTotal,
     };
   }, [disbursements]);
 
@@ -203,6 +238,8 @@ export default function InventoryDoctorDisbursementsPage() {
     setDisbursedDate(new Date().toISOString().slice(0, 10));
     setDoctorSharePercent(50);
     setStoreMarkupPercent('0');
+    setSettleCenterShareNow(true);
+    setCenterSourceSafeId(clinicSafes[0]?.id || '');
     setNotes('');
     const firstInStock = items.find((i) => i.mainStockQty > 0) || items[0];
     setLines([
@@ -213,6 +250,12 @@ export default function InventoryDoctorDisbursementsPage() {
       },
     ]);
     setCreateOpen(true);
+  };
+
+  const openSettleModal = (row: DoctorDisbursementRecord) => {
+    setSettleTarget(row);
+    setSettleSafeId(clinicSafes[0]?.id || '');
+    setSettleDate(new Date().toISOString().slice(0, 10));
   };
 
   const handleDoctorPctChange = (raw: string) => {
@@ -324,6 +367,11 @@ export default function InventoryDoctorDisbursementsPage() {
           doctorId,
           disbursedDate,
           doctorSharePercent,
+          settleCenterShareNow: draftTotalCost > 0 ? settleCenterShareNow : false,
+          centerSourceSafeId:
+            draftTotalCost > 0 && settleCenterShareNow
+              ? centerSourceSafeId || null
+              : null,
           notes,
           items: validLines,
         }),
@@ -332,18 +380,67 @@ export default function InventoryDoctorDisbursementsPage() {
       if (!res.ok) throw new Error(data.error || 'تعذر حفظ فاتورة الصرف');
 
       setCreateOpen(false);
+      const settledInfo = data.settlement;
+      const settlementMsg =
+        settledInfo && draftTotalCost > 0
+          ? ` — وتم توريد كامل قيمة الفاتورة (${formatCurrency(draftTotalCost)} ج.م) من ${settledInfo.sourceSafeName} إلى ${settledInfo.storeSafeName} وإدراجها في المصروفات والتقرير اليومي`
+          : draftTotalCost > 0
+            ? ' — قيمة الفاتورة مسجلة بانتظار التوريد لخزينة المخزن'
+            : '';
+
       setFeedback({
         type: 'success',
         text:
           doctorSharePercent > 0
-            ? `تم اعتماد فاتورة الصرف ${data.disbursement?.voucherNumber || ''} وخصم الكميات من المخزن وتحميل ${doctorSharePercent}% على حساب الطبيب`
-            : `تم اعتماد فاتورة الصرف ${data.disbursement?.voucherNumber || ''} وخصم الكميات على حساب المخزن بالكامل`,
+            ? `تم اعتماد فاتورة الصرف ${data.disbursement?.voucherNumber || ''} وخصم الكميات وتحميل ${doctorSharePercent}% على حساب الطبيب${settlementMsg}`
+            : `تم اعتماد فاتورة الصرف ${data.disbursement?.voucherNumber || ''} وخصم الكميات من المخزن${settlementMsg}`,
       });
       await loadData();
     } catch (err: unknown) {
       setFeedback({
         type: 'error',
         text: err instanceof Error ? err.message : 'تعذر حفظ فاتورة الصرف',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmSettle = async () => {
+    if (!settleTarget) return;
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/inventory/doctor-disbursements', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({
+          id: settleTarget.id,
+          action: 'SETTLE_STORE',
+          centerSourceSafeId: settleSafeId || null,
+          settlementDate: settleDate,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'تعذر توريد قيمة الفاتورة إلى خزينة المخزن');
+
+      const settledName = data.settlement?.sourceSafeName || 'خزينة العيادات';
+      const targetVoucher = settleTarget.voucherNumber;
+      const settledAmt = settleTarget.totalCost;
+      setSettleTarget(null);
+      if (inspectVoucher?.id === settleTarget.id) {
+        setInspectVoucher(data.disbursement || null);
+      }
+      setFeedback({
+        type: 'success',
+        text: `تم توريد كامل قيمة الفاتورة (${formatCurrency(settledAmt)} ج.م) للفاتورة ${targetVoucher} من ${settledName} إلى خزينة المخزن بنجاح وإدراجها في المصروفات والتقرير اليومي`,
+      });
+      await loadData();
+    } catch (err: unknown) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'تعذر توريد قيمة الفاتورة',
       });
     } finally {
       setSaving(false);
@@ -364,10 +461,14 @@ export default function InventoryDoctorDisbursementsPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'تعذر إلغاء فاتورة الصرف');
 
+      const wasSettled = cancelTarget.centerSettlementStatus === 'SETTLED';
+      const vNo = cancelTarget.voucherNumber;
       setCancelTarget(null);
       setFeedback({
         type: 'success',
-        text: `تم إلغاء فاتورة الصرف ${cancelTarget.voucherNumber} وإرجاع الكميات إلى المخزن وعكس القيد المالي للطبيب`,
+        text: wasSettled
+          ? `تم إلغاء فاتورة الصرف ${vNo} وإرجاع الكميات وعكس قيد الطبيب واسترداد المبلغ المُورَّد من خزينة المخزن إلى خزينة العيادات وحذف قيد المصروف المرتبط`
+          : `تم إلغاء فاتورة الصرف ${vNo} وإرجاع الكميات إلى المخزن وعكس القيد المالي للطبيب`,
       });
       await loadData();
     } catch (err: unknown) {
@@ -457,14 +558,21 @@ export default function InventoryDoctorDisbursementsPage() {
 
         <div className="bg-white border border-slate-200 rounded-2xl p-4">
           <div className="text-xs font-semibold text-slate-500">
-            إجمالي تكلفة المستلزمات المصروفة
+            إجمالي المستلزمات المصروفة
           </div>
           <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
             {formatCurrency(kpis.totalCost)}{' '}
             <span className="text-xs font-sans font-semibold text-slate-400">ج.م</span>
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">
-            قيمة المنصرف من المخزن
+          <div className="mt-1 text-[11px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="text-emerald-700 font-semibold">
+              مُورَّد للمخزن: {formatCurrency(kpis.storeSettledTotal)} ج.م
+            </span>
+            {kpis.storePendingTotal > 0 && (
+              <span className="text-amber-700 font-semibold">
+                · بانتظار التوريد: {formatCurrency(kpis.storePendingTotal)} ج.م
+              </span>
+            )}
           </div>
         </div>
 
@@ -478,21 +586,21 @@ export default function InventoryDoctorDisbursementsPage() {
             <span className="text-xs font-sans font-semibold text-amber-500">ج.م</span>
           </div>
           <div className="mt-1 text-[11px] text-amber-600/80">
-            تُخصم تلقائياً من كشف حساب الطبيب
+            تُخصم من مستحقات الطبيب وتستردها العيادات تلقائياً
           </div>
         </div>
 
         <div className="bg-white border border-sky-200/80 rounded-2xl p-4">
           <div className="text-xs font-semibold text-sky-700 flex items-center gap-1.5">
             <Building2 className="w-3.5 h-3.5" />
-            إجمالي حصة المخزن / المركز
+            إجمالي حصة المركز / العيادات
           </div>
           <div className="mt-2 text-2xl font-bold text-sky-700 font-mono tabular-nums">
             {formatCurrency(kpis.storeTotal)}{' '}
             <span className="text-xs font-sans font-semibold text-sky-500">ج.م</span>
           </div>
-          <div className="mt-1 text-[11px] text-sky-600/80">
-            مصروف مستلزمات متحمَّل على المخزن
+          <div className="mt-1 text-[11px] text-sky-700/80">
+            العبء الفعلي الذي يتحمله المركز من الفواتير
           </div>
         </div>
       </div>
@@ -592,8 +700,38 @@ export default function InventoryDoctorDisbursementsPage() {
                       <td className="p-3.5 font-mono text-slate-600">
                         {itemsCount} صنف
                       </td>
-                      <td className="p-3.5 font-mono font-bold text-slate-900 tabular-nums">
-                        {formatCurrency(row.totalCost)} ج.م
+                      <td className="p-3.5">
+                        <div className="font-mono font-bold text-slate-900 tabular-nums">
+                          {formatCurrency(row.totalCost)} ج.م
+                        </div>
+                        {row.status === 'POSTED' && Number(row.totalCost || 0) > 0 && (
+                          <div className="mt-1">
+                            {row.centerSettlementStatus === 'SETTLED' ? (
+                              <span
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold"
+                                title={
+                                  row.centerSourceSafeName
+                                    ? `تم توريد ${formatCurrency(Number(row.storeSettledAmount ?? row.storeShareAmount ?? 0))} ج.م من ${row.centerSourceSafeName} إلى خزينة المخزن`
+                                    : 'تم التوريد إلى خزينة المخزن'
+                                }
+                              >
+                                <CheckCircle2 className="w-3 h-3" />
+                                مُورَّد للمخزن ({formatCurrency(Number(row.storeSettledAmount ?? row.storeShareAmount ?? 0))})
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold">
+                                <Clock className="w-3 h-3" />
+                                بانتظار التوريد
+                              </span>
+                            )}
+                            {row.centerSettlementStatus === 'SETTLED' &&
+                              row.centerSourceSafeName && (
+                                <div className="text-[10px] text-slate-400 mt-0.5 truncate max-w-[155px]">
+                                  من: {row.centerSourceSafeName}
+                                </div>
+                              )}
+                          </div>
+                        )}
                       </td>
                       <td className="p-3.5">
                         <div className="flex flex-col gap-1 min-w-[130px]">
@@ -602,7 +740,7 @@ export default function InventoryDoctorDisbursementsPage() {
                               طبيب {row.doctorSharePercent}%
                             </span>
                             <span className="text-sky-700">
-                              مخزن {row.storeSharePercent}%
+                              عيادات {row.storeSharePercent}%
                             </span>
                           </div>
                           <div className="w-full h-1.5 rounded-full bg-sky-200 overflow-hidden flex">
@@ -640,6 +778,20 @@ export default function InventoryDoctorDisbursementsPage() {
                           >
                             <Eye className="w-4 h-4" />
                           </button>
+                          {row.status === 'POSTED' &&
+                            Number(row.totalCost || 0) > 0 &&
+                            row.centerSettlementStatus !== 'SETTLED' && (
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => openSettleModal(row)}
+                                title="توريد كامل قيمة الفاتورة إلى خزينة المخزن"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold cursor-pointer whitespace-nowrap"
+                              >
+                                <ArrowLeftRight className="w-3.5 h-3.5" />
+                                توريد للمخزن
+                              </button>
+                            )}
                           {row.status === 'POSTED' && (
                             <button
                               type="button"
@@ -1028,7 +1180,7 @@ export default function InventoryDoctorDisbursementsPage() {
                       </div>
                       <div className="text-[10px] text-amber-700/80 mt-0.5">
                         {draftDoctorAmount > 0
-                          ? 'يُخصم تلقائياً من كشف حساب الطبيب'
+                          ? 'يُخصم من مستحقات الطبيب فتسترده خزينة العيادات تلقائياً عند الصرف'
                           : 'لا يوجد خصم على الطبيب'}
                       </div>
                     </div>
@@ -1041,10 +1193,88 @@ export default function InventoryDoctorDisbursementsPage() {
                         {formatCurrency(draftStoreAmount)} ج.م
                       </div>
                       <div className="text-[10px] text-sky-700/80 mt-0.5">
-                        مصروف توريد مستلزمات على العيادات
+                        {draftStoreAmount > 0
+                          ? 'العبء الفعلي على المركز من إجمالي الفاتورة'
+                          : 'الطبيب يتحمل كامل الفاتورة'}
                       </div>
                     </div>
                   </div>
+
+                  {/* Full-invoice (100%) settlement into Store Safe controls */}
+                  {draftTotalCost > 0 && (
+                    <div className="rounded-xl border border-emerald-200/90 bg-emerald-50/60 p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 font-bold text-emerald-900">
+                          <Wallet className="w-4 h-4 text-emerald-700" />
+                          توريد كامل قيمة الفاتورة ({formatCurrency(draftTotalCost)} ج.م — 100%) إلى خزينة المخزن
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSettleCenterShareNow(true)}
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                              settleCenterShareNow
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                            }`}
+                          >
+                            توريد فوري لخزينة المخزن
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSettleCenterShareNow(false)}
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                              !settleCenterShareNow
+                                ? 'bg-amber-600 text-white border-amber-600'
+                                : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                            }`}
+                          >
+                            تأجيل التوريد (آجل)
+                          </button>
+                        </div>
+                      </div>
+
+                      {settleCenterShareNow ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                          <div>
+                            <label className="block font-bold text-emerald-900 mb-1 text-[11px]">
+                              خزينة العيادات المصروف منها المبلغ <span className="text-rose-500">*</span>
+                            </label>
+                            <select
+                              required
+                              value={centerSourceSafeId}
+                              onChange={(e) => setCenterSourceSafeId(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-white text-slate-800 font-semibold outline-none focus:border-emerald-500"
+                            >
+                              {clinicSafes.length === 0 ? (
+                                <option value="">لا توجد خزينة عيادات نشطة</option>
+                              ) : (
+                                clinicSafes.map((s) => (
+                                  <option key={s.id} value={s.id}>
+                                    {s.name} — الرصيد: {formatCurrency(s.currentBalance)} ج.م
+                                  </option>
+                                ))
+                              )}
+                            </select>
+                          </div>
+
+                          <div className="bg-white/90 border border-emerald-200 rounded-xl px-3 py-2 text-[11px] text-emerald-900 leading-relaxed">
+                            <div className="font-bold flex items-center gap-1.5">
+                              <ArrowLeftRight className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              المستلم: {storeSafe?.name || 'خزينة المخزن'} ({formatCurrency(draftTotalCost)} ج.م)
+                            </div>
+                            <div className="text-[10px] text-emerald-800/90 mt-0.5">
+                              تُحوّل كامل قيمة الفاتورة للمخزن (حصة المركز {formatCurrency(draftStoreAmount)} + حصة الطبيب {formatCurrency(draftDoctorAmount)} التي تستردها العيادات بالخصم من مستحقات الطبيب) وتظهر في المصروفات والتقرير اليومي للتحصيل الفعلي.
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                          لن يتم تحويل نقدي الآن؛ ستبقى كامل قيمة الفاتورة ({formatCurrency(draftTotalCost)} ج.م) مسجلة بحالة «بانتظار التوريد» ويمكنك توريدها لخزينة المخزن في أي وقت من جدول الفواتير.
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Notes */}
@@ -1169,11 +1399,181 @@ export default function InventoryDoctorDisbursementsPage() {
               </table>
             </div>
 
+            {inspectVoucher.status === 'POSTED' &&
+              Number(inspectVoucher.totalCost || 0) > 0 && (
+                <div
+                  className={`rounded-xl border p-3.5 text-xs flex flex-wrap items-center justify-between gap-3 ${
+                    inspectVoucher.centerSettlementStatus === 'SETTLED'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  <div className="space-y-0.5">
+                    <div className="font-bold flex items-center gap-1.5">
+                      {inspectVoucher.centerSettlementStatus === 'SETTLED' ? (
+                        <>
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                          تم التوريد إلى خزينة المخزن (
+                          {formatCurrency(
+                            Number(
+                              inspectVoucher.storeSettledAmount ??
+                                inspectVoucher.storeShareAmount ??
+                                0
+                            )
+                          )}{' '}
+                          ج.م)
+                        </>
+                      ) : (
+                        <>
+                          <Clock className="w-4 h-4 text-amber-600" />
+                          قيمة الفاتورة بانتظار التوريد إلى خزينة المخزن
+                        </>
+                      )}
+                    </div>
+                    {inspectVoucher.centerSettlementStatus === 'SETTLED' ? (
+                      <div className="text-[11px] text-emerald-800">
+                        خزينة الصرف: <span className="font-bold">{inspectVoucher.centerSourceSafeName || 'خزينة العيادات'}</span>
+                        {inspectVoucher.storeSettledAt && (
+                          <> · تاريخ التوريد: <span className="font-mono">{formatUtcDateTime(inspectVoucher.storeSettledAt)}</span></>
+                        )}
+                        {inspectVoucher.storeTransferRef && (
+                          <> · مرجع التحويل: <span className="font-mono">{inspectVoucher.storeTransferRef}</span></>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-amber-800">
+                        المبلغ المستحق للمخزن ({formatCurrency(inspectVoucher.totalCost)} ج.م) لم يُورّد بعد إلى خزينة المخزن.
+                      </div>
+                    )}
+                  </div>
+
+                  {inspectVoucher.centerSettlementStatus !== 'SETTLED' && (
+                    <button
+                      type="button"
+                      onClick={() => openSettleModal(inspectVoucher)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      توريد للمخزن الآن
+                    </button>
+                  )}
+                </div>
+              )}
+
             {inspectVoucher.notes && (
               <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200">
                 ملاحظات: {inspectVoucher.notes}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Settle Full Invoice to Store Safe Modal */}
+      {settleTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-md p-6 space-y-4 text-xs">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex items-start gap-2.5">
+                <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600">
+                  <ArrowLeftRight className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    توريد كامل قيمة الفاتورة إلى خزينة المخزن
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    فاتورة {settleTarget.voucherNumber} — د. {settleTarget.doctorName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettleTarget(null)}
+                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-sky-900">
+                  إجمالي المبلغ المُورَّد للمخزن (100%)
+                </span>
+                <span className="text-base font-mono font-black text-sky-800">
+                  {formatCurrency(settleTarget.totalCost)} ج.م
+                </span>
+              </div>
+              <div className="text-[11px] text-sky-800/90 flex flex-wrap justify-between gap-1 pt-1 border-t border-sky-200/70">
+                <span>
+                  حصة المركز ({settleTarget.storeSharePercent}%): {formatCurrency(settleTarget.storeShareAmount)} ج.م
+                </span>
+                <span>
+                  حصة الطبيب ({settleTarget.doctorSharePercent}%): {formatCurrency(settleTarget.doctorShareAmount)} ج.م
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  اختر خزينة العيادات المصروف منها <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  value={settleSafeId}
+                  onChange={(e) => setSettleSafeId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold outline-none focus:border-emerald-500"
+                >
+                  {clinicSafes.length === 0 ? (
+                    <option value="">لا توجد خزينة عيادات نشطة</option>
+                  ) : (
+                    clinicSafes.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} — الرصيد: {formatCurrency(s.currentBalance)} ج.م
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  تاريخ التوريد والظهور في التقرير اليومي
+                </label>
+                <input
+                  type="date"
+                  value={settleDate}
+                  onChange={(e) => setSettleDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-[11px] text-emerald-900 leading-relaxed">
+                سيتم خصم كامل قيمة الفاتورة ({formatCurrency(settleTarget.totalCost)} ج.م) من خزينة العيادات وإضافتها تلقائياً إلى{' '}
+                <span className="font-bold">{storeSafe?.name || 'خزينة المخزن'}</span> (وتسترد العيادات حصة الطبيب تلقائياً بالخصم من مستحقاته)، مع إدراج
+                سند توضيحي في <span className="font-bold">المصروفات والتقرير اليومي المختصر</span>{' '}
+                ليقوم موظف المخزن بتحصيله فعلياً من العيادات.
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setSettleTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={saving || clinicSafes.length === 0}
+                onClick={handleConfirmSettle}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer disabled:opacity-60"
+              >
+                {saving ? 'جاري التوريد...' : 'تأكيد التوريد للمخزن'}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1196,7 +1596,10 @@ export default function InventoryDoctorDisbursementsPage() {
                     {cancelTarget.voucherNumber}
                   </span>{' '}
                   للطبيب <span className="font-bold">{cancelTarget.doctorName}</span>؟
-                  سيتم إرجاع جميع الكميات إلى رصيد المخزن وحذف الخصم المسجّل في كشف حساب الطبيب إن وُجد.
+                  سيتم إرجاع جميع الكميات إلى رصيد المخزن وحذف الخصم المسجّل في كشف حساب الطبيب إن وُجد
+                  {cancelTarget.centerSettlementStatus === 'SETTLED'
+                    ? '، كما سيتم عكس التوريد واسترداد المبلغ من خزينة المخزن إلى خزينة العيادات وحذف قيد المصروف المرتبط.'
+                    : '.'}
                 </p>
               </div>
             </div>

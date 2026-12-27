@@ -110,7 +110,7 @@ export const WORKSPACE_CARD_CATALOG: WorkspaceCardDefinition[] = [
     sectionNumber: 1,
     sectionLabel: 'مساحتي الشخصية',
     title: 'المرتب',
-    description: 'الراتب الأساسي الشهري مع ملخص الحوافز أو الخصومات المسجلة',
+    description: 'صافي المرتب الشهري بعد إضافة الحوافز والنقاط وخصم السلف والجزاءات',
     tone: 'mint',
     icon: 'Wallet',
     href: '/dashboard/workspace/my-requests',

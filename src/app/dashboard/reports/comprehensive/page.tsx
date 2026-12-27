@@ -117,6 +117,7 @@ export default function ComprehensiveReportPage() {
   };
 
   const quickLinks = [
+    { label: 'تقرير خزينة / حساب', href: '/dashboard/reports/treasury' },
     { label: 'كشف الإيرادات والمصروفات', href: '/dashboard/invoices/revenue-expenses' },
     { label: 'تقارير الأطباء', href: '/dashboard/reports/doctors' },
     { label: 'تقارير المرضى', href: '/dashboard/reports/patients' },

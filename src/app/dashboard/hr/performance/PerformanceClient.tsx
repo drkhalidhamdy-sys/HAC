@@ -87,6 +87,8 @@ export interface EmployeePeriodPointsSummary {
   jobDutyPoints: number;
   dailyTaskPoints: number;
   invoicePoints: number;
+  appointmentPoints?: number;
+  managerConfirmationPoints?: number;
   estimatedAmountEgp: number;
 }
 

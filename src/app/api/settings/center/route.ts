@@ -13,9 +13,14 @@ import {
   DEFAULT_CENTER_PROFILE,
   DEFAULT_NUMBERING_TAX,
   DEFAULT_PRINT_TEMPLATES,
+  DEFAULT_WEBSITE_CONFIG,
   extractUnifiedSettings,
+  isSafeExternalUrl,
   isSafeLogoUrl,
+  isSafeWebsiteImageUrl,
+  isValidHexColor,
   num,
+  sanitizeTestimonials,
   str,
 } from '@/lib/center-settings';
 
@@ -56,13 +61,18 @@ export async function PUT(req: Request) {
           ? 'numbering-tax'
           : section === 'printTemplates'
             ? 'print-templates'
-            : null;
+            : section === 'website'
+              ? 'website'
+              : null;
 
     const allowed = sectionSubId
-      ? hasPermission(auth.dbUser.role, auth.dbUser.permissions, 'settings', sectionSubId, 'edit')
+      ? hasPermission(auth.dbUser.role, auth.dbUser.permissions, 'settings', sectionSubId, 'edit') ||
+        (sectionSubId === 'website' &&
+          hasPermission(auth.dbUser.role, auth.dbUser.permissions, 'settings', 'center-profile', 'edit'))
       : hasPermission(auth.dbUser.role, auth.dbUser.permissions, 'settings', 'center-profile', 'edit') ||
         hasPermission(auth.dbUser.role, auth.dbUser.permissions, 'settings', 'numbering-tax', 'edit') ||
-        hasPermission(auth.dbUser.role, auth.dbUser.permissions, 'settings', 'print-templates', 'edit');
+        hasPermission(auth.dbUser.role, auth.dbUser.permissions, 'settings', 'print-templates', 'edit') ||
+        hasPermission(auth.dbUser.role, auth.dbUser.permissions, 'settings', 'website', 'edit');
 
     if (!allowed) {
       return NextResponse.json(
@@ -202,6 +212,46 @@ export async function PUT(req: Request) {
       const validFont =
         font === 'sm' || font === 'md' || font === 'lg' ? font : 'md';
 
+      const rawPaper = str(
+        pt.prescriptionPaperSize,
+        current.printTemplates.prescriptionPaperSize
+      );
+      const validPaper = rawPaper === 'A4' ? 'A4' : 'A5';
+
+      const rawPreset = str(
+        pt.prescriptionThemePreset,
+        current.printTemplates.prescriptionThemePreset
+      );
+      const validPreset =
+        rawPreset === 'teal' ||
+        rawPreset === 'navy' ||
+        rawPreset === 'emerald' ||
+        rawPreset === 'indigo' ||
+        rawPreset === 'burgundy' ||
+        rawPreset === 'slate' ||
+        rawPreset === 'custom'
+          ? rawPreset
+          : current.printTemplates.prescriptionThemePreset;
+
+      const rawHeaderStyle = str(
+        pt.prescriptionHeaderStyle,
+        current.printTemplates.prescriptionHeaderStyle
+      );
+      const validHeaderStyle =
+        rawHeaderStyle === 'classic' ||
+        rawHeaderStyle === 'minimal' ||
+        rawHeaderStyle === 'modern-band'
+          ? rawHeaderStyle
+          : current.printTemplates.prescriptionHeaderStyle;
+
+      const validPrimaryColor = isValidHexColor(pt.prescriptionPrimaryColor)
+        ? pt.prescriptionPrimaryColor.trim()
+        : current.printTemplates.prescriptionPrimaryColor;
+
+      const validAccentColor = isValidHexColor(pt.prescriptionAccentColor)
+        ? pt.prescriptionAccentColor.trim()
+        : current.printTemplates.prescriptionAccentColor;
+
       nextBag.printConfig = {
         defaultInvoiceFormat: validFormat,
         showLogo: bool(pt.showLogo, current.printTemplates.showLogo),
@@ -236,6 +286,59 @@ export async function PUT(req: Request) {
           pt.prescriptionFooter,
           current.printTemplates.prescriptionFooter
         ).trim(),
+        prescriptionPaperSize: validPaper,
+        prescriptionThemePreset: validPreset,
+        prescriptionPrimaryColor: validPrimaryColor,
+        prescriptionAccentColor: validAccentColor,
+        prescriptionHeaderStyle: validHeaderStyle,
+        prescriptionShowLogo: bool(
+          pt.prescriptionShowLogo,
+          current.printTemplates.prescriptionShowLogo
+        ),
+        prescriptionShowEnglishName: bool(
+          pt.prescriptionShowEnglishName,
+          current.printTemplates.prescriptionShowEnglishName
+        ),
+        prescriptionShowAddressPhone: bool(
+          pt.prescriptionShowAddressPhone,
+          current.printTemplates.prescriptionShowAddressPhone
+        ),
+        prescriptionShowWorkingHours: bool(
+          pt.prescriptionShowWorkingHours,
+          current.printTemplates.prescriptionShowWorkingHours
+        ),
+        prescriptionShowLicense: bool(
+          pt.prescriptionShowLicense,
+          current.printTemplates.prescriptionShowLicense
+        ),
+        prescriptionShowDoctorInfo: bool(
+          pt.prescriptionShowDoctorInfo,
+          current.printTemplates.prescriptionShowDoctorInfo
+        ),
+        prescriptionShowPatientFile: bool(
+          pt.prescriptionShowPatientFile,
+          current.printTemplates.prescriptionShowPatientFile
+        ),
+        prescriptionShowPatientAgeGender: bool(
+          pt.prescriptionShowPatientAgeGender,
+          current.printTemplates.prescriptionShowPatientAgeGender
+        ),
+        prescriptionShowPatientPhone: bool(
+          pt.prescriptionShowPatientPhone,
+          current.printTemplates.prescriptionShowPatientPhone
+        ),
+        prescriptionShowDate: bool(
+          pt.prescriptionShowDate,
+          current.printTemplates.prescriptionShowDate
+        ),
+        prescriptionShowQr: bool(
+          pt.prescriptionShowQr,
+          current.printTemplates.prescriptionShowQr
+        ),
+        prescriptionShowComplaint: bool(
+          pt.prescriptionShowComplaint,
+          current.printTemplates.prescriptionShowComplaint
+        ),
         prescriptionShowVitals: bool(
           pt.prescriptionShowVitals,
           current.printTemplates.prescriptionShowVitals
@@ -244,11 +347,159 @@ export async function PUT(req: Request) {
           pt.prescriptionShowDiagnosis,
           current.printTemplates.prescriptionShowDiagnosis
         ),
+        prescriptionShowLabs: bool(
+          pt.prescriptionShowLabs,
+          current.printTemplates.prescriptionShowLabs
+        ),
+        prescriptionShowNotes: bool(
+          pt.prescriptionShowNotes,
+          current.printTemplates.prescriptionShowNotes
+        ),
         prescriptionShowNextVisit: bool(
           pt.prescriptionShowNextVisit,
           current.printTemplates.prescriptionShowNextVisit
         ),
+        prescriptionShowSignature: bool(
+          pt.prescriptionShowSignature,
+          current.printTemplates.prescriptionShowSignature
+        ),
+        prescriptionIncludeInvoice: bool(
+          pt.prescriptionIncludeInvoice,
+          current.printTemplates.prescriptionIncludeInvoice
+        ),
+        prescriptionInvoiceShowItems: bool(
+          pt.prescriptionInvoiceShowItems,
+          current.printTemplates.prescriptionInvoiceShowItems
+        ),
+        prescriptionInvoiceShowPaidBalance: bool(
+          pt.prescriptionInvoiceShowPaidBalance,
+          current.printTemplates.prescriptionInvoiceShowPaidBalance
+        ),
         printFontSize: validFont,
+      };
+    }
+
+    if (section === 'website' || section === 'all') {
+      const w = asRecord(body?.website ?? body);
+      const imagePairs: [string, string][] = [
+        ['heroImageUrl', str(w.heroImageUrl, current.website.heroImageUrl).trim()],
+        ['facility1ImageUrl', str(w.facility1ImageUrl, current.website.facility1ImageUrl).trim()],
+        ['facility2ImageUrl', str(w.facility2ImageUrl, current.website.facility2ImageUrl).trim()],
+        ['bookingImageUrl', str(w.bookingImageUrl, current.website.bookingImageUrl).trim()],
+      ];
+      for (const [, imgUrl] of imagePairs) {
+        if (imgUrl && !isSafeWebsiteImageUrl(imgUrl)) {
+          return NextResponse.json(
+            { error: 'أحد روابط أو ملفات الصور غير صالح أو يتجاوز الحجم المسموح (1MB)' },
+            { status: 400 }
+          );
+        }
+      }
+
+      const extPairs: [string, string][] = [
+        ['facebookUrl', str(w.facebookUrl, current.website.facebookUrl).trim()],
+        ['instagramUrl', str(w.instagramUrl, current.website.instagramUrl).trim()],
+        ['xUrl', str(w.xUrl, current.website.xUrl).trim()],
+        ['youtubeUrl', str(w.youtubeUrl, current.website.youtubeUrl).trim()],
+        ['tiktokUrl', str(w.tiktokUrl, current.website.tiktokUrl).trim()],
+        ['mapUrl', str(w.mapUrl, current.website.mapUrl).trim()],
+      ];
+      for (const [, extUrl] of extPairs) {
+        if (extUrl && !isSafeExternalUrl(extUrl)) {
+          return NextResponse.json(
+            { error: 'يرجى التأكد أن جميع روابط التواصل الاجتماعي والخريطة تبدأ بـ https:// أو http://' },
+            { status: 400 }
+          );
+        }
+      }
+
+      const cleanWhatsapp = str(w.whatsappNumber, current.website.whatsappNumber)
+        .replace(/[^\d+]/g, '')
+        .slice(0, 20);
+
+      nextBag.websiteConfig = {
+        accentColor: isValidHexColor(w.accentColor)
+          ? w.accentColor.trim()
+          : current.website.accentColor,
+        heroKicker: str(w.heroKicker, current.website.heroKicker).trim().slice(0, 140),
+        heroTitle:
+          str(w.heroTitle, current.website.heroTitle).trim().slice(0, 180) ||
+          DEFAULT_WEBSITE_CONFIG.heroTitle,
+        heroSubtitle: str(w.heroSubtitle, current.website.heroSubtitle)
+          .trim()
+          .slice(0, 420),
+        heroCtaText:
+          str(w.heroCtaText, current.website.heroCtaText).trim().slice(0, 60) ||
+          DEFAULT_WEBSITE_CONFIG.heroCtaText,
+        heroImageUrl:
+          imagePairs[0][1] || DEFAULT_WEBSITE_CONFIG.heroImageUrl,
+        facility1Title: str(w.facility1Title, current.website.facility1Title)
+          .trim()
+          .slice(0, 120),
+        facility1Desc: str(w.facility1Desc, current.website.facility1Desc)
+          .trim()
+          .slice(0, 300),
+        facility1ImageUrl:
+          imagePairs[1][1] || DEFAULT_WEBSITE_CONFIG.facility1ImageUrl,
+        facility2Title: str(w.facility2Title, current.website.facility2Title)
+          .trim()
+          .slice(0, 120),
+        facility2Desc: str(w.facility2Desc, current.website.facility2Desc)
+          .trim()
+          .slice(0, 300),
+        facility2ImageUrl:
+          imagePairs[2][1] || DEFAULT_WEBSITE_CONFIG.facility2ImageUrl,
+        bookingTitle: str(w.bookingTitle, current.website.bookingTitle)
+          .trim()
+          .slice(0, 140),
+        bookingSubtitle: str(w.bookingSubtitle, current.website.bookingSubtitle)
+          .trim()
+          .slice(0, 360),
+        bookingImageUrl:
+          imagePairs[3][1] || DEFAULT_WEBSITE_CONFIG.bookingImageUrl,
+        footerNote: str(w.footerNote, current.website.footerNote)
+          .trim()
+          .slice(0, 280),
+        whatsappNumber: cleanWhatsapp,
+        showWhatsappFloat: bool(
+          w.showWhatsappFloat,
+          current.website.showWhatsappFloat
+        ),
+        facebookUrl: extPairs[0][1],
+        instagramUrl: extPairs[1][1],
+        xUrl: extPairs[2][1],
+        youtubeUrl: extPairs[3][1],
+        tiktokUrl: extPairs[4][1],
+        mapUrl: extPairs[5][1],
+        showStatsStrip: bool(w.showStatsStrip, current.website.showStatsStrip),
+        showSpecialtiesSection: bool(
+          w.showSpecialtiesSection,
+          current.website.showSpecialtiesSection
+        ),
+        showServicesSection: bool(
+          w.showServicesSection,
+          current.website.showServicesSection
+        ),
+        showServicePrices: bool(
+          w.showServicePrices,
+          current.website.showServicePrices
+        ),
+        showDoctorsSection: bool(
+          w.showDoctorsSection,
+          current.website.showDoctorsSection
+        ),
+        showTestimonialsSection: bool(
+          w.showTestimonialsSection,
+          current.website.showTestimonialsSection
+        ),
+        showBookingSection: bool(
+          w.showBookingSection,
+          current.website.showBookingSection
+        ),
+        testimonials:
+          w.testimonials !== undefined
+            ? sanitizeTestimonials(w.testimonials)
+            : current.website.testimonials,
       };
     }
 
@@ -314,6 +565,8 @@ export async function PUT(req: Request) {
       },
     });
 
+    revalidatePath('/');
+    revalidatePath('/dashboard/settings/website');
     revalidatePath('/dashboard/settings/center-profile');
     revalidatePath('/dashboard/settings/numbering-tax');
     revalidatePath('/dashboard/settings/print-templates');

@@ -78,6 +78,12 @@ export default function HrPointsPanel({
   const [cfgExcludeRefunded, setCfgExcludeRefunded] = useState(
     initialConfig.excludeRefundedInvoices
   );
+  const [cfgAppointmentPoints, setCfgAppointmentPoints] = useState(
+    String(initialConfig.appointmentPoints)
+  );
+  const [cfgManagerConfirmPoints, setCfgManagerConfirmPoints] = useState(
+    String(initialConfig.managerConfirmationPoints)
+  );
   const [cfgDefaultDuty, setCfgDefaultDuty] = useState(
     String(initialConfig.defaultJobDutyPoints)
   );
@@ -139,6 +145,8 @@ export default function HrPointsPanel({
     setCfgInvoicePoints(String(config.invoicePoints));
     setCfgInvoiceOnlyPaid(config.invoiceOnlyPaid);
     setCfgExcludeRefunded(config.excludeRefundedInvoices);
+    setCfgAppointmentPoints(String(config.appointmentPoints));
+    setCfgManagerConfirmPoints(String(config.managerConfirmationPoints));
     setCfgDefaultDuty(String(config.defaultJobDutyPoints));
     setCfgDefaultDaily(String(config.defaultDailyTaskPoints));
     setConfigOpen(true);
@@ -148,6 +156,8 @@ export default function HrPointsPanel({
     e.preventDefault();
     const pv = Number(cfgPointValue);
     const invPts = Number(cfgInvoicePoints);
+    const apptPts = Number(cfgAppointmentPoints);
+    const mgrConfirmPts = Number(cfgManagerConfirmPoints);
     if (!Number.isFinite(pv) || pv <= 0) {
       setFeedback({
         type: 'error',
@@ -169,6 +179,14 @@ export default function HrPointsPanel({
           invoicePoints: Math.max(0, Number.isFinite(invPts) ? invPts : 0),
           invoiceOnlyPaid: cfgInvoiceOnlyPaid,
           excludeRefundedInvoices: cfgExcludeRefunded,
+          appointmentPoints: Math.max(
+            0,
+            Number.isFinite(apptPts) ? apptPts : 0
+          ),
+          managerConfirmationPoints: Math.max(
+            0,
+            Number.isFinite(mgrConfirmPts) ? mgrConfirmPts : 0
+          ),
           defaultJobDutyPoints: Math.max(0, Number(cfgDefaultDuty) || 0),
           defaultDailyTaskPoints: Math.max(0, Number(cfgDefaultDaily) || 0),
         }),
@@ -187,7 +205,7 @@ export default function HrPointsPanel({
       setConfigOpen(false);
       setFeedback({
         type: 'success',
-        text: 'تم تحديث إعدادات قيمة النقطة ونقاط الفواتير بنجاح',
+        text: 'تم تحديث إعدادات نظام النقاط والحوافز بنجاح',
       });
     } catch {
       setFeedback({ type: 'error', text: 'حدث خطأ أثناء الاتصال بالخادم' });
@@ -445,6 +463,20 @@ export default function HrPointsPanel({
               {config.excludeRefundedInvoices ? ' · بدون المرتجعات' : ''})
             </span>
             <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums">
+              حجز موعد جديد:{' '}
+              <strong className="text-[#0284c7]">
+                {config.appointmentPoints} نقطة
+              </strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums">
+              تأكيد مهمة (المدير المباشر):{' '}
+              <strong className="text-[#0284c7]">
+                {config.managerConfirmationPoints} نقطة
+              </strong>
+            </span>
+            <span aria-hidden="true">·</span>
             <span>نقاط المهام تُحدد لكل مهمة في المهام الوظيفية واليومية</span>
           </div>
         </div>
@@ -583,7 +615,7 @@ export default function HrPointsPanel({
               كشف نقاط الموظفين الشهري ({month})
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              تجميع تلقائي لنقاط المهام الوظيفية، المهام اليومية الخاصة، الفواتير المسجلة، والتعديلات اليدوية
+              تجميع تلقائي لنقاط المهام الوظيفية واليومية، الفواتير، حجز المواعيد، تأكيد المهام للمدير المباشر، والتعديلات اليدوية
             </p>
           </div>
           <span className="text-xs text-slate-500 font-mono tabular-nums">
@@ -599,6 +631,8 @@ export default function HrPointsPanel({
                 <th className="py-3 px-3 font-bold text-center">مهام وظيفية</th>
                 <th className="py-3 px-3 font-bold text-center">مهام يومية</th>
                 <th className="py-3 px-3 font-bold text-center">فواتير</th>
+                <th className="py-3 px-3 font-bold text-center">حجز مواعيد</th>
+                <th className="py-3 px-3 font-bold text-center">تأكيد مهام</th>
                 <th className="py-3 px-3 font-bold text-center">يدوي</th>
                 <th className="py-3 px-3 font-bold text-center">الإجمالي</th>
                 <th className="py-3 px-4 font-bold">الحافز المستحق</th>
@@ -609,7 +643,7 @@ export default function HrPointsPanel({
               {filteredSummary.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={10}
                     className="py-10 text-center text-slate-400 font-medium"
                   >
                     لا توجد بيانات مطابقة للفلتر المختار.
@@ -648,6 +682,12 @@ export default function HrPointsPanel({
                       </td>
                       <td className="py-3 px-3 text-center font-mono tabular-nums text-slate-700">
                         {row.invoicePoints}
+                      </td>
+                      <td className="py-3 px-3 text-center font-mono tabular-nums text-slate-700">
+                        {row.appointmentPoints}
+                      </td>
+                      <td className="py-3 px-3 text-center font-mono tabular-nums text-slate-700">
+                        {row.managerConfirmationPoints}
                       </td>
                       <td className="py-3 px-3 text-center font-mono tabular-nums text-slate-700">
                         {row.manualPoints}
@@ -708,7 +748,7 @@ export default function HrPointsPanel({
               سجل حركات النقاط التفصيلي ({month})
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              كل مهمة مكتملة أو فاتورة مسجلة تُسجل هنا تلقائياً باسم الموظف
+              كل مهمة مكتملة أو فاتورة مسجلة أو حجز موعد أو تأكيد مهمة للمدير المباشر يُسجل هنا تلقائياً
             </p>
           </div>
 
@@ -724,13 +764,15 @@ export default function HrPointsPanel({
             <option value="DAILY_TASK">مهام يومية خاصة</option>
             <option value="INVOICE">تسجيل فواتير</option>
             <option value="INVOICE_REFUND">مرتجعات فواتير</option>
+            <option value="APPOINTMENT">تسجيل حجز موعد جديد</option>
+            <option value="MANAGER_CONFIRMATION">تأكيد تنفيذ مهمة (المدير المباشر)</option>
             <option value="MANUAL">تعديلات يدوية</option>
           </select>
         </div>
 
         {filteredTransactions.length === 0 ? (
           <div className="p-10 text-center text-xs text-slate-400">
-            لا توجد حركات نقاط مسجلة في هذا الشهر بعد. عند إتمام أي مهمة لها نقاط أو تسجيل فاتورة، ستظهر الحركة هنا فوراً.
+            لا توجد حركات نقاط مسجلة في هذا الشهر بعد. عند إتمام مهمة أو تسجيل فاتورة أو حجز موعد أو تأكيد تنفيذ مهمة، ستظهر الحركة هنا فوراً.
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
@@ -824,14 +866,14 @@ export default function HrPointsPanel({
               </button>
             </div>
 
-            <form onSubmit={handleSaveConfig} className="p-6 space-y-4">
+            <form onSubmit={handleSaveConfig} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
               <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
                 <div>
                   <div className="text-xs font-bold text-slate-900">
                     تفعيل الاحتساب التلقائي للنقاط
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    إضافة نقاط المهام والفواتير تلقائياً في سجل كل موظف
+                    إضافة نقاط المهام والفواتير وحجز المواعيد وتأكيد المهام تلقائياً في سجل كل موظف
                   </div>
                 </div>
                 <input
@@ -869,6 +911,38 @@ export default function HrPointsPanel({
                     required
                     value={cfgInvoicePoints}
                     onChange={(e) => setCfgInvoicePoints(e.target.value)}
+                    className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono tabular-nums font-bold text-slate-900 outline-none focus:border-[#0284c7]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    نقاط تسجيل حجز موعد جديد
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={cfgAppointmentPoints}
+                    onChange={(e) => setCfgAppointmentPoints(e.target.value)}
+                    className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono tabular-nums font-bold text-slate-900 outline-none focus:border-[#0284c7]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    نقاط تأكيد تنفيذ مهمة (للمدير المباشر)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={cfgManagerConfirmPoints}
+                    onChange={(e) =>
+                      setCfgManagerConfirmPoints(e.target.value)
+                    }
                     className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono tabular-nums font-bold text-slate-900 outline-none focus:border-[#0284c7]"
                   />
                 </div>

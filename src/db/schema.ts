@@ -463,6 +463,9 @@ export const safeTransactions = pgTable('safe_transactions', {
   balanceAfter: doublePrecision('balance_after').notNull().default(0),
   referenceId: text('reference_id'),
   notes: text('notes'),
+  isRegistered: boolean('is_registered').notNull().default(false),
+  registeredAt: timestamp('registered_at'),
+  registeredById: text('registered_by_id').references(() => users.id),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
 
@@ -664,6 +667,39 @@ export const inventoryDoctorDisbursements = pgTable('inventory_doctor_disburseme
   doctorShareAmount: doublePrecision('doctor_share_amount').notNull().default(0),
   storeShareAmount: doublePrecision('store_share_amount').notNull().default(0),
   ledgerEntryId: text('ledger_entry_id'),
+  centerSettlementStatus: text('center_settlement_status')
+    .notNull()
+    .default('PENDING'), // SETTLED | PENDING | NOT_APPLICABLE
+  centerSourceSafeId: text('center_source_safe_id').references(() => safes.id),
+  storeSafeId: text('store_safe_id').references(() => safes.id),
+  storeTransferRef: text('store_transfer_ref'),
+  centerExpenseId: text('center_expense_id').references(() => expenses.id),
+  storeSettledAmount: doublePrecision('store_settled_amount'),
+  storeSettledAt: timestamp('store_settled_at'),
+  status: text('status').notNull().default('POSTED'), // POSTED | CANCELLED
+  notes: text('notes'),
+  createdById: text('created_by_id').references(() => users.id),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
+export const inventoryExternalSales = pgTable('inventory_external_sales', {
+  id: text('id')
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  invoiceNumber: text('invoice_number').notNull().unique(),
+  customerName: text('customer_name').notNull(),
+  customerPhone: text('customer_phone'),
+  customerAddress: text('customer_address'),
+  saleDate: timestamp('sale_date').notNull().defaultNow(),
+  itemsJson: jsonb('items_json').notNull().default([]),
+  subtotal: doublePrecision('subtotal').notNull().default(0),
+  discount: doublePrecision('discount').notNull().default(0),
+  totalAmount: doublePrecision('total_amount').notNull().default(0),
+  totalCost: doublePrecision('total_cost').notNull().default(0),
+  paidAmount: doublePrecision('paid_amount').notNull().default(0),
+  paymentStatus: text('payment_status').notNull().default('PAID'), // PAID | PARTIAL | UNPAID
+  paymentMethod: text('payment_method').notNull().default('CASH'), // CASH | TRANSFER | CARD | DEFERRED
+  targetSafeId: text('target_safe_id').references(() => safes.id),
   status: text('status').notNull().default('POSTED'), // POSTED | CANCELLED
   notes: text('notes'),
   createdById: text('created_by_id').references(() => users.id),
@@ -1300,6 +1336,41 @@ export const hrAttendanceRecords = pgTable('hr_attendance_records', {
   source: text('source').notNull().default('MANUAL'), // BIOMETRIC | MANUAL
   deviceName: text('device_name'),
   notes: text('notes'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
+// ============================================================================
+// 14. HR RECRUITMENT (JOB APPLICATIONS & INTERVIEWS)
+// ============================================================================
+
+export const hrJobApplications = pgTable('hr_job_applications', {
+  id: text('id')
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  applicationNumber: text('application_number').notNull(),
+  applicantName: text('applicant_name').notNull(),
+  phone: text('phone').notNull(),
+  email: text('email'),
+  city: text('city'),
+  departmentName: text('department_name').notNull(),
+  jobTitle: text('job_title').notNull(),
+  experienceYears: integer('experience_years').notNull().default(0),
+  qualification: text('qualification'),
+  expectedSalary: doublePrecision('expected_salary'),
+  source: text('source').notNull().default('DIRECT'), // DIRECT | REFERRAL | SOCIAL_MEDIA | JOB_PORTAL | WALK_IN
+  cvUrl: text('cv_url'),
+  status: text('status').notNull().default('NEW'), // NEW | SCREENING | INTERVIEW_SCHEDULED | INTERVIEWED | OFFER_SENT | HIRED | REJECTED | WITHDRAWN
+  interviewDate: timestamp('interview_date'),
+  interviewType: text('interview_type').notNull().default('IN_PERSON'), // IN_PERSON | ONLINE | PHONE
+  interviewerId: text('interviewer_id').references(() => users.id),
+  interviewerName: text('interviewer_name'),
+  interviewLocation: text('interview_location'),
+  interviewScore: integer('interview_score'), // 0..100
+  interviewRecommendation: text('interview_recommendation'), // STRONG_HIRE | HIRE | MAYBE | NO_HIRE
+  interviewNotes: text('interview_notes'),
+  notes: text('notes'),
+  createdById: text('created_by_id').references(() => users.id),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 });

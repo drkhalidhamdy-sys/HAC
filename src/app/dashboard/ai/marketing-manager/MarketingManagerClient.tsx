@@ -231,7 +231,7 @@ export default function MarketingManagerClient({
             <span>قاعدة بيانات المرضى</span>
             <Users className="w-4 h-4 text-[#0284c7]" />
           </div>
-          <p className="text-2xl font-black text-slate-900 mt-2">
+          <p className="text-2xl font-black text-slate-900 tabular-nums mt-2">
             {initialContext.totalPatients.toLocaleString("en-US")}{" "}
             <span className="text-xs font-bold text-slate-400">مريض</span>
           </p>
@@ -242,7 +242,7 @@ export default function MarketingManagerClient({
             <span>مرضى جدد (آخر 30 يوم)</span>
             <TrendingUp className="w-4 h-4 text-emerald-600" />
           </div>
-          <p className="text-2xl font-black text-emerald-700 mt-2">
+          <p className="text-2xl font-black text-emerald-700 tabular-nums mt-2">
             {initialContext.newPatients30d.toLocaleString("en-US")}{" "}
             <span className="text-xs font-bold text-slate-400">مريض جديد</span>
           </p>
@@ -253,7 +253,7 @@ export default function MarketingManagerClient({
             <span>التخصصات والخدمات النشطة</span>
             <Stethoscope className="w-4 h-4 text-indigo-600" />
           </div>
-          <p className="text-2xl font-black text-slate-900 mt-2">
+          <p className="text-2xl font-black text-slate-900 tabular-nums mt-2">
             {initialContext.specialties.length}{" "}
             <span className="text-xs font-bold text-slate-400">
               تخصص · {initialContext.activeServicesCount} خدمة
@@ -266,7 +266,7 @@ export default function MarketingManagerClient({
             <span>الباقات والعروض النشطة</span>
             <Gift className="w-4 h-4 text-amber-600" />
           </div>
-          <p className="text-2xl font-black text-slate-900 mt-2">
+          <p className="text-2xl font-black text-slate-900 tabular-nums mt-2">
             {initialContext.activeOffers.length}{" "}
             <span className="text-xs font-bold text-slate-400">عرض متاح</span>
           </p>

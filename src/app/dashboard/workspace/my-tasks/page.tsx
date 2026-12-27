@@ -87,6 +87,8 @@ interface MyPointsSummary {
   totalPoints: number;
   taskPoints: number;
   invoicePoints: number;
+  appointmentPoints?: number;
+  managerConfirmationPoints?: number;
   estimatedAmountEgp: number;
 }
 
@@ -1014,6 +1016,22 @@ export default function MyTasksPage() {
                   <span className="text-slate-600 font-semibold">نقاط الفواتير</span>
                   <span className="font-black text-slate-900 tabular-nums">
                     {myPoints.invoicePoints} نقطة
+                  </span>
+                </div>
+                <div className="px-4 py-3 flex items-center justify-between">
+                  <span className="text-slate-600 font-semibold">
+                    نقاط حجز المواعيد
+                  </span>
+                  <span className="font-black text-slate-900 tabular-nums">
+                    {myPoints.appointmentPoints ?? 0} نقطة
+                  </span>
+                </div>
+                <div className="px-4 py-3 flex items-center justify-between">
+                  <span className="text-slate-600 font-semibold">
+                    نقاط تأكيد المهام (المدير المباشر)
+                  </span>
+                  <span className="font-black text-slate-900 tabular-nums">
+                    {myPoints.managerConfirmationPoints ?? 0} نقطة
                   </span>
                 </div>
                 <div className="px-4 py-3 flex items-center justify-between">

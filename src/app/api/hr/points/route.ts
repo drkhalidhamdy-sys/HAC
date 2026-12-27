@@ -210,7 +210,7 @@ export async function POST(req: Request) {
       for (const row of targets) {
         const amount = roundPoints(row.estimatedAmountEgp);
         const title = `حافز نقاط الأداء (${row.totalPoints} نقطة) - ${month}`;
-        const notes = `${marker} المهام الوظيفية: ${row.jobDutyPoints} | المهام اليومية: ${row.dailyTaskPoints} | الفواتير: ${row.invoicePoints} | يدوي: ${row.manualPoints} | قيمة النقطة: ${dashboard.config.pointValueEgp} ج.م`;
+        const notes = `${marker} المهام الوظيفية: ${row.jobDutyPoints} | المهام اليومية: ${row.dailyTaskPoints} | الفواتير: ${row.invoicePoints} | حجز المواعيد: ${row.appointmentPoints} | تأكيد المهام: ${row.managerConfirmationPoints} | يدوي: ${row.manualPoints} | قيمة النقطة: ${dashboard.config.pointValueEgp} ج.م`;
 
         const existingRows = await db
           .select()

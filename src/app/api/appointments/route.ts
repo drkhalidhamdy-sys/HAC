@@ -7,6 +7,7 @@ import { requireApiAuth } from '@/lib/api-auth';
 import { resolveEffectivePermissions } from '@/lib/permissions';
 import { logAudit } from '@/lib/security';
 import { generateNextPatientFileNumber } from '@/lib/numbering';
+import { awardAppointmentPointsIfEligible } from '@/lib/hr-points-server';
 
 const ALLOWED_STATUSES = new Set([
   'SCHEDULED',
@@ -148,8 +149,30 @@ export async function POST(req: Request) {
       })
       .returning();
 
+    let resolvedPatientName = patientName;
+    if (!resolvedPatientName && patientId) {
+      const [pat] = await db
+        .select({ fullName: patients.fullName })
+        .from(patients)
+        .where(eq(patients.id, patientId))
+        .limit(1);
+      resolvedPatientName = pat?.fullName || '';
+    }
+
+    await awardAppointmentPointsIfEligible({
+      appointmentId: created.id,
+      employeeId: auth.dbUser.id,
+      patientName: resolvedPatientName,
+      timeSlot: created.timeSlot,
+      createdAt: created.createdAt || new Date(),
+      createdById: auth.dbUser.id,
+    });
+
     revalidatePath('/dashboard/appointments/booking');
     revalidatePath('/dashboard/appointments/waiting-list');
+    revalidatePath('/dashboard/hr/incentives');
+    revalidatePath('/dashboard/hr/performance');
+    revalidatePath('/dashboard/workspace/my-tasks');
     revalidatePath('/dashboard');
 
     return NextResponse.json({ success: true, appointment: created });

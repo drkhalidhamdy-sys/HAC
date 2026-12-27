@@ -67,6 +67,7 @@
   --sidebar-main-font-size: 13px;
   --submenu-font-size: 11px;
   --numeral-font-scale: 1;
+  --kpi-value-font-size: calc(1.18rem * var(--numeral-font-scale, 1));
   --app-font-family: var(--font-noto-arabic), var(--font-noto-sans), 'Segoe UI', Tahoma, sans-serif;
   --app-effective-font-family: var(--font-inter), var(--font-noto-arabic), var(--font-noto-sans), 'Segoe UI', Tahoma, sans-serif;
   --app-mono-font: var(--font-inter), var(--font-noto-arabic), var(--font-noto-sans), 'Segoe UI', Tahoma, sans-serif;
@@ -135,36 +136,25 @@ html[data-numeral-size]:not([data-numeral-size="md"]) :is(.tabular-nums, .font-m
   font-size: calc(2.25rem * var(--numeral-font-scale, 1)) !important;
 }
 
-/* === احتواء الأرقام والمبالغ داخل بطاقات المؤشرات ومنع خروجها من المربع مهما كبر الخط === */
-.grid > :is(div, a, article, section)[class*="rounded-"]:is([class*="bg-"], [class*="border"]):not(.w-fit):not(.w-auto),
-.hercules-tile {
+/* === توحيد مقاس الأرقام والمبالغ داخل جميع بطاقات المؤشرات ومنع خروجها من المربع === */
+.grid > :is(div, a, article, section)[class*="rounded-"]:not(.w-fit):not(.w-auto),
+.hercules-tile,
+.kpi-card-root {
   min-width: 0;
   container-type: inline-size;
   overflow-wrap: break-word;
 }
 
-html:root :is(.grid > [class*="rounded-"], .hercules-tile) :is(.tabular-nums, .font-mono, [dir="ltr"]):is(.text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl):not([data-numeral-size-exempt="true"]) {
+html:root:not(#__unused) .kpi-card-value:not([data-numeral-size-exempt="true"]),
+html:root:not(#__unused) :is(.grid > [class*="rounded-"], .hercules-tile, .kpi-card-root) :is(.tabular-nums, .font-mono, [dir="ltr"]):is(.text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl):not(h1):not(h2):not(h3):not(h4):not(h5):not(h6):not([data-numeral-size-exempt="true"]) {
+  font-size: min(var(--kpi-value-font-size, calc(1.18rem * var(--numeral-font-scale, 1))), 8.8cqi) !important;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  white-space: normal !important;
+  overflow-wrap: break-word;
+  word-break: normal;
   line-height: 1.25;
-}
-
-html:root :is(.grid > [class*="rounded-"], .hercules-tile) :is(.tabular-nums, .font-mono, [dir="ltr"]).text-lg:not([data-numeral-size-exempt="true"]) {
-  font-size: min(calc(1.125rem * var(--numeral-font-scale, 1)), 8.5cqi) !important;
-}
-html:root :is(.grid > [class*="rounded-"], .hercules-tile) :is(.tabular-nums, .font-mono, [dir="ltr"]).text-xl:not([data-numeral-size-exempt="true"]) {
-  font-size: min(calc(1.25rem * var(--numeral-font-scale, 1)), 9cqi) !important;
-}
-html:root :is(.grid > [class*="rounded-"], .hercules-tile) :is(.tabular-nums, .font-mono, [dir="ltr"]).text-2xl:not([data-numeral-size-exempt="true"]) {
-  font-size: min(calc(1.5rem * var(--numeral-font-scale, 1)), 9.2cqi) !important;
-}
-html:root :is(.grid > [class*="rounded-"], .hercules-tile) :is(.tabular-nums, .font-mono, [dir="ltr"]).text-3xl:not([data-numeral-size-exempt="true"]) {
-  font-size: min(calc(1.875rem * var(--numeral-font-scale, 1)), 10cqi) !important;
-}
-html:root :is(.grid > [class*="rounded-"], .hercules-tile) :is(.tabular-nums, .font-mono, [dir="ltr"]).text-4xl:not([data-numeral-size-exempt="true"]) {
-  font-size: min(calc(2.25rem * var(--numeral-font-scale, 1)), 11cqi) !important;
 }
 
 .nav-main-link {
@@ -345,7 +335,8 @@ html[data-ui-layout="clean"] .hercules-tile:hover {
 
 /* === Thermal Barcode Label & Invoice/Prescription Print Sheets === */
 #barcode-print-portal,
-#invoice-print-portal {
+#invoice-print-portal,
+#prescription-print-portal {
   display: none;
 }
 
@@ -382,6 +373,34 @@ html[data-ui-layout="clean"] .hercules-tile:hover {
     position: static !important;
     width: 100% !important;
     background: #ffffff !important;
+  }
+
+  body.printing-prescription-sheet > *:not(#prescription-print-portal) {
+    display: none !important;
+  }
+
+  body.printing-prescription-sheet {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.printing-prescription-sheet #prescription-print-portal {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.printing-prescription-sheet #prescription-print-portal * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 }
 

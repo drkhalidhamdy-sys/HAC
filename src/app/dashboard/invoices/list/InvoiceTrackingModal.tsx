@@ -14,6 +14,9 @@ import {
   X,
 } from "lucide-react";
 import { getAuthHeaders } from "@/lib/firebase";
+import type { UnifiedCenterSettings } from "@/lib/center-settings";
+import PrescriptionPrintModal from "@/components/prescription/PrescriptionPrintModal";
+import type { PrescriptionSheetData } from "@/components/prescription/PrescriptionA5Sheet";
 
 export interface InvoiceTrackingItem {
   id: string;
@@ -169,13 +172,35 @@ export default function InvoiceTrackingModal({
   const [savingStatus, setSavingStatus] = useState(false);
 
   // Print portal state
-  const [printMode, setPrintMode] = useState<"invoice" | "prescription" | null>(null);
+  const [printMode, setPrintMode] = useState<"invoice" | null>(null);
+  const [showRxModal, setShowRxModal] = useState(false);
+  const [centerSettings, setCenterSettings] = useState<UnifiedCenterSettings | null>(null);
 
   // Inline feedback
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const headers = await getAuthHeaders();
+        const res = await fetch("/api/settings/center", { headers, cache: "no-store" });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (active && json?.settings) {
+          setCenterSettings(json.settings as UnifiedCenterSettings);
+        }
+      } catch {
+        // fallback to defaults cleanly
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const invTotal = Number(invoice.totalAmount ?? invoice.subtotal ?? 0);
@@ -189,14 +214,18 @@ export default function InvoiceTrackingModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !showRxModal) onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [onClose, showRxModal]);
 
   const triggerPrint = (mode: "invoice" | "prescription") => {
-    setPrintMode(mode);
+    if (mode === "prescription") {
+      setShowRxModal(true);
+      return;
+    }
+    setPrintMode("invoice");
     document.body.classList.add("printing-invoice-sheet");
     const cleanup = () => {
       document.body.classList.remove("printing-invoice-sheet");
@@ -538,7 +567,7 @@ export default function InvoiceTrackingModal({
                   className="bg-[#ede9fe] hover:bg-[#ddd6fe] text-[#5b4ad6] px-3.5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
                 >
                   <Stethoscope className="w-3.5 h-3.5 shrink-0" />
-                  طباعة روشتة
+                  طباعة روشتة A5 بالفاتورة
                 </button>
 
                 {canRefund && (
@@ -711,142 +740,141 @@ export default function InvoiceTrackingModal({
         </div>
       </div>
 
-      {/* Dedicated Clean Print Portal (Invoice PDF or Prescription) */}
-      {printMode &&
+      {/* Dedicated Clean Print Portal (Invoice PDF) */}
+      {printMode === "invoice" &&
         typeof document !== "undefined" &&
         createPortal(
           <div id="invoice-print-portal" className="p-8 bg-white text-slate-900" dir="rtl">
-            {printMode === "invoice" ? (
-              <div className="max-w-2xl mx-auto space-y-6">
-                <div className="flex items-center justify-between border-b-2 border-slate-800 pb-4">
-                  <div>
-                    <h1 className="text-2xl font-black text-slate-900">المركز الطبي المتكامل</h1>
-                    <p className="text-xs text-slate-500 mt-1">إيصال / فاتورة خدمات طبية</p>
-                  </div>
-                  <div className="text-left font-mono">
-                    <div className="text-lg font-black">{invoice.invoiceNumber || invoice.id}</div>
-                    <div className="text-xs text-slate-500">{issueDateStr}</div>
-                  </div>
+            <div className="max-w-2xl mx-auto space-y-6">
+              <div className="flex items-center justify-between border-b-2 border-slate-800 pb-4">
+                <div>
+                  <h1 className="text-2xl font-black text-slate-900">
+                    {centerSettings?.profile.centerName || "المركز الطبي المتكامل"}
+                  </h1>
+                  <p className="text-xs text-slate-500 mt-1">إيصال / فاتورة خدمات طبية</p>
                 </div>
-
-                <div className="grid grid-cols-2 gap-4 text-sm bg-slate-50 p-4 rounded-xl border border-slate-200">
-                  <div>
-                    <span className="text-slate-500">المريض: </span>
-                    <strong>{patientName}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">الطبيب: </span>
-                    <strong>{doctorName}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">الحالة: </span>
-                    <strong>{statusMeta.label}</strong>
-                  </div>
-                  {invoice.patient?.phone && (
-                    <div>
-                      <span className="text-slate-500">الهاتف: </span>
-                      <strong dir="ltr">{invoice.patient.phone}</strong>
-                    </div>
-                  )}
+                <div className="text-left font-mono">
+                  <div className="text-lg font-black">{invoice.invoiceNumber || invoice.id}</div>
+                  <div className="text-xs text-slate-500">{issueDateStr}</div>
                 </div>
+              </div>
 
-                <table className="w-full text-right text-sm border border-slate-200">
-                  <thead className="bg-slate-100 border-b border-slate-200">
-                    <tr>
-                      <th className="p-3">الخدمة / البند</th>
-                      <th className="p-3">الكمية</th>
-                      <th className="p-3">السعر</th>
-                      <th className="p-3">الإجمالي</th>
+              <div className="grid grid-cols-2 gap-4 text-sm bg-slate-50 p-4 rounded-xl border border-slate-200">
+                <div>
+                  <span className="text-slate-500">المريض: </span>
+                  <strong>{patientName}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">الطبيب: </span>
+                  <strong>{doctorName}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">الحالة: </span>
+                  <strong>{statusMeta.label}</strong>
+                </div>
+                {invoice.patient?.phone && (
+                  <div>
+                    <span className="text-slate-500">الهاتف: </span>
+                    <strong dir="ltr">{invoice.patient.phone}</strong>
+                  </div>
+                )}
+              </div>
+
+              <table className="w-full text-right text-sm border border-slate-200">
+                <thead className="bg-slate-100 border-b border-slate-200">
+                  <tr>
+                    <th className="p-3">الخدمة / البند</th>
+                    <th className="p-3">الكمية</th>
+                    <th className="p-3">السعر</th>
+                    <th className="p-3">الإجمالي</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {displayItems.map((line) => (
+                    <tr key={line.id}>
+                      <td className="p-3 font-semibold">{line.name}</td>
+                      <td className="p-3 font-mono">{line.qty}</td>
+                      <td className="p-3 font-mono" dir="ltr">
+                        {formatMoney(line.unitPrice)} EGP
+                      </td>
+                      <td className="p-3 font-mono font-bold" dir="ltr">
+                        {formatMoney(line.totalPrice)} EGP
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {displayItems.map((line) => (
-                      <tr key={line.id}>
-                        <td className="p-3 font-semibold">{line.name}</td>
-                        <td className="p-3 font-mono">{line.qty}</td>
-                        <td className="p-3 font-mono" dir="ltr">
-                          {formatMoney(line.unitPrice)} EGP
-                        </td>
-                        <td className="p-3 font-mono font-bold" dir="ltr">
-                          {formatMoney(line.totalPrice)} EGP
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                  ))}
+                </tbody>
+              </table>
 
-                <div className="border-t-2 border-slate-200 pt-4 space-y-2 text-sm max-w-xs mr-auto">
+              <div className="border-t-2 border-slate-200 pt-4 space-y-2 text-sm max-w-xs mr-auto">
+                <div className="flex justify-between">
+                  <span>الإجمالي الفرعي:</span>
+                  <span className="font-mono" dir="ltr">{formatMoney(subtotal)} EGP</span>
+                </div>
+                {discount > 0 && (
                   <div className="flex justify-between">
-                    <span>الإجمالي الفرعي:</span>
-                    <span className="font-mono" dir="ltr">{formatMoney(subtotal)} EGP</span>
+                    <span>الخصم:</span>
+                    <span className="font-mono" dir="ltr">-{formatMoney(discount)} EGP</span>
                   </div>
-                  {discount > 0 && (
-                    <div className="flex justify-between">
-                      <span>الخصم:</span>
-                      <span className="font-mono" dir="ltr">-{formatMoney(discount)} EGP</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between">
-                    <span>الضريبة ({taxPct}%):</span>
-                    <span className="font-mono" dir="ltr">{formatMoney(tax)} EGP</span>
-                  </div>
-                  <div className="flex justify-between text-base font-black border-t border-slate-300 pt-2">
-                    <span>الإجمالي:</span>
-                    <span className="font-mono" dir="ltr">{formatMoney(total)} EGP</span>
-                  </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>المدفوع:</span>
-                    <span className="font-mono" dir="ltr">{formatMoney(paid)} EGP</span>
-                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span>الضريبة ({taxPct}%):</span>
+                  <span className="font-mono" dir="ltr">{formatMoney(tax)} EGP</span>
+                </div>
+                <div className="flex justify-between text-base font-black border-t border-slate-300 pt-2">
+                  <span>الإجمالي:</span>
+                  <span className="font-mono" dir="ltr">{formatMoney(total)} EGP</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>المدفوع:</span>
+                  <span className="font-mono" dir="ltr">{formatMoney(paid)} EGP</span>
                 </div>
               </div>
-            ) : (
-              <div className="max-w-2xl mx-auto space-y-6 border border-slate-300 rounded-2xl p-8 min-h-[750px] flex flex-col">
-                <div className="flex items-center justify-between border-b-2 border-slate-800 pb-4">
-                  <div>
-                    <h1 className="text-2xl font-black text-slate-900">المركز الطبي المتكامل</h1>
-                    <p className="text-xs text-slate-500 mt-1">روشتة طبية / Prescription</p>
-                  </div>
-                  <div className="text-left text-xs space-y-0.5">
-                    <div className="font-bold text-sm">{doctorName}</div>
-                    {specialtyName && <div className="text-slate-500">{specialtyName}</div>}
-                    <div className="font-mono text-slate-500">{issueDateStr}</div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 text-sm bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-                  <div>
-                    <span className="text-slate-500">اسم المريض: </span>
-                    <strong>{patientName}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">رقم الفاتورة: </span>
-                    <strong className="font-mono">{invoice.invoiceNumber || invoice.id}</strong>
-                  </div>
-                </div>
-
-                <div className="flex-1 pt-4 space-y-3">
-                  <div className="text-3xl font-serif font-black text-slate-700" dir="ltr">
-                    Rx /
-                  </div>
-                  <div className="border-t border-dashed border-slate-300 pt-6 space-y-8">
-                    <div className="border-b border-dotted border-slate-300 h-8" />
-                    <div className="border-b border-dotted border-slate-300 h-8" />
-                    <div className="border-b border-dotted border-slate-300 h-8" />
-                    <div className="border-b border-dotted border-slate-300 h-8" />
-                    <div className="border-b border-dotted border-slate-300 h-8" />
-                  </div>
-                </div>
-
-                <div className="border-t border-slate-200 pt-4 flex items-center justify-between text-xs text-slate-500">
-                  <span>توقيع الطبيب: ______________________</span>
-                  <span>نتمنى لكم الشفاء العاجل</span>
-                </div>
-              </div>
-            )}
+            </div>
           </div>,
           document.body
         )}
+
+      {/* A5 Prescription + Integrated Invoice Modal */}
+      {showRxModal && (
+        <PrescriptionPrintModal
+          isOpen={showRxModal}
+          onClose={() => setShowRxModal(false)}
+          profile={centerSettings?.profile}
+          printTemplates={centerSettings?.printTemplates}
+          currencyCode={centerSettings?.numbering.currency || "EGP"}
+          initialIncludeInvoice={true}
+          data={
+            {
+              visitDate: issueDateStr,
+              referenceCode: invoice.invoiceNumber || invoice.id,
+              doctorName,
+              specialtyName,
+              patientName,
+              patientFileNumber: invoice.patient?.fileNumber || "",
+              patientPhone: invoice.patient?.phone || "",
+              medications: [],
+              invoice: {
+                id: invoice.id,
+                invoiceNumber: invoice.invoiceNumber || invoice.id,
+                issueDate: issueDateStr,
+                status,
+                subtotal,
+                discount,
+                tax,
+                totalAmount: total,
+                paidAmount: paid,
+                items: displayItems.map((l) => ({
+                  id: l.id,
+                  name: l.name,
+                  quantity: l.qty,
+                  unitPrice: l.unitPrice,
+                  totalPrice: l.totalPrice,
+                })),
+              },
+            } as PrescriptionSheetData
+          }
+        />
+      )}
     </>
   );
 }

@@ -135,9 +135,9 @@ export default function RootLayout({
       className={`${inter.variable} ${notoSansArabic.variable} ${notoSans.variable} ${cairo.variable} ${tajawal.variable} ${almarai.variable} ${ibmPlexArabic.variable} ${readexPro.variable} ${montserrat.variable} ${jetbrainsMono.variable}`}
     >
       <body suppressHydrationWarning className="bg-slate-50 text-slate-900 antialiased">
+        {children}
         <AppearanceProvider />
         <PWABootstrap />
-        {children}
       </body>
     </html>
   );

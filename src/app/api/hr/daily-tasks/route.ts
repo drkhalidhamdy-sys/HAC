@@ -17,6 +17,7 @@ import {
 import { loadHrDailyTasksPayload } from '@/lib/hr-daily-tasks-server';
 import { getCurrentYearMonth, sanitizePointsValue } from '@/lib/hr-points';
 import {
+  awardManagerConfirmationPointsIfEligible,
   removePointTransactionByKey,
   syncPointTransaction,
 } from '@/lib/hr-points-server';
@@ -492,6 +493,11 @@ export async function PATCH(req: Request) {
 
     // Sync employee points ledger for this daily task (only when COMPLETED/confirmed)
     const taskPts = Number(updated.points || 0);
+    const taskMonth =
+      updated.taskDate && /^\d{4}-\d{2}/.test(updated.taskDate)
+        ? updated.taskDate.slice(0, 7)
+        : getCurrentYearMonth();
+
     if (
       updated.taskKind !== 'MANAGER_CONFIRMATION' &&
       updated.status === 'COMPLETED' &&
@@ -499,23 +505,53 @@ export async function PATCH(req: Request) {
     ) {
       const recipientId = updated.completedById || updated.assignedToId;
       if (recipientId) {
-        const month =
-          updated.taskDate && /^\d{4}-\d{2}/.test(updated.taskDate)
-            ? updated.taskDate.slice(0, 7)
-            : getCurrentYearMonth();
         await syncPointTransaction({
           employeeId: recipientId,
           sourceType: 'DAILY_TASK',
           sourceKey: `daily_task:${updated.id}`,
           title: `إنجاز مهمة يومية: ${updated.title}`,
           points: taskPts,
-          month,
+          month: taskMonth,
           notes: 'مؤكدة من المدير المباشر',
           createdById: auth.dbUser.id,
         });
       }
     } else if (updated.taskKind !== 'MANAGER_CONFIRMATION') {
       await removePointTransactionByKey(`daily_task:${updated.id}`);
+    }
+
+    // Sync Direct Manager confirmation points when confirmed/reopened via HR Daily Tasks
+    if (updated.taskKind !== 'MANAGER_CONFIRMATION') {
+      if (updated.status === 'COMPLETED') {
+        const executedById = updated.completedById || updated.assignedToId;
+        if (
+          updated.directManagerId &&
+          updated.directManagerId === auth.dbUser.id &&
+          executedById !== auth.dbUser.id
+        ) {
+          let empName = '';
+          if (executedById) {
+            const [empRow] = await db
+              .select({ fullName: users.fullName })
+              .from(users)
+              .where(eq(users.id, executedById))
+              .limit(1);
+            empName = empRow?.fullName || '';
+          }
+          await awardManagerConfirmationPointsIfEligible({
+            sourceKey: `manager_confirm:daily_task:${updated.id}`,
+            managerId: auth.dbUser.id,
+            taskTitle: updated.title,
+            employeeName: empName,
+            month: taskMonth,
+            createdById: auth.dbUser.id,
+          });
+        }
+      } else {
+        await removePointTransactionByKey(
+          `manager_confirm:daily_task:${updated.id}`
+        );
+      }
     }
 
     await logAudit({
@@ -592,6 +628,7 @@ export async function DELETE(req: Request) {
 
     await db.delete(hrDailyTasks).where(eq(hrDailyTasks.id, id));
     await removePointTransactionByKey(`daily_task:${id}`);
+    await removePointTransactionByKey(`manager_confirm:daily_task:${id}`);
 
     await logDeletion({
       userId: auth.dbUser.id,

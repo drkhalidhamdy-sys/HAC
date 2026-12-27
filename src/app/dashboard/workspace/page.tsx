@@ -695,6 +695,8 @@ export default function WorkspaceHubPage() {
                   <PastelKpiCard
                     label={def.title}
                     value={live?.value ?? "—"}
+                    meta={id === "my_salary" ? live?.meta : undefined}
+                    subtitle={id === "my_salary" ? live?.subtitle : undefined}
                     tone={def.tone}
                     icon={Icon}
                     dir={live?.dir || "rtl"}
@@ -707,99 +709,6 @@ export default function WorkspaceHubPage() {
           </div>
         )}
       </section>
-
-      {/* Quick Navigation Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
-        <Link
-          href="/dashboard/workspace/my-tasks"
-          className="bg-white px-4 py-4 rounded-2xl border border-slate-200 hover:border-[#0284c7] transition flex items-center justify-between gap-3 group"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-sky-50 text-[#0284c7] flex items-center justify-center shrink-0">
-              <CheckSquare className="w-4.5 h-4.5" />
-            </div>
-            <div className="font-bold text-slate-900 text-sm truncate">
-              مهامي الوظيفية ({assignedDuties.length + assignedSpecialCount + personalTasks.length})
-            </div>
-          </div>
-          <ArrowLeft className="w-4 h-4 text-slate-400 group-hover:text-[#0284c7] shrink-0 transition" />
-        </Link>
-
-        <Link
-          href="/dashboard/workspace/google-tasks"
-          className="bg-white px-4 py-4 rounded-2xl border border-slate-200 hover:border-[#0284c7] transition flex items-center justify-between gap-3 group"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-              <ListTodo className="w-4.5 h-4.5" />
-            </div>
-            <div className="font-bold text-slate-900 text-sm truncate">
-              مهام Google Tasks
-            </div>
-          </div>
-          <ArrowLeft className="w-4 h-4 text-slate-400 group-hover:text-[#0284c7] shrink-0 transition" />
-        </Link>
-
-        <Link
-          href="/dashboard/workspace/microsoft-todo"
-          className="bg-white px-4 py-4 rounded-2xl border border-slate-200 hover:border-[#0284c7] transition flex items-center justify-between gap-3 group"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-              <ListChecks className="w-4.5 h-4.5" />
-            </div>
-            <div className="font-bold text-slate-900 text-sm truncate">
-              Microsoft To Do
-            </div>
-          </div>
-          <ArrowLeft className="w-4 h-4 text-slate-400 group-hover:text-[#0284c7] shrink-0 transition" />
-        </Link>
-
-        <Link
-          href="/dashboard/workspace/my-requests"
-          className="bg-white px-4 py-4 rounded-2xl border border-slate-200 hover:border-[#0284c7] transition flex items-center justify-between gap-3 group"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-              <FilePlus2 className="w-4.5 h-4.5" />
-            </div>
-            <div className="font-bold text-slate-900 text-sm truncate">
-              طلباتي
-            </div>
-          </div>
-          <ArrowLeft className="w-4 h-4 text-slate-400 group-hover:text-[#0284c7] shrink-0 transition" />
-        </Link>
-
-        <Link
-          href="/dashboard/management/announcements"
-          className="bg-white px-4 py-4 rounded-2xl border border-slate-200 hover:border-[#0284c7] transition flex items-center justify-between gap-3 group"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-              <Megaphone className="w-4.5 h-4.5" />
-            </div>
-            <div className="font-bold text-slate-900 text-sm truncate">
-              التعميمات الإدارية
-            </div>
-          </div>
-          <ArrowLeft className="w-4 h-4 text-slate-400 group-hover:text-[#0284c7] shrink-0 transition" />
-        </Link>
-
-        <Link
-          href="/dashboard/workspace/notes"
-          className="bg-white px-4 py-4 rounded-2xl border border-slate-200 hover:border-[#0284c7] transition flex items-center justify-between gap-3 group"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-              <StickyNote className="w-4.5 h-4.5" />
-            </div>
-            <div className="font-bold text-slate-900 text-sm truncate">
-              مفكرتي وملاحظاتي
-            </div>
-          </div>
-          <ArrowLeft className="w-4 h-4 text-slate-400 group-hover:text-[#0284c7] shrink-0 transition" />
-        </Link>
-      </div>
 
       {/* Auto-Created Direct Manager Confirmation Tasks */}
       {pendingManagerConfirmations.length > 0 && (

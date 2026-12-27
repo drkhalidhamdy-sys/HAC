@@ -36,7 +36,11 @@ import {
 import { requireApiAuth } from '@/lib/api-auth';
 import { sanitizeAnnouncements } from '@/lib/announcements';
 import { doesHrDailyTaskApplyToUser } from '@/lib/hr-daily-tasks';
-import { getCurrentYearMonth, roundPoints } from '@/lib/hr-points';
+import {
+  getCurrentYearMonth,
+  getPointsBonusMarker,
+  roundPoints,
+} from '@/lib/hr-points';
 import { loadHrPointsConfig } from '@/lib/hr-points-server';
 import {
   doesJobApplyToUser,
@@ -266,6 +270,7 @@ export async function GET(req: Request) {
     let mySalaryPaidMonth = 0;
 
     for (const exp of monthExpensesRows) {
+      if (!isSameMonth(exp.expenseDate || exp.createdAt, currentMonth)) continue;
       const amt = Number(exp.amount || 0);
       if (matchesEmployeeAdvanceOrSalary(exp.description, 'HR_ADVANCE', userIdentifiers)) {
         myAdvancesTotal += amt;
@@ -274,17 +279,32 @@ export async function GET(req: Request) {
         mySalaryPaidMonth += amt;
       }
     }
+    myAdvancesTotal = Number(myAdvancesTotal.toFixed(2));
+    mySalaryPaidMonth = Number(mySalaryPaidMonth.toFixed(2));
 
+    const pointsBonusMarker = getPointsBonusMarker(currentMonth);
     let myBonuses = 0;
+    let myRegularBonuses = 0;
+    let myPostedPointsBonus = 0;
     let myDeductions = 0;
     for (const inc of myIncentiveRows) {
+      if (inc.status !== 'APPROVED' && inc.status !== 'APPLIED') continue;
       const amt = Number(inc.amount || 0);
       if (inc.type === 'PENALTY' || inc.type === 'DEDUCTION') {
         myDeductions += amt;
       } else {
         myBonuses += amt;
+        if ((inc.notes || '').includes(pointsBonusMarker)) {
+          myPostedPointsBonus += amt;
+        } else {
+          myRegularBonuses += amt;
+        }
       }
     }
+    myBonuses = Number(myBonuses.toFixed(2));
+    myRegularBonuses = Number(myRegularBonuses.toFixed(2));
+    myPostedPointsBonus = Number(myPostedPointsBonus.toFixed(2));
+    myDeductions = Number(myDeductions.toFixed(2));
     const netIncentives = Number((myBonuses - myDeductions).toFixed(2));
 
     let myTotalPoints = 0;
@@ -299,10 +319,17 @@ export async function GET(req: Request) {
         myTaskPoints = roundPoints(myTaskPoints + p);
       }
     }
-    const pointsEstimatedEgp = Math.max(
-      0,
-      roundPoints(myTotalPoints * pointsConfig.pointValueEgp)
-    );
+    const pointsSignedEgp = pointsConfig.enabled
+      ? roundPoints(myTotalPoints * pointsConfig.pointValueEgp)
+      : 0;
+    const pointsEstimatedEgp = Math.max(0, pointsSignedEgp);
+
+    // Avoid double-counting points when already posted into hrIncentives
+    const effectivePointsEgp = pointsConfig.enabled
+      ? myTotalPoints !== 0
+        ? pointsSignedEgp
+        : myPostedPointsBonus
+      : myPostedPointsBonus;
 
     let attendanceDays = 0;
     let lateDays = 0;
@@ -351,24 +378,54 @@ export async function GET(req: Request) {
         })
     ).length;
 
-    const estimatedNetSalary = Math.max(
-      0,
-      Number((baseSalary + netIncentives - myAdvancesTotal).toFixed(2))
+    const netSalaryAfterAdjustments = Number(
+      (
+        baseSalary +
+        myRegularBonuses +
+        effectivePointsEgp -
+        myDeductions -
+        myAdvancesTotal
+      ).toFixed(2)
     );
+
+    const hasSalaryAdjustments =
+      myRegularBonuses !== 0 ||
+      effectivePointsEgp !== 0 ||
+      myDeductions !== 0 ||
+      myAdvancesTotal !== 0;
+
+    const salaryBreakdownParts: string[] = [];
+    if (baseSalary > 0 || hasSalaryAdjustments) {
+      salaryBreakdownParts.push(`أساسي ${formatInt(baseSalary)}`);
+      if (myRegularBonuses > 0) {
+        salaryBreakdownParts.push(`+حوافز ${formatInt(myRegularBonuses)}`);
+      }
+      if (effectivePointsEgp > 0) {
+        salaryBreakdownParts.push(`+نقاط ${formatInt(effectivePointsEgp)}`);
+      } else if (effectivePointsEgp < 0) {
+        salaryBreakdownParts.push(`-نقاط ${formatInt(Math.abs(effectivePointsEgp))}`);
+      }
+      if (myAdvancesTotal > 0) {
+        salaryBreakdownParts.push(`-سلف ${formatInt(myAdvancesTotal)}`);
+      }
+      if (myDeductions > 0) {
+        salaryBreakdownParts.push(`-خصومات ${formatInt(myDeductions)}`);
+      }
+    }
 
     cardsData['my_salary'] = {
       id: 'my_salary',
-      value: formatMoney(baseSalary, currencyLabel),
+      value: formatMoney(netSalaryAfterAdjustments, currencyLabel),
       meta:
         mySalaryPaidMonth > 0
           ? `تم صرف ${formatMoney(mySalaryPaidMonth, currencyLabel)} هذا الشهر`
-          : baseSalary > 0
-            ? `الصافي المتوقع: ${formatMoney(estimatedNetSalary, currencyLabel)}`
-            : undefined,
+          : undefined,
       subtitle:
-        baseSalary > 0
-          ? `الراتب الأساسي الشهري · ${currentMonth}`
-          : 'لم يتم تحديد راتب أساسي بملفك بعد',
+        hasSalaryAdjustments
+          ? salaryBreakdownParts.join(' · ')
+          : baseSalary > 0
+            ? `صافي المرتب الشهري · ${currentMonth}`
+            : 'لم يتم تحديد راتب أساسي بملفك بعد',
       dir: 'ltr',
     };
 
@@ -387,9 +444,11 @@ export async function GET(req: Request) {
       id: 'my_points',
       value: `${myTotalPoints.toLocaleString('en-US')} نقطة`,
       meta:
-        pointsConfig.enabled && pointsEstimatedEgp > 0
-          ? `≈ ${formatMoney(pointsEstimatedEgp, currencyLabel)}`
-          : `مهام: ${myTaskPoints} · فواتير: ${myInvoicePoints}`,
+        pointsConfig.enabled && pointsSignedEgp !== 0
+          ? `≈ ${pointsSignedEgp > 0 ? '+' : ''}${formatMoney(pointsSignedEgp, currencyLabel)}`
+          : pointsConfig.enabled && pointsEstimatedEgp > 0
+            ? `≈ ${formatMoney(pointsEstimatedEgp, currencyLabel)}`
+            : `مهام: ${myTaskPoints} · فواتير: ${myInvoicePoints}`,
       subtitle: `نقاط الحافز لشهر ${currentMonth}`,
       dir: 'rtl',
     };

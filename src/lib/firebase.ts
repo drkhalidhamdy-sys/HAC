@@ -61,6 +61,7 @@ function notifyWorkspaceTokenListeners() {
 }
 
 export function setWorkspaceAccessToken(token: string | null) {
+  if (cachedWorkspaceAccessToken === token) return;
   cachedWorkspaceAccessToken = token;
   notifyWorkspaceTokenListeners();
 }
@@ -70,6 +71,7 @@ export function getWorkspaceAccessToken(): string | null {
 }
 
 export function clearWorkspaceAccessToken() {
+  if (cachedWorkspaceAccessToken === null) return;
   cachedWorkspaceAccessToken = null;
   notifyWorkspaceTokenListeners();
 }
@@ -96,8 +98,10 @@ export function initGoogleWorkspaceAuth(
         onAuthFailure?.();
       }
     } else {
-      cachedWorkspaceAccessToken = null;
-      notifyWorkspaceTokenListeners();
+      if (cachedWorkspaceAccessToken !== null) {
+        cachedWorkspaceAccessToken = null;
+        notifyWorkspaceTokenListeners();
+      }
       onAuthFailure?.();
     }
   });
@@ -141,7 +145,24 @@ type AuthListener = (user: AnyAuthUser) => void;
 let currentLocalUser: LocalClientAuthUser | null = null;
 const localListeners = new Set<AuthListener>();
 
+function getAuthUserKey(user: AnyAuthUser): string {
+  if (!user) return 'NONE';
+  const isLocal = 'isLocal' in user && Boolean(user.isLocal);
+  return `${isLocal ? 'local' : 'fb'}:${user.uid}`;
+}
+
 export function setLocalSessionUser(user: LocalClientAuthUser | null) {
+  const unchanged =
+    (currentLocalUser === null && user === null) ||
+    (currentLocalUser !== null &&
+      user !== null &&
+      currentLocalUser.uid === user.uid &&
+      currentLocalUser.email === user.email &&
+      currentLocalUser.displayName === user.displayName &&
+      currentLocalUser.isLocal === user.isLocal);
+
+  if (unchanged) return;
+
   currentLocalUser = user;
   for (const listener of localListeners) {
     try {
@@ -162,29 +183,41 @@ export function getLocalSessionUser(): LocalClientAuthUser | null {
  */
 export function onAnyAuthStateChanged(callback: AuthListener): () => void {
   let latestFirebaseUser: User | null = auth.currentUser;
+  let hasNotified = false;
+  let lastNotifiedKey = '';
 
-  const notify = () => {
-    callback(latestFirebaseUser || currentLocalUser);
+  const emitIfChanged = (nextUser: AnyAuthUser) => {
+    const nextKey = getAuthUserKey(nextUser);
+    if (hasNotified && nextKey === lastNotifiedKey) {
+      return;
+    }
+    hasNotified = true;
+    lastNotifiedKey = nextKey;
+    callback(nextUser);
   };
 
-  localListeners.add(callback);
+  const handleLocalChange: AuthListener = () => {
+    emitIfChanged(latestFirebaseUser || currentLocalUser);
+  };
+
+  localListeners.add(handleLocalChange);
 
   const unsubFirebase = onAuthStateChanged(auth, (fbUser) => {
     latestFirebaseUser = fbUser;
-    if (!fbUser) {
+    if (!fbUser && cachedWorkspaceAccessToken !== null) {
       cachedWorkspaceAccessToken = null;
       notifyWorkspaceTokenListeners();
     }
-    notify();
+    emitIfChanged(latestFirebaseUser || currentLocalUser);
   });
 
   // Immediately deliver active local session if already established
   if (currentLocalUser && !latestFirebaseUser) {
-    callback(currentLocalUser);
+    emitIfChanged(currentLocalUser);
   }
 
   return () => {
-    localListeners.delete(callback);
+    localListeners.delete(handleLocalChange);
     unsubFirebase();
   };
 }

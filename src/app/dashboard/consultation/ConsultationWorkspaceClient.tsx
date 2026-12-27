@@ -43,6 +43,12 @@ import CrossSpecialtyFilesPanel, {
   MedicalEntryRecordItem,
   SpecialtySummaryItem,
 } from './CrossSpecialtyFilesPanel';
+import type { UnifiedCenterSettings } from '@/lib/center-settings';
+import PrescriptionPrintModal from '@/components/prescription/PrescriptionPrintModal';
+import type {
+  PrescriptionEmbeddedInvoice,
+  PrescriptionSheetData,
+} from '@/components/prescription/PrescriptionA5Sheet';
 
 interface QueueAppointment {
   id: string;
@@ -110,6 +116,7 @@ interface ClinicalBundle {
   consultations: ConsultationRecordItem[];
   medicalEntries: MedicalEntryRecordItem[];
   specialtySummaries: SpecialtySummaryItem[];
+  invoices?: (PrescriptionEmbeddedInvoice & { appointmentId?: string | null })[];
 }
 
 interface ConsultationBootstrapResponse {
@@ -126,6 +133,7 @@ interface ConsultationBootstrapResponse {
   specialties: SpecialtyOption[];
   doctors: DoctorOption[];
   services: ServiceOption[];
+  centerSettings?: UnifiedCenterSettings;
   clinicalBundle: ClinicalBundle | null;
 }
 
@@ -198,6 +206,7 @@ export default function ConsultationWorkspaceClient({
   const [complaint, setComplaint] = useState('');
   const [diagnosis, setDiagnosis] = useState('');
   const [notes, setNotes] = useState('');
+  const [nextVisit, setNextVisit] = useState('');
   const [specialtyData, setSpecialtyData] = useState<Record<string, unknown>>({});
   const [meds, setMeds] = useState<{ name: string; dose: string; duration: string }[]>([]);
   const [newMed, setNewMed] = useState({ name: '', dose: '', duration: '' });
@@ -212,6 +221,7 @@ export default function ConsultationWorkspaceClient({
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
   const [markCompleted, setMarkCompleted] = useState(true);
   const [savingVisit, setSavingVisit] = useState(false);
+  const [showRxPrintModal, setShowRxPrintModal] = useState(false);
   const [visitBanner, setVisitBanner] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -273,6 +283,7 @@ export default function ConsultationWorkspaceClient({
         setComplaint(existingForApt.complaint || '');
         setDiagnosis(existingForApt.diagnosis || '');
         setNotes(existingForApt.notes || '');
+        setNextVisit(String(existingForApt.specialtyData?.nextVisit || ''));
         setSpecialtyData(existingForApt.specialtyData || {});
         setMeds(existingForApt.prescription || []);
       } else {
@@ -289,6 +300,7 @@ export default function ConsultationWorkspaceClient({
         setComplaint('');
         setDiagnosis('');
         setNotes('');
+        setNextVisit('');
         setSpecialtyData({});
         setMeds([]);
       }
@@ -445,6 +457,7 @@ export default function ConsultationWorkspaceClient({
     setComplaint(c.complaint || '');
     setDiagnosis(c.diagnosis || '');
     setNotes(c.notes || '');
+    setNextVisit(String(c.specialtyData?.nextVisit || ''));
     setSpecialtyData(c.specialtyData || {});
     setMeds(c.prescription || []);
     setVisitBanner({
@@ -467,6 +480,7 @@ export default function ConsultationWorkspaceClient({
     setComplaint('');
     setDiagnosis('');
     setNotes('');
+    setNextVisit('');
     setSpecialtyData({});
     setMeds([]);
     setOrders([]);
@@ -524,7 +538,10 @@ export default function ConsultationWorkspaceClient({
           complaint,
           diagnosis,
           prescription: meds,
-          specialtyData,
+          specialtyData: {
+            ...specialtyData,
+            ...(nextVisit.trim() ? { nextVisit: nextVisit.trim() } : {}),
+          },
           notes,
           orders,
           selectedServiceIds: selectedServices,
@@ -825,67 +842,63 @@ export default function ConsultationWorkspaceClient({
     ? (specialtyData.selectedTeeth as string[])
     : [];
 
+  const availableRxInvoices: PrescriptionEmbeddedInvoice[] = (() => {
+    const list: PrescriptionEmbeddedInvoice[] = [...(bundle.invoices || [])];
+    if (selectedServices.length > 0 && payload?.services) {
+      const picked = payload.services.filter((s) =>
+        selectedServices.includes(s.id)
+      );
+      const draftTotal = picked.reduce((acc, s) => acc + Number(s.price || 0), 0);
+      if (picked.length > 0 && draftTotal > 0) {
+        list.unshift({
+          invoiceNumber: 'DRAFT-VISIT',
+          issueDate: new Date().toISOString().slice(0, 10),
+          status: 'UNPAID',
+          subtotal: draftTotal,
+          discount: 0,
+          tax: 0,
+          totalAmount: draftTotal,
+          paidAmount: 0,
+          items: picked.map((s) => ({
+            id: s.id,
+            name: s.name,
+            quantity: 1,
+            unitPrice: Number(s.price || 0),
+            totalPrice: Number(s.price || 0),
+          })),
+        });
+      }
+    }
+    return list;
+  })();
+
+  const prescriptionSheetData: PrescriptionSheetData = {
+    visitDate:
+      activeAppointment?.appointmentDate ||
+      new Date().toISOString().slice(0, 10),
+    referenceCode:
+      availableRxInvoices[0]?.invoiceNumber ||
+      editingConsultationId ||
+      patient.fileNumber,
+    doctorName: activeDoctorName || payload?.currentDoctor?.fullName || '',
+    specialtyName: activeSpecialtyName,
+    patientName: patient.fullName,
+    patientFileNumber: patient.fileNumber,
+    patientAge: computeAge(patient.birthDate),
+    patientGender: patient.gender,
+    patientPhone: patient.phone,
+    vitals,
+    complaint,
+    diagnosis,
+    medications: meds,
+    labOrders: orders,
+    notes,
+    nextVisit,
+    invoice: availableRxInvoices[0] || null,
+  };
+
   return (
     <div className="p-5 sm:p-6 w-full space-y-5">
-      {/* PRINT-ONLY PRESCRIPTION SHEET */}
-      <div className="hidden print:block p-8 border-2 border-slate-800 rounded-xl space-y-6 bg-white text-slate-900">
-        <div className="flex justify-between items-start border-b-2 border-slate-800 pb-4">
-          <div>
-            <h2 className="text-2xl font-bold">المركز الطبي التخصصي</h2>
-            <p className="text-sm font-semibold mt-1">
-              عيادة: {activeSpecialtyName}
-              {activeDoctorName
-                ? ` — د. ${activeDoctorName.replace(/^د\.?\s*/, '')}`
-                : ''}
-            </p>
-          </div>
-          <div className="text-left text-sm space-y-0.5">
-            <div>التاريخ: {new Date().toLocaleDateString('ar-EG')}</div>
-            <div>
-              المريض: <strong>{patient.fullName}</strong> ({patient.fileNumber})
-            </div>
-            <div>العمر: {computeAge(patient.birthDate)}</div>
-          </div>
-        </div>
-
-        {diagnosis && (
-          <div>
-            <h3 className="font-bold underline mb-1.5">التشخيص (Diagnosis):</h3>
-            <p className="whitespace-pre-wrap">{diagnosis}</p>
-          </div>
-        )}
-
-        <div>
-          <h3 className="font-bold text-xl mb-3">Rx / العلاج الموصوف:</h3>
-          {meds.length === 0 ? (
-            <p className="text-sm text-slate-500">لا توجد أدوية مسجلة.</p>
-          ) : (
-            <ul className="space-y-3">
-              {meds.map((m, idx) => (
-                <li
-                  key={idx}
-                  className="border-b border-dashed border-slate-300 pb-2 flex justify-between gap-4"
-                >
-                  <strong dir="ltr">
-                    {idx + 1}. {m.name}
-                  </strong>
-                  <span>
-                    {m.dose} {m.duration ? `(${m.duration})` : ''}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        {notes && (
-          <div className="pt-4 border-t border-slate-300 text-sm">
-            <strong>تعليمات وموعد المتابعة: </strong>
-            {notes}
-          </div>
-        )}
-      </div>
-
       {/* AUTO-LOADED FROM DOCTOR APPOINTMENT NOTIFICATION */}
       {autoLoadedBanner && activeAppointment && (
         <div className="print:hidden flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-xs font-medium">
@@ -987,11 +1000,11 @@ export default function ConsultationWorkspaceClient({
 
             <button
               type="button"
-              onClick={() => window.print()}
-              className="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={() => setShowRxPrintModal(true)}
+              className="px-3 py-2 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              طباعة الروشتة
+              طباعة الروشتة A5
             </button>
           </div>
         </div>
@@ -1593,16 +1606,29 @@ export default function ConsultationWorkspaceClient({
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  تعليمات للمريض وموعد المتابعة القادمة
-                </label>
-                <input
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="مثال: المتابعة بعد أسبوع مع إحضار التحاليل المطلوبة..."
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-teal-500"
-                />
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    تعليمات وملاحظات للمريض
+                  </label>
+                  <input
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="مثال: الراحة التامة وشرب سوائل دافئة مع إحضار التحاليل..."
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-teal-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    موعد المتابعة القادمة (اختياري)
+                  </label>
+                  <input
+                    value={nextVisit}
+                    onChange={(e) => setNextVisit(e.target.value)}
+                    placeholder="مثال: بعد أسبوع / 2026-12-30"
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-teal-500"
+                  />
+                </div>
               </div>
             </div>
 
@@ -1730,19 +1756,29 @@ export default function ConsultationWorkspaceClient({
                 </span>
               )}
 
-              <button
-                type="button"
-                disabled={savingVisit}
-                onClick={handleSaveVisit}
-                className="px-5 py-2.5 rounded-lg bg-[var(--hercules-sky,#0f766e)] hover:opacity-95 text-white text-sm font-bold inline-flex items-center gap-2 disabled:opacity-50 cursor-pointer"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                {savingVisit
-                  ? 'جاري الحفظ...'
-                  : editingConsultationId
-                  ? 'حفظ تعديلات الكشف الطبي'
-                  : 'حفظ الكشف والروشتة'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowRxPrintModal(true)}
+                  className="px-4 py-2.5 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  معاينة وطباعة الروشتة A5
+                </button>
+                <button
+                  type="button"
+                  disabled={savingVisit}
+                  onClick={handleSaveVisit}
+                  className="px-5 py-2.5 rounded-lg bg-[var(--hercules-sky,#0f766e)] hover:opacity-95 text-white text-sm font-bold inline-flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  {savingVisit
+                    ? 'جاري الحفظ...'
+                    : editingConsultationId
+                    ? 'حفظ تعديلات الكشف الطبي'
+                    : 'حفظ الكشف والروشتة'}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1902,6 +1938,17 @@ export default function ConsultationWorkspaceClient({
           </div>
         </div>
       )}
+
+      {/* A5 Prescription Preview & Print Modal (with Integrated Invoice Option) */}
+      <PrescriptionPrintModal
+        isOpen={showRxPrintModal}
+        onClose={() => setShowRxPrintModal(false)}
+        profile={payload?.centerSettings?.profile}
+        printTemplates={payload?.centerSettings?.printTemplates}
+        currencyCode={payload?.centerSettings?.numbering?.currency || 'EGP'}
+        data={prescriptionSheetData}
+        availableInvoices={availableRxInvoices}
+      />
     </div>
   );
 }

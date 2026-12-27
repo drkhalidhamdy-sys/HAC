@@ -23,6 +23,11 @@ import {
 } from 'lucide-react';
 import { getAuthHeaders, onAnyAuthStateChanged } from '@/lib/firebase';
 import {
+  gridToCsvText,
+  isExcelFileName,
+  readSpreadsheetToGrid,
+} from '@/lib/excel-import';
+import {
   buildImportTemplateCsv,
   DATA_MODULE_DEFINITIONS,
   formatBackupDateLabel,
@@ -468,6 +473,7 @@ export default function DataManagementClient({
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setFeedback(null);
     setImportPreview(null);
@@ -475,16 +481,48 @@ export default function DataManagementClient({
       showToast('error', 'حجم الملف يتجاوز الحد المسموح (10 ميجابايت)');
       return;
     }
-    const text = await file.text();
-    const isJson = file.name.toLowerCase().endsWith('.json');
-    setImportFileName(file.name);
-    setImportFileText(text);
-    setImportFileFormat(isJson ? 'json' : 'csv');
+
+    try {
+      if (isExcelFileName(file.name)) {
+        const { rows, sheetName } = await readSpreadsheetToGrid(file, 5000);
+        const csvText = gridToCsvText(rows);
+        setImportFileName(file.name);
+        setImportFileText(csvText);
+        setImportFileFormat('csv');
+        const dataRowCount = Math.max(0, rows.length - 1);
+        showToast(
+          'success',
+          `تمت قراءة ملف الإكسيل بنجاح${sheetName ? ` (${sheetName})` : ''}: ${dataRowCount} صف جاهز للفحص والمعاينة`
+        );
+        return;
+      }
+
+      const buf = await file.arrayBuffer();
+      let text = new TextDecoder('utf-8').decode(buf);
+      if (text.includes('\uFFFD')) {
+        try {
+          text = new TextDecoder('windows-1256').decode(buf);
+        } catch {
+          // Keep UTF-8 text if windows-1256 decoder is unavailable
+        }
+      }
+      const isJson = file.name.toLowerCase().endsWith('.json');
+      setImportFileName(file.name);
+      setImportFileText(text);
+      setImportFileFormat(isJson ? 'json' : 'csv');
+    } catch (err) {
+      setImportFileName('');
+      setImportFileText('');
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'تعذر قراءة الملف المحدد'
+      );
+    }
   };
 
   const handleRunImport = async (dryRun: boolean) => {
     if (!importFileText.trim()) {
-      showToast('error', 'يرجى اختيار ملف CSV أو JSON أولاً');
+      showToast('error', 'يرجى اختيار ملف Excel أو CSV أو JSON أولاً');
       return;
     }
     setBusyAction(dryRun ? 'import:preview' : 'import:commit');
@@ -1268,12 +1306,12 @@ export default function DataManagementClient({
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    3. ملف البيانات (CSV أو JSON)
+                    3. ملف البيانات (Excel / CSV / JSON)
                   </label>
                   <input
                     ref={importInputRef}
                     type="file"
-                    accept=".csv,.json,text/csv,application/json"
+                    accept=".xlsx,.xls,.csv,.json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,application/json"
                     onChange={handleSelectImportFile}
                     className="hidden"
                   />
@@ -1284,7 +1322,7 @@ export default function DataManagementClient({
                   >
                     <Upload className="w-4 h-4 shrink-0 text-[#0284c7]" />
                     <span className="truncate">
-                      {importFileName || 'اختر ملف CSV أو JSON من جهازك'}
+                      {importFileName || 'اختر ملف Excel (.xlsx) أو CSV أو JSON'}
                     </span>
                   </button>
                 </div>
@@ -1293,7 +1331,7 @@ export default function DataManagementClient({
               {/* Column Requirements Helper */}
               <div className="bg-slate-50 rounded-xl p-4 text-xs text-slate-600 space-y-1.5">
                 <div className="font-bold text-slate-800">
-                  الأعمدة المدعومة لقسم {selectedImportDef.label} (يقبل العناوين بالعربية أو الإنجليزية):
+                  الأعمدة المدعومة لقسم {selectedImportDef.label} (يقبل العناوين والأرقام بالعربية أو الإنجليزية):
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   {selectedImportDef.columns.map((c, idx) => (

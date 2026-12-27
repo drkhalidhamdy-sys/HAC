@@ -27,6 +27,11 @@ import {
   X,
 } from 'lucide-react';
 import { getAuthHeaders } from '@/lib/firebase';
+import {
+  gridToBiometricLogText,
+  isExcelFileName,
+  readSpreadsheetToGrid,
+} from '@/lib/excel-import';
 
 interface DailyAttendanceRow {
   employeeId: string;
@@ -426,11 +431,38 @@ export default function AttendanceClient() {
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    setImportFileName(file.name);
-    const text = await file.text();
-    setImportContent(text);
+    setFeedback(null);
     setImportPreview(null);
+
+    try {
+      if (isExcelFileName(file.name)) {
+        const { rows, sheetName } = await readSpreadsheetToGrid(file, 10000);
+        const logText = gridToBiometricLogText(rows);
+        if (!logText.trim()) {
+          throw new Error('لم يتم العثور على حركات حضور صالحة داخل ملف الإكسيل');
+        }
+        setImportFileName(file.name);
+        setImportContent(logText);
+        setFeedback({
+          type: 'success',
+          text: `تمت قراءة ملف الإكسيل${sheetName ? ` (${sheetName})` : ''} وتحويل الأرقام العربية تلقائياً — اضغط "معاينة ومطابقة الموظفين" للمراجعة`,
+        });
+        return;
+      }
+
+      setImportFileName(file.name);
+      const text = await file.text();
+      setImportContent(text);
+    } catch (err) {
+      setImportFileName('');
+      setImportContent('');
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'تعذر قراءة ملف البصمة',
+      });
+    }
   };
 
   const handleLoadSampleLog = () => {
@@ -1033,14 +1065,14 @@ export default function AttendanceClient() {
             <label className="border-2 border-dashed border-slate-300 hover:border-teal-500 rounded-2xl p-6 flex flex-col items-center justify-center text-center gap-2 cursor-pointer transition bg-slate-50/50">
               <Upload className="w-8 h-8 text-teal-600" />
               <div className="font-bold text-slate-800">
-                {importFileName || 'اختر ملف البصمة (.dat / .txt / .csv)'}
+                {importFileName || 'اختر ملف البصمة (.xlsx / .xls / .dat / .txt / .csv)'}
               </div>
               <div className="text-[11px] text-slate-500">
-                الحد الأقصى 2 ميجابايت — يمكنك إعادة رفع نفس الملف بأمان بدون تكرار
+                يدعم ملفات Excel والأرقام العربية تلقائياً — يمكنك إعادة رفع نفس الملف بأمان بدون تكرار
               </div>
               <input
                 type="file"
-                accept=".dat,.txt,.csv,.log"
+                accept=".xlsx,.xls,.dat,.txt,.csv,.log,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
                 onChange={handleFileChange}
                 className="hidden"
               />

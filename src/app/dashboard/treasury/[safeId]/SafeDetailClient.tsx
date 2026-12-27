@@ -13,6 +13,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  FileBarChart2,
   Filter,
   Lock,
   Pencil,
@@ -35,6 +36,7 @@ import {
   type SafeTypeCode,
   type TransferKind,
 } from "@/lib/safes";
+import { formatCompactTreasuryNote } from "@/lib/inventory-types";
 
 interface SafeRecord {
   id: string;
@@ -56,6 +58,9 @@ interface SafeTransactionRow {
   balanceAfter: number;
   referenceId?: string | null;
   notes?: string | null;
+  isRegistered?: boolean;
+  registeredAt?: string | null;
+  registeredByName?: string | null;
   createdAt: string;
   userName?: string | null;
 }
@@ -137,8 +142,17 @@ export default function SafeDetailClient({
   const [typeFilter, setTypeFilter] = useState<
     "ALL" | "IN" | "OUT" | "EXTERNAL_DEPOSIT" | "EXPENSE" | "TRANSFER"
   >("ALL");
+  const [registrationFilter, setRegistrationFilter] = useState<
+    "ALL" | "REGISTERED" | "UNREGISTERED"
+  >("ALL");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+
+  // Irreversible "تم التسجيل" local overlay & busy state
+  const [registeredOverrides, setRegisteredOverrides] = useState<
+    Record<string, { registeredAt: string; registeredByName: string }>
+  >({});
+  const [registeringTxId, setRegisteringTxId] = useState<string | null>(null);
 
   // Modal fields
   const [depositAmount, setDepositAmount] = useState("");
@@ -212,10 +226,63 @@ export default function SafeDetailClient({
     return { totalIn, totalOut, inCount, outCount };
   }, [transactions]);
 
+  const handleMarkRegistered = async (tx: SafeTransactionRow) => {
+    const alreadyDone = Boolean(tx.isRegistered || registeredOverrides[tx.id]);
+    if (alreadyDone || registeringTxId === tx.id) return;
+
+    setRegisteringTxId(tx.id);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/finance/treasury-tx", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({
+          transactionId: tx.id,
+          safeId: safe.id,
+          isRegistered: true,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (data?.alreadyRegistered) {
+          setRegisteredOverrides((prev) => ({
+            ...prev,
+            [tx.id]: {
+              registeredAt: new Date().toISOString(),
+              registeredByName: "",
+            },
+          }));
+          router.refresh();
+          return;
+        }
+        showFeedback("error", data?.error || "تعذر حفظ علامة تم التسجيل");
+        return;
+      }
+
+      setRegisteredOverrides((prev) => ({
+        ...prev,
+        [tx.id]: {
+          registeredAt:
+            data?.transaction?.registeredAt || new Date().toISOString(),
+          registeredByName: data?.transaction?.registeredByName || "",
+        },
+      }));
+      showFeedback("success", "تم وضع علامة «تم التسجيل» بنجاح (نهائي)");
+      router.refresh();
+    } catch {
+      showFeedback("error", "حدث خطأ أثناء الاتصال بالخادم");
+    } finally {
+      setRegisteringTxId(null);
+    }
+  };
+
   const filteredTransactions = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return transactions.filter((tx) => {
       const meta = getSafeTxMeta(tx.type);
+      const isReg = Boolean(tx.isRegistered || registeredOverrides[tx.id]);
+      if (registrationFilter === "REGISTERED" && !isReg) return false;
+      if (registrationFilter === "UNREGISTERED" && isReg) return false;
       if (typeFilter === "IN" && !meta.isInflow) return false;
       if (typeFilter === "OUT" && meta.isInflow) return false;
       if (typeFilter === "EXTERNAL_DEPOSIT" && tx.type !== "EXTERNAL_DEPOSIT") return false;
@@ -245,7 +312,15 @@ export default function SafeDetailClient({
         meta.label.toLowerCase().includes(q)
       );
     });
-  }, [transactions, searchTerm, typeFilter, fromDate, toDate]);
+  }, [
+    transactions,
+    registeredOverrides,
+    searchTerm,
+    typeFilter,
+    registrationFilter,
+    fromDate,
+    toDate,
+  ]);
 
   const latestClosing = closings[0] || null;
 
@@ -608,6 +683,14 @@ export default function SafeDetailClient({
 
           {/* In-page safe action buttons */}
           <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <Link
+              href={`/dashboard/reports/treasury?mode=safe&id=${encodeURIComponent(safe.id)}`}
+              className="px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
+            >
+              <FileBarChart2 className="w-4 h-4" />
+              تقرير الخزينة
+            </Link>
+
             <button
               type="button"
               disabled={!safe.isActive}
@@ -871,6 +954,17 @@ export default function SafeDetailClient({
                 <option value="EXPENSE">مصروفات</option>
                 <option value="TRANSFER">تحويلات بين الخزائن</option>
               </select>
+
+              <select
+                aria-label="تصفية حسب حالة التسجيل"
+                value={registrationFilter}
+                onChange={(e) => setRegistrationFilter(e.target.value as any)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 focus:outline-none focus:border-[#0284c7]"
+              >
+                <option value="ALL">الكل (التسجيل)</option>
+                <option value="REGISTERED">تم التسجيل فقط</option>
+                <option value="UNREGISTERED">غير مسجل بعد</option>
+              </select>
             </div>
 
             <div className="flex items-center gap-2 text-xs whitespace-nowrap">
@@ -888,12 +982,17 @@ export default function SafeDetailClient({
                 onChange={(e) => setToDate(e.target.value)}
                 className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs"
               />
-              {(searchTerm || typeFilter !== "ALL" || fromDate || toDate) && (
+              {(searchTerm ||
+                typeFilter !== "ALL" ||
+                registrationFilter !== "ALL" ||
+                fromDate ||
+                toDate) && (
                 <button
                   type="button"
                   onClick={() => {
                     setSearchTerm("");
                     setTypeFilter("ALL");
+                    setRegistrationFilter("ALL");
                     setFromDate("");
                     setToDate("");
                   }}
@@ -909,6 +1008,7 @@ export default function SafeDetailClient({
             <table className="w-full text-right text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
                 <tr>
+                  <th className="p-3.5 text-center whitespace-nowrap">تم التسجيل</th>
                   <th className="p-3.5 whitespace-nowrap">التاريخ والوقت</th>
                   <th className="p-3.5 whitespace-nowrap">نوع الحركة</th>
                   <th className="p-3.5 whitespace-nowrap">البيان / المرجع</th>
@@ -921,15 +1021,73 @@ export default function SafeDetailClient({
               <tbody className="divide-y divide-slate-100">
                 {filteredTransactions.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="p-10 text-center text-slate-400 font-bold whitespace-nowrap">
+                    <td colSpan={8} className="p-10 text-center text-slate-400 font-bold whitespace-nowrap">
                       لا توجد حركات مالية مسجلة على هذه الخزنة حتى الآن
                     </td>
                   </tr>
                 ) : (
                   filteredTransactions.map((tx) => {
                     const meta = getSafeTxMeta(tx.type);
+                    const override = registeredOverrides[tx.id];
+                    const isRegistered = Boolean(tx.isRegistered || override);
+                    const regAt = override?.registeredAt || tx.registeredAt;
+                    const regBy =
+                      override?.registeredByName || tx.registeredByName;
+                    const isBusy = registeringTxId === tx.id;
+                    const regTooltip = isRegistered
+                      ? `تم التسجيل${regBy ? ` بواسطة ${regBy}` : ""}${
+                          regAt
+                            ? ` في ${new Date(regAt).toLocaleString("ar-EG")}`
+                            : ""
+                        } — لا يمكن إلغاء العلامة`
+                      : "تحديد كـ «تم التسجيل» (نهائي ولا يمكن إلغاؤه بعد التحديد)";
+
                     return (
-                      <tr key={tx.id} className="hover:bg-slate-50/70">
+                      <tr
+                        key={tx.id}
+                        className={`hover:bg-slate-50/70 ${
+                          isRegistered ? "bg-emerald-50/25" : ""
+                        }`}
+                      >
+                        <td className="p-3.5 text-center whitespace-nowrap">
+                          <label
+                            title={regTooltip}
+                            className={`inline-flex items-center justify-center gap-1.5 select-none ${
+                              isRegistered
+                                ? "cursor-not-allowed text-emerald-700"
+                                : isBusy
+                                  ? "cursor-wait text-slate-400"
+                                  : "cursor-pointer text-slate-600"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isRegistered}
+                              disabled={isRegistered || isBusy}
+                              onChange={() => {
+                                if (!isRegistered) {
+                                  handleMarkRegistered(tx);
+                                }
+                              }}
+                              aria-label={
+                                isRegistered
+                                  ? "تم التسجيل (مغلق)"
+                                  : "وضع علامة تم التسجيل"
+                              }
+                              className={`w-4 h-4 rounded border-slate-300 ${
+                                isRegistered
+                                  ? "accent-emerald-600 cursor-not-allowed"
+                                  : "accent-[#0284c7] cursor-pointer"
+                              }`}
+                            />
+                            {isRegistered && (
+                              <Lock
+                                className="w-3 h-3 text-emerald-600 shrink-0"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </label>
+                        </td>
                         <td className="p-3.5 text-slate-500 font-mono tabular-nums whitespace-nowrap">
                           {new Date(tx.createdAt).toLocaleString("ar-EG")}
                         </td>
@@ -947,8 +1105,13 @@ export default function SafeDetailClient({
                             {meta.label}
                           </span>
                         </td>
-                        <td className="p-3.5 text-slate-800 whitespace-nowrap">
-                          <div className="font-semibold whitespace-nowrap">{tx.notes || "—"}</div>
+                        <td className="p-3.5 text-slate-800 !whitespace-normal max-w-[360px]">
+                          <div
+                            title={tx.notes || undefined}
+                            className="font-semibold !whitespace-normal leading-snug"
+                          >
+                            {formatCompactTreasuryNote(tx.notes)}
+                          </div>
                           {tx.referenceId && (
                             <span className="text-[11px] text-slate-400 font-mono whitespace-nowrap">
                               مرجع: {tx.referenceId}

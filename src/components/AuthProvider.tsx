@@ -135,14 +135,31 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
 
   const lastSyncAtRef = useRef<number>(0);
   const syncInFlightRef = useRef<boolean>(false);
+  const onboardingModeRef = useRef<OnboardingPayload['mode'] | undefined>(undefined);
+  onboardingModeRef.current = onboarding?.mode;
 
   const applyLocalUser = useCallback((u: AppDbUser) => {
-    setDbUser(u);
+    const nextJson = JSON.stringify(u);
+    setDbUser((prev) => (prev && JSON.stringify(prev) === nextJson ? prev : u));
     setIsLocalSession(true);
-    setOnboarding(null);
-    setAuthError('');
+    setOnboarding((prev) => (prev === null ? prev : null));
+    setAuthError((prev) => (prev === '' ? prev : ''));
     setBootstrapRequired(false);
-    setUser(buildSyntheticLocalUser(u));
+
+    const synthetic = buildSyntheticLocalUser(u);
+    setUser((prev) => {
+      if (
+        prev &&
+        prev.uid === synthetic.uid &&
+        prev.email === synthetic.email &&
+        prev.displayName === synthetic.displayName &&
+        prev.photoURL === synthetic.photoURL
+      ) {
+        return prev;
+      }
+      return synthetic;
+    });
+
     setLocalSessionUser({
       uid: u.uid || `local:${u.id}`,
       email: u.email,
@@ -151,7 +168,12 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     });
   }, []);
 
-  const checkLocalSession = useCallback(async (): Promise<boolean> => {
+  const checkLocalSession = useCallback(async (force = true): Promise<boolean> => {
+    const now = Date.now();
+    if (!force && (syncInFlightRef.current || now - lastSyncAtRef.current < 60_000)) {
+      return true;
+    }
+    syncInFlightRef.current = true;
     try {
       const res = await fetch('/api/auth/local', { cache: 'no-store' });
       const data = await res.json().catch(() => ({}));
@@ -159,23 +181,28 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       setLocalOnlyMode(Boolean(data?.localOnlyMode));
       if (res.ok && data?.authenticated && data?.user) {
         applyLocalUser(data.user as AppDbUser);
+        lastSyncAtRef.current = Date.now();
         return true;
       }
       return false;
     } catch {
       return false;
+    } finally {
+      syncInFlightRef.current = false;
     }
   }, [applyLocalUser]);
 
   const syncWithServer = useCallback(async (firebaseUser: User, force = false) => {
     const now = Date.now();
-    if (!force && (syncInFlightRef.current || now - lastSyncAtRef.current < 15_000)) {
+    const minIntervalMs =
+      onboardingModeRef.current === 'APPROVAL_REQUIRED' ? 15_000 : 60_000;
+    if (!force && (syncInFlightRef.current || now - lastSyncAtRef.current < minIntervalMs)) {
       return;
     }
     syncInFlightRef.current = true;
     try {
       const token = await firebaseUser.getIdToken();
-      setIdToken(token);
+      setIdToken((prev) => (prev === token ? prev : token));
       const res = await fetch('/api/auth/sync', {
         method: 'POST',
         headers: {
@@ -190,18 +217,26 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       }
       const data = await res.json().catch(() => ({}));
       if (data?.user) {
-        setDbUser(data.user);
+        const nextUserJson = JSON.stringify(data.user);
+        setDbUser((prev) =>
+          prev && JSON.stringify(prev) === nextUserJson ? prev : data.user
+        );
         setIsLocalSession(false);
         setLocalSessionUser(null);
-        setOnboarding(null);
-        setAuthError('');
+        setOnboarding((prev) => (prev === null ? prev : null));
+        setAuthError((prev) => (prev === '' ? prev : ''));
         lastSyncAtRef.current = Date.now();
       } else if (data?.onboarding) {
-        setDbUser(null);
+        setDbUser((prev) => (prev === null ? prev : null));
         setIsLocalSession(false);
         setLocalSessionUser(null);
-        setOnboarding(data.onboarding);
-        setAuthError('');
+        const nextOnboardingJson = JSON.stringify(data.onboarding);
+        setOnboarding((prev) =>
+          prev && JSON.stringify(prev) === nextOnboardingJson
+            ? prev
+            : data.onboarding
+        );
+        setAuthError((prev) => (prev === '' ? prev : ''));
         lastSyncAtRef.current = Date.now();
         if (
           data.onboarding.mode === 'SELF_LINK_EMPLOYEE' &&
@@ -227,7 +262,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       return;
     }
     if (isLocalSession) {
-      await checkLocalSession();
+      await checkLocalSession(true);
     }
   }, [syncWithServer, isLocalSession, checkLocalSession]);
 
@@ -238,7 +273,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       if (!active) return;
 
       if (firebaseUser) {
-        setUser(firebaseUser);
+        setUser((prev) => (prev?.uid === firebaseUser.uid ? prev : firebaseUser));
         try {
           await syncWithServer(firebaseUser, true);
         } catch (err) {
@@ -248,7 +283,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
         if (active) setLoading(false);
       } else {
         // No Firebase session — check for an active Local LAN HttpOnly session cookie
-        const hasLocal = await checkLocalSession();
+        const hasLocal = await checkLocalSession(true);
         if (!active) return;
         if (!hasLocal) {
           setIdToken(null);
@@ -283,13 +318,13 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
           // silent background retry
         });
       } else if (isLocalSession) {
-        checkLocalSession().catch(() => {
+        checkLocalSession(false).catch(() => {
           // silent background retry
         });
       }
     };
 
-    const pollMs = onboarding?.mode === 'APPROVAL_REQUIRED' ? 15_000 : 45_000;
+    const pollMs = onboarding?.mode === 'APPROVAL_REQUIRED' ? 15_000 : 5 * 60_000;
     window.addEventListener('focus', triggerBackgroundSync);
     document.addEventListener('visibilitychange', triggerBackgroundSync);
     const intervalId = window.setInterval(triggerBackgroundSync, pollMs);
@@ -368,7 +403,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     }
   };
 
-  const signInWithGoogle = async () => {
+  const signInWithGoogle = useCallback(async () => {
     setAuthError('');
     try {
       const result = await signInWithPopup(auth, googleAuthProvider);
@@ -388,9 +423,9 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
         setAuthError(err?.message || 'تعذر تسجيل الدخول عبر Google — يمكنك استخدام الدخول المحلي.');
       }
     }
-  };
+  }, []);
 
-  const signOutUser = async () => {
+  const signOutUser = useCallback(async () => {
     try {
       await fetch('/api/auth/local', {
         method: 'POST',
@@ -413,7 +448,8 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     setSelectedEmployeeId('');
     setEmployeeSearch('');
     setOnboardingMessage(null);
-  };
+    lastSyncAtRef.current = 0;
+  }, []);
 
   const handleSelfLinkEmployee = async () => {
     if (!auth.currentUser || !selectedEmployeeId) return;
@@ -505,6 +541,20 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       (emp) => [emp.department, emp.jobTitle]
     );
   }, [onboarding, employeeSearch]);
+
+  const authContextValue = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      dbUser,
+      idToken,
+      loading,
+      isLocalSession,
+      signInWithGoogle,
+      signOutUser,
+      refreshDbUser,
+    }),
+    [user, dbUser, idToken, loading, isLocalSession, signInWithGoogle, signOutUser, refreshDbUser]
+  );
 
   if (loading) {
     return (
@@ -973,18 +1023,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   }
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        dbUser,
-        idToken,
-        loading,
-        isLocalSession,
-        signInWithGoogle,
-        signOutUser,
-        refreshDbUser,
-      }}
-    >
+    <AuthContext.Provider value={authContextValue}>
       {children}
     </AuthContext.Provider>
   );

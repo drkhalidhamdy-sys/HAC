@@ -32,6 +32,10 @@ import type {
   EmployeePayrollSummary,
   SpecialExpenseTypeItem,
 } from "@/lib/special-expenses";
+import {
+  isStoreSupplyTransferExpense,
+  parseStoreSupplyTransferMeta,
+} from "@/lib/inventory-types";
 import EmployeeSearchSelect from "@/components/EmployeeSearchSelect";
 
 interface ExpenseRow {
@@ -70,30 +74,53 @@ interface SafeRow {
   isActive: boolean;
 }
 
-function cleanDescription(desc: string | null): {
+function cleanDescription(
+  desc: string | null,
+  categoryName?: string | null
+): {
   text: string;
   tag: string | null;
+  isStoreSupply: boolean;
 } {
-  if (!desc) return { text: "بدون بيان", tag: null };
+  if (!desc) {
+    return {
+      text: "بدون بيان",
+      tag: isStoreSupplyTransferExpense(desc, categoryName)
+        ? "توريد للمخزن — للتحصيل من العيادات"
+        : null,
+      isStoreSupply: isStoreSupplyTransferExpense(desc, categoryName),
+    };
+  }
+  const storeMeta = parseStoreSupplyTransferMeta(desc);
+  if (storeMeta.isStoreSupply || isStoreSupplyTransferExpense(desc, categoryName)) {
+    return {
+      text: storeMeta.cleanText || desc,
+      tag: "توريد للمخزن — للتحصيل من العيادات",
+      isStoreSupply: true,
+    };
+  }
   if (desc.includes("[DOC_EXP:")) {
     return {
       text: desc.replace(/\[DOC_EXP:[^\]]+\]\s*/, "").trim(),
       tag: "مصروف طبيب",
+      isStoreSupply: false,
     };
   }
   if (desc.includes("[DOC_PAYOUT:")) {
     return {
       text: desc.replace(/\[DOC_PAYOUT:[^\]]+\]\s*/, "").trim(),
       tag: "مستحقات طبيب",
+      isStoreSupply: false,
     };
   }
   if (desc.includes("[HR_")) {
     return {
       text: desc.replace(/\[HR_[^\]]+\]\s*/, "").trim(),
       tag: "رواتب وسلف",
+      isStoreSupply: false,
     };
   }
-  return { text: desc, tag: null };
+  return { text: desc, tag: null, isStoreSupply: false };
 }
 
 export default function ExpensesClient({
@@ -335,12 +362,6 @@ export default function ExpensesClient({
       return haystack.includes(q);
     });
   }, [expensesList, filterMainId, filterSubId, filterSafeId, searchTerm]);
-
-  const filteredSum = useMemo(
-    () =>
-      filteredExpenses.reduce((sum, item) => sum + Number(item.amount || 0), 0),
-    [filteredExpenses]
-  );
 
   const activeSpecialExpenses = useMemo(
     () => specialExpenses.filter((s) => s.isActive),
@@ -1002,18 +1023,7 @@ export default function ExpensesClient({
       <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
         <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-black text-slate-900">
-              سجل المصروفات ({filteredExpenses.length})
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              إجمالي النتائج المعروضة:{" "}
-              <span className="font-black text-rose-600">
-                {filteredSum.toLocaleString("en-US", {
-                  minimumFractionDigits: 2,
-                })}{" "}
-                ج.م
-              </span>
-            </p>
+            <h2 className="text-base font-black text-slate-900">المصروفات</h2>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1103,7 +1113,10 @@ export default function ExpensesClient({
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
                 {filteredExpenses.map((exp) => {
-                  const { text, tag } = cleanDescription(exp.description);
+                  const { text, tag, isStoreSupply } = cleanDescription(
+                    exp.description,
+                    exp.categoryName
+                  );
                   const isConfirming = confirmDeleteId === exp.id;
                   const mainLabel =
                     exp.mainCategoryName || exp.categoryName || "مصروف عام";
@@ -1121,7 +1134,11 @@ export default function ExpensesClient({
                     <tr
                       key={exp.id}
                       className={`hover:bg-slate-50/70 transition-colors ${
-                        isRetro ? "bg-amber-50/40" : ""
+                        isStoreSupply
+                          ? "bg-emerald-50/40"
+                          : isRetro
+                            ? "bg-amber-50/40"
+                            : ""
                       }`}
                     >
                       <td
@@ -1155,7 +1172,13 @@ export default function ExpensesClient({
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <div className="inline-flex flex-wrap items-center gap-1.5">
-                          <span className="px-2.5 py-1 rounded-lg bg-[#dff0fc] text-[#0284c7] font-bold">
+                          <span
+                            className={`px-2.5 py-1 rounded-lg font-bold ${
+                              isStoreSupply
+                                ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                : "bg-[#dff0fc] text-[#0284c7]"
+                            }`}
+                          >
                             {mainLabel}
                           </span>
                           {subLabel && (
@@ -1171,7 +1194,13 @@ export default function ExpensesClient({
                       <td className="py-3.5 px-4 text-slate-800 font-semibold max-w-md">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {tag && (
-                            <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-black">
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                                isStoreSupply
+                                  ? "bg-emerald-600 text-white"
+                                  : "bg-amber-100 text-amber-800"
+                              }`}
+                            >
                               {tag}
                             </span>
                           )}
@@ -1201,7 +1230,16 @@ export default function ExpensesClient({
                         ج.م
                       </td>
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        {isConfirming ? (
+                        {isStoreSupply ? (
+                          <Link
+                            href="/dashboard/inventory/doctor-disbursements"
+                            title="مرتبط بفاتورة صرف مستلزمات لطبيب؛ لإلغائه قم بإلغاء الفاتورة الأصلية من شاشة صرف مستلزمات الأطباء"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-[10px] font-bold transition"
+                          >
+                            <Lock className="w-3 h-3" />
+                            من المخزن
+                          </Link>
+                        ) : isConfirming ? (
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"

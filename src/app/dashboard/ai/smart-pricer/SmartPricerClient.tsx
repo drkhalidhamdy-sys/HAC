@@ -358,7 +358,7 @@ export default function SmartPricerClient({
             <span>الخدمات النشطة بالمركز</span>
             <Layers className="w-4 h-4 text-[#0284c7]" />
           </div>
-          <p className="text-2xl font-black text-slate-900 mt-2">
+          <p className="text-2xl font-black text-slate-900 tabular-nums mt-2">
             {initialContext.services.length}{" "}
             <span className="text-xs font-bold text-slate-400">خدمة</span>
           </p>
@@ -369,7 +369,7 @@ export default function SmartPricerClient({
             <span>الباقات والعروض النشطة</span>
             <Package className="w-4 h-4 text-teal-600" />
           </div>
-          <p className="text-2xl font-black text-slate-900 mt-2">
+          <p className="text-2xl font-black text-slate-900 tabular-nums mt-2">
             {initialContext.packages.length}{" "}
             <span className="text-xs font-bold text-slate-400">باقة / عرض</span>
           </p>
@@ -380,7 +380,7 @@ export default function SmartPricerClient({
             <span>متوسط المصروفات التشغيلية الشهرية</span>
             <TrendingUp className="w-4 h-4 text-amber-600" />
           </div>
-          <p className="text-2xl font-black text-slate-900 mt-2 font-mono" dir="ltr">
+          <p className="text-2xl font-black text-slate-900 mt-2 font-mono tabular-nums" dir="ltr">
             {initialContext.monthlyOverheadEstimate.toLocaleString("en-US")}{" "}
             <span className="text-xs font-sans text-slate-500">{currency}</span>
           </p>

@@ -12,6 +12,10 @@ import {
 } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
 import { canAccessModule, canAccessSubModule } from '@/lib/permissions';
+import {
+  isStoreSupplyTransferExpense,
+  parseStoreSupplyTransferMeta,
+} from '@/lib/inventory-types';
 
 function fmtMoney(v: number) {
   return v.toLocaleString('en-US', {
@@ -303,6 +307,37 @@ export async function GET(req: Request) {
       })
       .sort((a, b) => Math.abs(b.collected) + Math.abs(b.spent) - (Math.abs(a.collected) + Math.abs(a.spent)));
 
+    // 2.5) مبالغ مصروفة لصالح خزينة المخزن للتحصيل الفعلي من العيادات
+    const storeSupplyItems = dayExpenses
+      .filter((exp) => {
+        const categoryName =
+          (exp.categoryId ? categoryMap.get(exp.categoryId) : null) || '';
+        return isStoreSupplyTransferExpense(exp.description, categoryName);
+      })
+      .map((exp) => {
+        const meta = parseStoreSupplyTransferMeta(exp.description);
+        return {
+          id: exp.id,
+          expenseVoucherNo: exp.voucherNo,
+          disbursementVoucherNo: meta.voucherNumber,
+          doctorName: meta.doctorName,
+          storePct: meta.storePct,
+          centerAmount: meta.centerAmount,
+          doctorAmount: meta.doctorAmount,
+          safeName:
+            (exp.safeId ? safeMap.get(exp.safeId) : null) ||
+            meta.sourceSafeName ||
+            'خزينة العيادات',
+          amount: Math.round(Number(exp.amount ?? 0) * 100) / 100,
+          description: meta.cleanText || exp.description || '',
+        };
+      });
+
+    const storeSupplyTotal =
+      Math.round(
+        storeSupplyItems.reduce((sum, item) => sum + item.amount, 0) * 100
+      ) / 100;
+
     // نص جاهز للنسخ والإرسال عبر واتساب
     const lines = [
       `التقرير اليومي المختصر — ${targetDate}`,
@@ -311,6 +346,26 @@ export async function GET(req: Request) {
       `• إجمالي المصروفات: EGP ${fmtMoney(totalOutflow)}`,
       `• الصافي: EGP ${fmtMoney(netDay)}`,
     ];
+    if (storeSupplyTotal > 0) {
+      lines.push(
+        '',
+        `مستحقات المخزن المصروفة للتحصيل من العيادات:`,
+        `• تم صرف مبلغ EGP ${fmtMoney(storeSupplyTotal)} لصالح خزينة المخزن ليقوم موظف المخزن بتحصيله فعلياً من العيادات:`
+      );
+      for (const item of storeSupplyItems) {
+        const docPart = item.doctorName ? ` — د. ${item.doctorName}` : '';
+        const refPart = item.disbursementVoucherNo
+          ? ` (${item.disbursementVoucherNo})`
+          : '';
+        const splitPart =
+          item.centerAmount !== null && item.doctorAmount !== null
+            ? ` [مركز ${fmtMoney(item.centerAmount)} + طبيب ${fmtMoney(item.doctorAmount)}]`
+            : '';
+        lines.push(
+          `- ${item.safeName}${docPart}${refPart}: EGP ${fmtMoney(item.amount)}${splitPart}`
+        );
+      }
+    }
     if (byDoctor.length > 0) {
       lines.push('', 'الإيرادات حسب الطبيب:');
       for (const d of byDoctor) {
@@ -346,18 +401,26 @@ export async function GET(req: Request) {
         totalOutstandingToday: Math.round(totalOutstandingToday * 100) / 100,
         netDay,
       },
+      storeSupplySummary: {
+        totalAmount: storeSupplyTotal,
+        count: storeSupplyItems.length,
+        items: storeSupplyItems,
+      },
       byDoctor,
       expensesByCategory,
       treasuryByPaymentMethod,
       bySafe,
-      expenses: dayExpenses.slice(0, 50).map((e) => ({
-        id: e.id,
-        voucherNo: e.voucherNo,
-        category: (e.categoryId ? categoryMap.get(e.categoryId) : null) || 'أخرى',
-        description: e.description || 'مصروف تشغيلي',
-        amount: Number(e.amount ?? 0),
-        safeName: e.safeId ? safeMap.get(e.safeId) || 'خزينة' : '—',
-      })),
+      expenses: dayExpenses.slice(0, 50).map((e) => {
+        const meta = parseStoreSupplyTransferMeta(e.description);
+        return {
+          id: e.id,
+          voucherNo: e.voucherNo,
+          category: (e.categoryId ? categoryMap.get(e.categoryId) : null) || 'أخرى',
+          description: meta.cleanText || e.description || 'مصروف تشغيلي',
+          amount: Number(e.amount ?? 0),
+          safeName: e.safeId ? safeMap.get(e.safeId) || 'خزينة' : '—',
+        };
+      }),
       whatsappText: lines.join('\n'),
     });
   } catch (error) {

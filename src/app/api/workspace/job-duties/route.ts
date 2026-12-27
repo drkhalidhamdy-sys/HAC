@@ -20,6 +20,7 @@ import {
 } from '@/lib/hr-daily-tasks';
 import { getCurrentYearMonth, roundPoints } from '@/lib/hr-points';
 import {
+  awardManagerConfirmationPointsIfEligible,
   loadHrPointsConfig,
   removePointTransactionByKey,
   syncPointTransaction,
@@ -243,7 +244,12 @@ export async function GET(req: Request) {
         confirmationEmployeeName: t.confirmationEmployeeId
           ? userMap.get(t.confirmationEmployeeId) || ''
           : '',
-        points: Number(t.points || 0),
+        points:
+          t.taskKind === 'MANAGER_CONFIRMATION'
+            ? pointsConfig.enabled
+              ? pointsConfig.managerConfirmationPoints
+              : 0
+            : Number(t.points || 0),
         taskDate: t.taskDate,
         dueTime: t.dueTime || '',
         completedAt: t.completedAt ? t.completedAt.toISOString() : null,
@@ -267,6 +273,8 @@ export async function GET(req: Request) {
     let myTotalPoints = 0;
     let myTaskPoints = 0;
     let myInvoicePoints = 0;
+    let myAppointmentPoints = 0;
+    let myManagerConfirmationPoints = 0;
     for (const tx of myTxRows) {
       const p = Number(tx.points || 0);
       myTotalPoints = roundPoints(myTotalPoints + p);
@@ -277,6 +285,12 @@ export async function GET(req: Request) {
         tx.sourceType === 'DAILY_TASK'
       ) {
         myTaskPoints = roundPoints(myTaskPoints + p);
+      } else if (tx.sourceType === 'APPOINTMENT') {
+        myAppointmentPoints = roundPoints(myAppointmentPoints + p);
+      } else if (tx.sourceType === 'MANAGER_CONFIRMATION') {
+        myManagerConfirmationPoints = roundPoints(
+          myManagerConfirmationPoints + p
+        );
       }
     }
 
@@ -301,6 +315,8 @@ export async function GET(req: Request) {
         totalPoints: myTotalPoints,
         taskPoints: myTaskPoints,
         invoicePoints: myInvoicePoints,
+        appointmentPoints: myAppointmentPoints,
+        managerConfirmationPoints: myManagerConfirmationPoints,
         estimatedAmountEgp: Math.max(
           0,
           roundPoints(myTotalPoints * pointsConfig.pointValueEgp)
@@ -377,6 +393,11 @@ export async function PATCH(req: Request) {
           .returning();
 
         // Resolve the original task that was waiting for manager confirmation
+        let managerConfirmSourceKey = `manager_confirm:task:${updatedConf.id}`;
+        let managerConfirmTitle = existing.title;
+        let managerConfirmEmployeeName = '';
+        let managerConfirmMonth = getCurrentYearMonth(now);
+
         if (
           existing.confirmationRefType === 'DAILY_TASK' &&
           existing.confirmationRefId
@@ -409,11 +430,25 @@ export async function PATCH(req: Request) {
               confirmedOrig.completedById ||
               confirmedOrig.assignedToId;
             const taskPts = Number(confirmedOrig.points || 0);
+            const month =
+              confirmedOrig.taskDate && /^\d{4}-\d{2}/.test(confirmedOrig.taskDate)
+                ? confirmedOrig.taskDate.slice(0, 7)
+                : getCurrentYearMonth();
+
+            managerConfirmSourceKey = `manager_confirm:daily_task:${confirmedOrig.id}`;
+            managerConfirmTitle = confirmedOrig.title;
+            managerConfirmMonth = month;
+
+            if (recipientId) {
+              const [empRow] = await db
+                .select({ fullName: users.fullName })
+                .from(users)
+                .where(eq(users.id, recipientId))
+                .limit(1);
+              managerConfirmEmployeeName = empRow?.fullName || '';
+            }
+
             if (recipientId && taskPts > 0) {
-              const month =
-                confirmedOrig.taskDate && /^\d{4}-\d{2}/.test(confirmedOrig.taskDate)
-                  ? confirmedOrig.taskDate.slice(0, 7)
-                  : getCurrentYearMonth();
               await syncPointTransaction({
                 employeeId: recipientId,
                 sourceType: 'DAILY_TASK',
@@ -439,6 +474,9 @@ export async function PATCH(req: Request) {
             .limit(1);
 
           if (empUser) {
+            managerConfirmSourceKey = `manager_confirm:job_duty:${empUser.id}:${periodKey}`;
+            managerConfirmEmployeeName = empUser.fullName;
+
             const empWidgets = extractUserWidgets(empUser.dashboardWidgets);
             const empCompletions = sanitizeDutyCompletions(
               empWidgets.jobDutyCompletions
@@ -487,6 +525,9 @@ export async function PATCH(req: Request) {
               const allJobs = sanitizeJobDescriptions(templates.hrJobDescriptions);
               const matchedJob = allJobs.find((j) => j.id === jobId);
               const matchedDuty = matchedJob?.duties.find((d) => d.id === dutyId);
+              if (matchedDuty) {
+                managerConfirmTitle = matchedDuty.title;
+              }
               if (matchedDuty && Number(matchedDuty.points || 0) > 0) {
                 await syncPointTransaction({
                   employeeId: empUser.id,
@@ -501,6 +542,18 @@ export async function PATCH(req: Request) {
               }
             }
           }
+        }
+
+        // Award reward points to the Direct Manager for confirming task execution
+        if (existing.confirmationEmployeeId !== auth.dbUser.id) {
+          await awardManagerConfirmationPointsIfEligible({
+            sourceKey: managerConfirmSourceKey,
+            managerId: auth.dbUser.id,
+            taskTitle: managerConfirmTitle,
+            employeeName: managerConfirmEmployeeName,
+            month: managerConfirmMonth,
+            createdById: auth.dbUser.id,
+          });
         }
 
         await logAudit({

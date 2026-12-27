@@ -5,6 +5,8 @@ export type HrPointSourceType =
   | 'DAILY_TASK'
   | 'INVOICE'
   | 'INVOICE_REFUND'
+  | 'APPOINTMENT'
+  | 'MANAGER_CONFIRMATION'
   | 'MANUAL';
 
 export const HR_POINT_SOURCE_LABELS: Record<HrPointSourceType, string> = {
@@ -12,6 +14,8 @@ export const HR_POINT_SOURCE_LABELS: Record<HrPointSourceType, string> = {
   DAILY_TASK: 'مهمة يومية خاصة',
   INVOICE: 'تسجيل فاتورة',
   INVOICE_REFUND: 'استرداد / إلغاء فاتورة',
+  APPOINTMENT: 'تسجيل حجز موعد جديد',
+  MANAGER_CONFIRMATION: 'تأكيد تنفيذ مهمة (المدير المباشر)',
   MANUAL: 'تعديل نقاط يدوي',
 };
 
@@ -21,6 +25,8 @@ export interface HrPointsConfig {
   invoicePoints: number;
   invoiceOnlyPaid: boolean;
   excludeRefundedInvoices: boolean;
+  appointmentPoints: number;
+  managerConfirmationPoints: number;
   defaultJobDutyPoints: number;
   defaultDailyTaskPoints: number;
 }
@@ -31,6 +37,8 @@ export const DEFAULT_HR_POINTS_CONFIG: HrPointsConfig = {
   invoicePoints: 2,
   invoiceOnlyPaid: false,
   excludeRefundedInvoices: true,
+  appointmentPoints: 1,
+  managerConfirmationPoints: 1,
   defaultJobDutyPoints: 1,
   defaultDailyTaskPoints: 5,
 };
@@ -43,6 +51,8 @@ export interface EmployeeMonthlyPointsRow {
   jobDutyPoints: number;
   dailyTaskPoints: number;
   invoicePoints: number;
+  appointmentPoints: number;
+  managerConfirmationPoints: number;
   manualPoints: number;
   totalPoints: number;
   estimatedAmountEgp: number;
@@ -90,6 +100,8 @@ export function sanitizeHrPointsConfig(raw: unknown): HrPointsConfig {
   const obj = raw as Record<string, unknown>;
   const pointValueEgp = Number(obj.pointValueEgp);
   const invoicePoints = Number(obj.invoicePoints);
+  const appointmentPoints = Number(obj.appointmentPoints);
+  const managerConfirmationPoints = Number(obj.managerConfirmationPoints);
   const defaultJobDutyPoints = Number(obj.defaultJobDutyPoints);
   const defaultDailyTaskPoints = Number(obj.defaultDailyTaskPoints);
 
@@ -108,6 +120,18 @@ export function sanitizeHrPointsConfig(raw: unknown): HrPointsConfig {
       obj.excludeRefundedInvoices !== undefined
         ? Boolean(obj.excludeRefundedInvoices)
         : DEFAULT_HR_POINTS_CONFIG.excludeRefundedInvoices,
+    appointmentPoints:
+      obj.appointmentPoints !== undefined &&
+      Number.isFinite(appointmentPoints) &&
+      appointmentPoints >= 0
+        ? Math.min(100000, roundPoints(appointmentPoints))
+        : DEFAULT_HR_POINTS_CONFIG.appointmentPoints,
+    managerConfirmationPoints:
+      obj.managerConfirmationPoints !== undefined &&
+      Number.isFinite(managerConfirmationPoints) &&
+      managerConfirmationPoints >= 0
+        ? Math.min(100000, roundPoints(managerConfirmationPoints))
+        : DEFAULT_HR_POINTS_CONFIG.managerConfirmationPoints,
     defaultJobDutyPoints:
       Number.isFinite(defaultJobDutyPoints) && defaultJobDutyPoints >= 0
         ? Math.min(100000, roundPoints(defaultJobDutyPoints))

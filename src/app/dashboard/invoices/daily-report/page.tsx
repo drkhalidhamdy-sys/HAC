@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Printer, Copy, Check } from 'lucide-react';
+import { Printer, Copy, Check, ArrowLeftRight } from 'lucide-react';
 import { getAuthHeaders } from '@/lib/firebase';
 import { PastelDonutChart, PastelKpiCard } from '@/components/PastelReportKit';
 
@@ -18,6 +18,20 @@ interface DailyReportResponse {
     refundCount: number;
     totalOutstandingToday: number;
     netDay: number;
+  };
+  storeSupplySummary?: {
+    totalAmount: number;
+    count: number;
+    items: {
+      id: string;
+      expenseVoucherNo: string;
+      disbursementVoucherNo: string | null;
+      doctorName: string | null;
+      storePct: string | null;
+      safeName: string;
+      amount: number;
+      description: string;
+    }[];
   };
   byDoctor: {
     name: string;
@@ -284,6 +298,81 @@ export default function DailyReportPage() {
               </div>
             )}
           </div>
+
+          {/* 1.5. مستحقات المخزن المصروفة للتحصيل الفعلي من العيادات */}
+          {data.storeSupplySummary && data.storeSupplySummary.totalAmount > 0 && (
+            <div className="bg-emerald-50/80 rounded-2xl border border-emerald-200 shadow-sm overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-emerald-200/80 flex flex-wrap items-center justify-between gap-2 bg-emerald-100/50">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                    <ArrowLeftRight className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-[15px] font-bold text-emerald-950">
+                      مبالغ مصروفة لصالح المخزن (للتحصيل الفعلي من العيادات)
+                    </h2>
+                    <p className="text-xs text-emerald-800 mt-0.5">
+                      تم صرف مبلغ{' '}
+                      <span className="font-mono font-black text-emerald-950" dir="ltr">
+                        {fmtEgp(data.storeSupplySummary.totalAmount)}
+                      </span>{' '}
+                      لصالح خزينة المخزن — ليقوم موظف المخزن بتحصيله نقداً في الواقع من خزينة العيادات
+                    </p>
+                  </div>
+                </div>
+                <div
+                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white font-mono font-black text-sm tabular-nums"
+                  dir="ltr"
+                >
+                  {fmtEgp(data.storeSupplySummary.totalAmount)}
+                </div>
+              </div>
+
+              <div className="overflow-x-auto bg-white/80">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-emerald-100 text-emerald-800">
+                      <th className="text-right font-bold px-5 py-2.5 whitespace-nowrap">
+                        خزينة العيادات
+                      </th>
+                      <th className="text-right font-bold px-4 py-2.5 whitespace-nowrap">
+                        البيان / الطبيب
+                      </th>
+                      <th className="text-center font-bold px-4 py-2.5 whitespace-nowrap">
+                        رقم فاتورة الصرف
+                      </th>
+                      <th className="text-left font-bold px-5 py-2.5 whitespace-nowrap">
+                        المبلغ المستحق للمخزن
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-emerald-100/70">
+                    {data.storeSupplySummary.items.map((item) => (
+                      <tr key={item.id} className="hover:bg-emerald-50/40">
+                        <td className="px-5 py-2.5 font-bold text-slate-800 whitespace-nowrap">
+                          {item.safeName}
+                        </td>
+                        <td className="px-4 py-2.5 text-slate-700">
+                          {item.doctorName
+                            ? `حصة المركز (${item.storePct || ''}) — د. ${item.doctorName}`
+                            : item.description}
+                        </td>
+                        <td className="px-4 py-2.5 text-center font-mono font-semibold text-slate-600 whitespace-nowrap">
+                          {item.disbursementVoucherNo || item.expenseVoucherNo}
+                        </td>
+                        <td
+                          className="px-5 py-2.5 text-left font-mono font-black text-emerald-700 tabular-nums whitespace-nowrap"
+                          dir="ltr"
+                        >
+                          {fmtEgp(item.amount)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* 2. المصروفات */}
           <div className="bg-white rounded-2xl border border-slate-200/70 shadow-sm overflow-hidden">

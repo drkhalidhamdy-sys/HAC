@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { filterAndRankByName } from "@/lib/name-search";
 import {
@@ -9,11 +10,16 @@ import {
   Briefcase,
   Building2,
   CheckCircle2,
+  ChevronLeft,
+  Fingerprint,
+  LayoutGrid,
+  Mail,
   Pencil,
   Phone,
   Plus,
   RotateCcw,
   Search,
+  Table2,
   Trash2,
   UserPlus,
   Users,
@@ -35,7 +41,17 @@ interface EmployeeItem {
   biometricId?: string;
   baseSalary?: number;
   salary?: number;
+  avatarUrl?: string | null;
   isActive?: boolean;
+  createdAt?: string | null;
+}
+
+function getEmployeeInitials(name?: string): string {
+  const clean = (name || "").trim();
+  if (!clean) return "م";
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2);
+  return `${parts[0][0] || ""}${parts[1][0] || ""}`.trim();
 }
 
 interface DepartmentOption {
@@ -69,12 +85,33 @@ export default function EmployeesClient({
   const router = useRouter();
   const [employeesList, setEmployeesList] = useState<EmployeeItem[]>(employees);
 
-  // Filters
+  // Filters & view mode (default: cards)
+  const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
   const [searchQuery, setSearchQuery] = useState("");
   const [deptFilter, setDeptFilter] = useState("ALL");
   const [jobFilter, setJobFilter] = useState("ALL");
   const [roleFilter, setRoleFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("hr_employees_view_mode");
+      if (saved === "cards" || saved === "table") {
+        setViewMode(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const changeViewMode = (mode: "cards" | "table") => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem("hr_employees_view_mode", mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   // Modal state
   const [showAddModal, setShowAddModal] = useState(false);
@@ -606,81 +643,312 @@ export default function EmployeesClient({
         </div>
       </div>
 
-      {/* Employees Table */}
+      {/* Employees List (Cards / Table) */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-          <span className="font-black text-sm text-slate-900 flex items-center gap-2">
-            <Users className="w-4 h-4 text-[#0284c7]" />
-            قائمة الموظفين المسجلين ({filteredEmployees.length})
-          </span>
+        <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-[#0284c7] shrink-0" />
+            <span className="font-black text-sm text-slate-900">
+              قائمة الموظفين المسجلين ({filteredEmployees.length})
+            </span>
+          </div>
+
+          <div
+            className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl shrink-0"
+            role="tablist"
+            aria-label="طريقة عرض الموظفين"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "cards"}
+              onClick={() => changeViewMode("cards")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                viewMode === "cards"
+                  ? "bg-white text-[#0284c7] shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              بطاقات
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "table"}
+              onClick={() => changeViewMode("table")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                viewMode === "table"
+                  ? "bg-white text-[#0284c7] shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              جدول
+            </button>
+          </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-right">
-            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-bold">
-              <tr>
-                <th className="p-4">اسم الموظف</th>
-                <th className="p-4">الهاتف</th>
-                <th className="p-4">القسم</th>
-                <th className="p-4">الوظيفة / المسمى</th>
-                <th className="p-4">دور الصلاحية</th>
-                <th className="p-4">الراتب الأساسي</th>
-                <th className="p-4">الحالة</th>
-                <th className="p-4">إجراءات</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredEmployees.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="p-10 text-center space-y-3">
-                    <p className="text-sm font-bold text-slate-600">
-                      {employeesList.length === 0
-                        ? "لا يوجد موظفون مسجلون حالياً"
-                        : "لا يوجد موظفون مطابقون للفلاتر المحددة"}
-                    </p>
-                    {employeesList.length === 0 ? (
-                      <button
-                        type="button"
-                        onClick={openAddModal}
-                        className="inline-flex items-center gap-1.5 bg-[#0284c7] hover:bg-[#0369a1] text-white px-4 py-2 rounded-xl text-xs font-black cursor-pointer"
+        {filteredEmployees.length === 0 ? (
+          <div className="p-12 text-center space-y-3">
+            <p className="text-sm font-bold text-slate-600">
+              {employeesList.length === 0
+                ? "لا يوجد موظفون مسجلون حالياً"
+                : "لا يوجد موظفون مطابقون للفلاتر المحددة"}
+            </p>
+            {employeesList.length === 0 ? (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex items-center gap-1.5 bg-[#0284c7] hover:bg-[#0369a1] text-white px-4 py-2 rounded-xl text-xs font-black cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                إضافة أول موظف
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                مسح الفلاتر
+              </button>
+            )}
+          </div>
+        ) : viewMode === "cards" ? (
+          <div className="p-5 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 bg-slate-50/40">
+            {filteredEmployees.map((emp) => {
+              const roleMeta = getRoleMeta(emp.role);
+              const active = emp.isActive !== false;
+              const displayName = emp.name || emp.fullName || emp.email || "موظف";
+              const subtitle = [emp.jobTitle || roleMeta.label, emp.department]
+                .filter(Boolean)
+                .join(" · ");
+              const salaryValue = Number(emp.baseSalary ?? emp.salary ?? 0);
+
+              return (
+                <article
+                  key={emp.id}
+                  className="group bg-white rounded-2xl border border-slate-200/90 hover:border-[#0284c7] hover:shadow-md transition-all duration-150 flex flex-col justify-between overflow-hidden"
+                >
+                  {/* Clickable Card Surface */}
+                  <Link
+                    href={`/dashboard/hr/employees/${emp.id}`}
+                    className="block p-5 space-y-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0284c7] focus-visible:ring-inset flex-1"
+                  >
+                    {/* Header: Avatar + Name + Status */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-12 h-12 rounded-xl bg-[#dff0fc] text-[#0284c7] border border-sky-100 flex items-center justify-center font-black text-sm shrink-0 overflow-hidden">
+                          {emp.avatarUrl ? (
+                            <img
+                              src={emp.avatarUrl}
+                              alt={displayName}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <span>{getEmployeeInitials(displayName)}</span>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-black text-slate-900 group-hover:text-[#0284c7] transition-colors truncate">
+                            {displayName}
+                          </h3>
+                          <p className="text-xs font-medium text-slate-500 truncate mt-0.5">
+                            {subtitle || "غير مصنف"}
+                          </p>
+                        </div>
+                      </div>
+
+                      <span
+                        className={`text-[11px] font-bold shrink-0 whitespace-nowrap pt-0.5 ${
+                          active ? "text-emerald-700" : "text-slate-400"
+                        }`}
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        إضافة أول موظف
-                      </button>
+                        {active ? "نشط" : "معطّل"}
+                      </span>
+                    </div>
+
+                    {/* Key Details (clean hairline rows, zero pill clutter) */}
+                    <div className="pt-3 border-t border-slate-100 space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2 text-slate-600">
+                        <span className="inline-flex items-center gap-1.5 text-slate-500 shrink-0">
+                          <Phone className="w-3.5 h-3.5 text-slate-400" />
+                          الهاتف
+                        </span>
+                        <span
+                          className="font-mono font-semibold text-slate-800 tabular-nums truncate"
+                          dir="ltr"
+                        >
+                          {emp.phone || "—"}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 text-slate-600">
+                        <span className="inline-flex items-center gap-1.5 text-slate-500 shrink-0">
+                          <Briefcase className="w-3.5 h-3.5 text-slate-400" />
+                          الصلاحية
+                        </span>
+                        <span className="font-semibold text-slate-700 truncate">
+                          {roleMeta.label}
+                        </span>
+                      </div>
+
+                      {emp.email && (
+                        <div className="flex items-center justify-between gap-2 text-slate-600">
+                          <span className="inline-flex items-center gap-1.5 text-slate-500 shrink-0">
+                            <Mail className="w-3.5 h-3.5 text-slate-400" />
+                            البريد
+                          </span>
+                          <span
+                            className="font-mono text-[11px] text-slate-500 truncate max-w-[180px]"
+                            dir="ltr"
+                            title={emp.email}
+                          >
+                            {emp.email}
+                          </span>
+                        </div>
+                      )}
+
+                      {emp.biometricId && (
+                        <div className="flex items-center justify-between gap-2 text-slate-600">
+                          <span className="inline-flex items-center gap-1.5 text-slate-500 shrink-0">
+                            <Fingerprint className="w-3.5 h-3.5 text-teal-600" />
+                            رقم البصمة
+                          </span>
+                          <span className="font-mono font-bold text-teal-700 tabular-nums">
+                            {emp.biometricId}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Salary Highlight */}
+                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        الراتب الأساسي
+                      </span>
+                      <span
+                        className="text-sm font-black font-mono text-slate-900 tabular-nums"
+                        dir="ltr"
+                      >
+                        {salaryValue.toLocaleString()} EGP
+                      </span>
+                    </div>
+                  </Link>
+
+                  {/* Card Footer Actions */}
+                  <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
+                    <Link
+                      href={`/dashboard/hr/employees/${emp.id}`}
+                      className="inline-flex items-center gap-1 text-xs font-black text-[#0284c7] hover:text-[#0369a1] whitespace-nowrap"
+                    >
+                      <span>فتح ملف الموظف</span>
+                      <ChevronLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5" />
+                    </Link>
+
+                    {confirmDeleteId === emp.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={loading}
+                          onClick={() => handleDelete(emp)}
+                          className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                        >
+                          تأكيد الحذف
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-600 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                        >
+                          إلغاء
+                        </button>
+                      </div>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={resetFilters}
-                        className="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        مسح الفلاتر
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(emp)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-sky-50 hover:border-sky-300 hover:text-[#0284c7] text-slate-700 text-[11px] font-bold transition cursor-pointer whitespace-nowrap"
+                          title="تعديل بيانات الموظف"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          تعديل
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(emp.id)}
+                          className="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition cursor-pointer"
+                          title="حذف الموظف"
+                          aria-label={`حذف ${displayName}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     )}
-                  </td>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-right">
+              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-bold">
+                <tr>
+                  <th className="p-4">اسم الموظف</th>
+                  <th className="p-4">الهاتف</th>
+                  <th className="p-4">القسم</th>
+                  <th className="p-4">الوظيفة / المسمى</th>
+                  <th className="p-4">دور الصلاحية</th>
+                  <th className="p-4">الراتب الأساسي</th>
+                  <th className="p-4">الحالة</th>
+                  <th className="p-4">إجراءات</th>
                 </tr>
-              ) : (
-                filteredEmployees.map((emp) => {
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredEmployees.map((emp) => {
                   const roleMeta = getRoleMeta(emp.role);
                   const active = emp.isActive !== false;
+                  const displayName = emp.name || emp.fullName || emp.email || "موظف";
                   return (
                     <tr key={emp.id} className="hover:bg-slate-50/70">
                       <td className="p-4">
-                        <div className="font-bold text-slate-900 text-sm">
-                          {emp.name || emp.fullName || emp.email}
-                        </div>
-                        {emp.email && (
-                          <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                            {emp.email}
+                        <Link
+                          href={`/dashboard/hr/employees/${emp.id}`}
+                          className="group inline-flex items-center gap-2.5"
+                        >
+                          <div className="w-9 h-9 rounded-xl bg-[#dff0fc] text-[#0284c7] flex items-center justify-center font-black text-xs shrink-0 overflow-hidden">
+                            {emp.avatarUrl ? (
+                              <img
+                                src={emp.avatarUrl}
+                                alt={displayName}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span>{getEmployeeInitials(displayName)}</span>
+                            )}
                           </div>
-                        )}
-                        {emp.biometricId && (
-                          <div className="text-[11px] text-teal-700 font-mono font-bold mt-0.5">
-                            رقم البصمة: {emp.biometricId}
+                          <div>
+                            <div className="font-bold text-slate-900 text-sm group-hover:text-[#0284c7] group-hover:underline">
+                              {displayName}
+                            </div>
+                            {emp.email && (
+                              <div className="text-[11px] text-slate-400 font-mono mt-0.5">
+                                {emp.email}
+                              </div>
+                            )}
+                            {emp.biometricId && (
+                              <div className="text-[11px] text-teal-700 font-mono font-bold mt-0.5">
+                                رقم البصمة: {emp.biometricId}
+                              </div>
+                            )}
                           </div>
-                        )}
+                        </Link>
                       </td>
-                      <td className="p-4 text-slate-600 font-mono">
+                      <td className="p-4 text-slate-600 font-mono tabular-nums">
                         <span className="inline-flex items-center gap-1.5">
                           <Phone className="w-3.5 h-3.5 text-slate-400" />
                           {emp.phone || "—"}
@@ -692,18 +960,14 @@ export default function EmployeesClient({
                           {emp.department || "—"}
                         </span>
                       </td>
-                      <td className="p-4">
-                        <span className="inline-flex items-center gap-1.5 bg-sky-50 text-[#0284c7] px-2.5 py-1 rounded-lg font-bold">
-                          <Briefcase className="w-3 h-3" />
+                      <td className="p-4 font-semibold text-slate-700">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Briefcase className="w-3.5 h-3.5 text-slate-400" />
                           {emp.jobTitle || "—"}
                         </span>
                       </td>
-                      <td className="p-4">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-1 rounded-lg border text-[11px] font-bold ${roleMeta.badgeClass}`}
-                        >
-                          {roleMeta.label}
-                        </span>
+                      <td className="p-4 font-semibold text-slate-600">
+                        {roleMeta.label}
                       </td>
                       <td className="p-4 font-mono font-black text-slate-900 tabular-nums">
                         <span className="inline-flex items-center gap-1.5">
@@ -713,10 +977,8 @@ export default function EmployeesClient({
                       </td>
                       <td className="p-4">
                         <span
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                            active
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-slate-100 text-slate-500"
+                          className={`text-xs font-bold ${
+                            active ? "text-emerald-700" : "text-slate-400"
                           }`}
                         >
                           {active ? "نشط" : "معطّل"}
@@ -743,10 +1005,17 @@ export default function EmployeesClient({
                           </div>
                         ) : (
                           <div className="flex items-center gap-1.5">
+                            <Link
+                              href={`/dashboard/hr/employees/${emp.id}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-sky-50 hover:border-sky-300 hover:text-[#0284c7] text-slate-700 text-[11px] font-bold transition whitespace-nowrap"
+                            >
+                              الملف
+                              <ChevronLeft className="w-3.5 h-3.5" />
+                            </Link>
                             <button
                               type="button"
                               onClick={() => openEditModal(emp)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-sky-50 hover:border-sky-300 hover:text-[#0284c7] text-slate-700 text-[11px] font-bold transition cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-sky-50 hover:border-sky-300 hover:text-[#0284c7] text-slate-700 text-[11px] font-bold transition cursor-pointer whitespace-nowrap"
                               title="تعديل بيانات الموظف"
                             >
                               <Pencil className="w-3.5 h-3.5" />
@@ -765,11 +1034,11 @@ export default function EmployeesClient({
                       </td>
                     </tr>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Add / Edit Employee Modal */}

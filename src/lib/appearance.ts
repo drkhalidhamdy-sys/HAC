@@ -890,6 +890,8 @@ export function resolveEffectiveFontStacks(
   };
 }
 
+let lastAppliedAppearanceJson: string | null = null;
+
 export function applyAppearanceToDocument(
   prefs: AppearancePreferences,
   persistLocal = true
@@ -897,6 +899,23 @@ export function applyAppearanceToDocument(
   if (typeof document === 'undefined') return;
 
   const clean = sanitizeAppearance(prefs);
+  const serialized = JSON.stringify(clean);
+
+  if (persistLocal && typeof window !== 'undefined') {
+    try {
+      if (window.localStorage.getItem(APPEARANCE_STORAGE_KEY) !== serialized) {
+        window.localStorage.setItem(APPEARANCE_STORAGE_KEY, serialized);
+      }
+    } catch {
+      // Ignore storage quota / private mode errors
+    }
+  }
+
+  if (lastAppliedAppearanceJson === serialized) {
+    return;
+  }
+  lastAppliedAppearanceJson = serialized;
+
   const colors = resolveColorTokens(clean);
   const bgPreset = resolveBackgroundPreset(clean);
   const sizeOpt =
@@ -937,14 +956,6 @@ export function applyAppearanceToDocument(
   root.dataset.numeralSize = clean.numeralFontSize;
   root.dataset.uiLayout = clean.uiLayout;
   root.dataset.reportCardsStyle = clean.reportCardsStyle;
-
-  if (persistLocal && typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(clean));
-    } catch {
-      // Ignore storage quota / private mode errors
-    }
-  }
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('appearance-change', { detail: clean }));

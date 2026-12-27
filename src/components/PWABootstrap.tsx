@@ -10,6 +10,27 @@ export default function PWABootstrap() {
   useEffect(() => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
 
+    // Never run a Service Worker in development/preview so stale JS chunks never drift from SSR HTML
+    if (process.env.NODE_ENV !== 'production') {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => {});
+      if ('caches' in window) {
+        window.caches
+          .keys()
+          .then((keys) =>
+            Promise.all(
+              keys
+                .filter((k) => k.startsWith('medical-erp-shell'))
+                .map((k) => window.caches.delete(k))
+            )
+          )
+          .catch(() => {});
+      }
+      return;
+    }
+
     const register = () => {
       navigator.serviceWorker
         .register('/sw.js', { scope: '/' })

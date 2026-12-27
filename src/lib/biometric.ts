@@ -41,58 +41,114 @@ export function formatWorkDateLocal(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+export function normalizeBiometricDigits(input: string): string {
+  return input
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/٫/g, '.')
+    .replace(/٬/g, ',');
+}
+
 export function mapZkVerifyCode(code: string | undefined): BiometricVerifyMode {
-  const clean = (code || '').trim().toUpperCase();
-  if (clean === 'FACE' || clean === '15') return 'FACE';
-  if (clean === 'CARD' || clean === '4' || clean === 'RFID') return 'CARD';
-  if (clean === 'PASSWORD' || clean === '3' || clean === 'PIN') return 'PASSWORD';
-  if (clean === 'MANUAL') return 'MANUAL';
+  const clean = normalizeBiometricDigits(code || '').trim().toUpperCase();
+  if (clean === 'FACE' || clean === '15' || /وجه/.test(clean)) return 'FACE';
+  if (clean === 'CARD' || clean === '4' || clean === 'RFID' || /كارت|بطاق/.test(clean)) return 'CARD';
+  if (clean === 'PASSWORD' || clean === '3' || clean === 'PIN' || /سري|مرور/.test(clean)) return 'PASSWORD';
+  if (clean === 'MANUAL' || /يدوي/.test(clean)) return 'MANUAL';
   return 'FINGERPRINT';
 }
 
 export function mapZkPunchStatus(code: string | undefined): BiometricPunchType {
-  const clean = (code || '').trim().toUpperCase();
-  if (clean === '0' || clean === '4' || clean === 'IN' || clean === 'CHECK_IN' || clean === 'CHECKIN') {
+  const clean = normalizeBiometricDigits(code || '').trim().toUpperCase();
+  if (
+    clean === '0' ||
+    clean === '4' ||
+    clean === 'IN' ||
+    clean === 'CHECK_IN' ||
+    clean === 'CHECKIN' ||
+    /حضور|دخول/.test(clean)
+  ) {
     return 'CHECK_IN';
   }
-  if (clean === '1' || clean === '5' || clean === 'OUT' || clean === 'CHECK_OUT' || clean === 'CHECKOUT') {
+  if (
+    clean === '1' ||
+    clean === '5' ||
+    clean === 'OUT' ||
+    clean === 'CHECK_OUT' ||
+    clean === 'CHECKOUT' ||
+    /انصراف|خروج/.test(clean)
+  ) {
     return 'CHECK_OUT';
   }
   return 'AUTO';
 }
 
+function applyMeridiem(hour: number, meridiem?: string): number {
+  if (!meridiem) return hour;
+  const m = meridiem.trim().toUpperCase();
+  const isPm = m === 'PM' || m === 'م' || m.startsWith('مساء');
+  const isAm = m === 'AM' || m === 'ص' || m.startsWith('صباح');
+  if (isPm && hour >= 1 && hour <= 11) return hour + 12;
+  if (isAm && hour === 12) return 0;
+  return hour;
+}
+
 export function parseFlexibleTimestamp(raw: string): Date | null {
-  const trimmed = raw.trim().replace(/^["']|["']$/g, '');
+  const trimmed = normalizeBiometricDigits(raw)
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .replace(/\s+/g, ' ');
   if (!trimmed) return null;
 
-  // ISO or YYYY-MM-DD HH:MM(:SS)
+  // Excel numeric serial date-time (e.g. 46015.3715)
+  if (/^\d{5}(\.\d+)?$/.test(trimmed)) {
+    const serial = Number(trimmed);
+    if (serial > 20000 && serial < 70000) {
+      const excelEpoch = Date.UTC(1899, 11, 30);
+      const utc = new Date(excelEpoch + Math.round(serial * 86400 * 1000));
+      if (!Number.isNaN(utc.getTime())) {
+        return new Date(
+          utc.getUTCFullYear(),
+          utc.getUTCMonth(),
+          utc.getUTCDate(),
+          utc.getUTCHours(),
+          utc.getUTCMinutes(),
+          utc.getUTCSeconds()
+        );
+      }
+    }
+  }
+
+  // ISO or YYYY-MM-DD HH:MM(:SS) [AM/PM/ص/م]
   const isoMatch = trimmed.match(
-    /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?/
+    /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM|ص|م|صباحاً|صباحا|مساءً|مساءا))?/i
   );
   if (isoMatch) {
-    const [, y, mo, d, h, mi, s] = isoMatch;
+    const [, y, mo, d, hRaw, mi, s, mer] = isoMatch;
+    const h = applyMeridiem(Number(hRaw), mer);
     const dt = new Date(
       Number(y),
       Number(mo) - 1,
       Number(d),
-      Number(h),
+      h,
       Number(mi),
       Number(s || 0)
     );
     if (!Number.isNaN(dt.getTime())) return dt;
   }
 
-  // DD/MM/YYYY HH:MM(:SS)
+  // DD/MM/YYYY HH:MM(:SS) [AM/PM/ص/م]
   const dmyMatch = trimmed.match(
-    /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?/
+    /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM|ص|م|صباحاً|صباحا|مساءً|مساءا))?/i
   );
   if (dmyMatch) {
-    const [, d, mo, y, h, mi, s] = dmyMatch;
+    const [, d, mo, y, hRaw, mi, s, mer] = dmyMatch;
+    const h = applyMeridiem(Number(hRaw), mer);
     const dt = new Date(
       Number(y),
       Number(mo) - 1,
       Number(d),
-      Number(h),
+      h,
       Number(mi),
       Number(s || 0)
     );
@@ -105,22 +161,25 @@ export function parseFlexibleTimestamp(raw: string): Date | null {
 
 /**
  * Parses ZKTeco attlog.dat (tab-separated), ZKTeco ADMS push text,
- * Hikvision/Anviz CSV exports, or semicolon-separated attendance logs.
+ * Hikvision/Anviz CSV/Excel exports (including Arabic numerals), or semicolon-separated attendance logs.
  */
 export function parseBiometricTextLogs(rawText: string, maxLines = 10000): {
   punches: ParsedPunchInput[];
   skippedLines: number;
 } {
-  const lines = rawText.split(/\r?\n/).slice(0, maxLines);
+  const lines = rawText.replace(/^\uFEFF/, '').split(/\r?\n/).slice(0, maxLines);
   const punches: ParsedPunchInput[] = [];
   let skippedLines = 0;
 
   for (const rawLine of lines) {
-    const line = rawLine.trim();
+    const line = normalizeBiometricDigits(rawLine).trim();
     if (!line || line.startsWith('#')) continue;
 
-    // Skip obvious CSV header rows
-    if (/^(pin|user|userid|biometric|emp|id|enroll|الرقم|الموظف)/i.test(line) && !/\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(line)) {
+    // Skip obvious CSV/Excel header rows
+    if (
+      /^(pin|user|userid|biometric|emp|id|enroll|الرقم|رقم|الموظف|الكود|كود)/i.test(line) &&
+      !/\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4}/.test(line)
+    ) {
       continue;
     }
 
@@ -135,7 +194,7 @@ export function parseBiometricTextLogs(rawText: string, maxLines = 10000): {
     } else {
       // Whitespace-separated: PIN YYYY-MM-DD HH:MM:SS [status] [verify]
       const wsMatch = line.match(
-        /^(\S+)\s+(\d{4}[-/]\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?)(?:\s+(\S+))?(?:\s+(\S+))?/
+        /^(\S+)\s+((?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4})\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:AM|PM|ص|م|صباحاً|صباحا|مساءً|مساءا))?)(?:\s+(\S+))?(?:\s+(\S+))?/i
       );
       if (wsMatch) {
         parts = [wsMatch[1], wsMatch[2], wsMatch[3] || '', wsMatch[4] || ''];
@@ -150,7 +209,10 @@ export function parseBiometricTextLogs(rawText: string, maxLines = 10000): {
       continue;
     }
 
-    const biometricUserId = parts[0].replace(/^0+(?=\d)/, '').trim().slice(0, 40);
+    const biometricUserId = normalizeBiometricDigits(parts[0])
+      .replace(/^0+(?=\d)/, '')
+      .trim()
+      .slice(0, 40);
     if (!biometricUserId || !/^[A-Za-z0-9_-]+$/.test(biometricUserId)) {
       skippedLines += 1;
       continue;
