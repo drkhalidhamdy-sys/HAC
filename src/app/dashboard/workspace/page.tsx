@@ -34,7 +34,7 @@ import {
   Trash2,
   Loader2,
   User as UserIcon,
-  SlidersHorizontal,
+  Plus,
   ListTodo,
   ListChecks,
   Clock,
@@ -600,11 +600,8 @@ export default function WorkspaceHubPage() {
             onClick={() => setCustomizerOpen(true)}
             className="px-4 py-2.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold flex items-center gap-2 transition whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
           >
-            <SlidersHorizontal className="w-4 h-4 shrink-0" />
-            <span>تخصيص البطاقات</span>
-            <span className="font-mono tabular-nums opacity-90">
-              ({selectedCardIds.length})
-            </span>
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>إضافة بطاقة</span>
           </button>
         </div>
       </div>
@@ -675,8 +672,8 @@ export default function WorkspaceHubPage() {
               onClick={() => setCustomizerOpen(true)}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold transition cursor-pointer"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              تخصيص البطاقات الآن
+              <Plus className="w-3.5 h-3.5" />
+              إضافة بطاقة
             </button>
           </div>
         ) : (
