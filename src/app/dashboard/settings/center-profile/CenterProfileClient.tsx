@@ -9,6 +9,7 @@ import {
   FileBadge2,
   Globe,
   Image as ImageIcon,
+  Loader2,
   Mail,
   MapPin,
   Phone,
@@ -18,6 +19,77 @@ import {
 } from 'lucide-react';
 import { getAuthHeaders } from '@/lib/firebase';
 import type { CenterProfileConfig } from '@/lib/center-settings';
+
+const MAX_RAW_LOGO_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_SVG_LOGO_BYTES = 2 * 1024 * 1024; // 2 MB
+const DIRECT_PASS_BYTES = 400 * 1024; // Keep small logos untouched
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('تعذر قراءة ملف الصورة'));
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('تعذر قراءة ملف الصورة'));
+      }
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function optimizeRasterLogo(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new window.Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('تعذر معالجة ملف الصورة المختار'));
+    };
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const isJpeg = file.type === 'image/jpeg' || file.type === 'image/jpg';
+
+      const renderAt = (maxDim: number, quality: number): string => {
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('تعذر تجهيز الصورة');
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        if (isJpeg) {
+          return canvas.toDataURL('image/jpeg', quality);
+        }
+        // Prefer WebP for PNG/WebP to preserve transparency at much smaller sizes
+        const webp = canvas.toDataURL('image/webp', quality);
+        if (webp.startsWith('data:image/webp')) {
+          return webp;
+        }
+        return canvas.toDataURL('image/png');
+      };
+
+      try {
+        let dataUrl = renderAt(800, 0.88);
+        if (dataUrl.length > 650_000) {
+          dataUrl = renderAt(560, 0.8);
+        }
+        if (dataUrl.length > 650_000) {
+          dataUrl = renderAt(420, 0.72);
+        }
+        resolve(dataUrl);
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error('تعذر ضغط صورة الشعار'));
+      }
+    };
+    img.src = objectUrl;
+  });
+}
 
 export default function CenterProfileClient({
   initialProfile,
@@ -29,33 +101,71 @@ export default function CenterProfileClient({
   const [form, setForm] = useState<CenterProfileConfig>(initialProfile);
   const [lastSaved, setLastSaved] = useState<string | null>(updatedAt);
   const [saving, setSaving] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
 
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const file = input.files?.[0];
+    input.value = '';
     if (!file) return;
+
     if (!file.type.startsWith('image/')) {
-      setFeedback({ type: 'error', text: 'يرجى اختيار ملف صورة صالح (PNG / JPG / SVG)' });
+      setFeedback({ type: 'error', text: 'يرجى اختيار ملف صورة صالح (PNG / JPG / WebP / SVG)' });
       return;
     }
-    if (file.size > 400 * 1024) {
+
+    if (file.type === 'image/svg+xml') {
+      if (file.size > MAX_SVG_LOGO_BYTES) {
+        setFeedback({
+          type: 'error',
+          text: 'حجم ملف SVG كبير جداً (الحد الأقصى 2 ميجابايت)',
+        });
+        return;
+      }
+      setUploadingLogo(true);
+      setFeedback(null);
+      try {
+        const dataUrl = await readFileAsDataUrl(file);
+        setForm((prev) => ({ ...prev, logoUrl: dataUrl }));
+      } catch (err) {
+        setFeedback({
+          type: 'error',
+          text: err instanceof Error ? err.message : 'تعذر قراءة ملف الشعار',
+        });
+      } finally {
+        setUploadingLogo(false);
+      }
+      return;
+    }
+
+    if (file.size > MAX_RAW_LOGO_BYTES) {
       setFeedback({
         type: 'error',
-        text: 'حجم صورة الشعار كبير جداً (الحد الأقصى 400 كيلوبايت)',
+        text: 'حجم صورة الشعار كبير جداً (الحد الأقصى 10 ميجابايت)',
       });
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setForm((prev) => ({ ...prev, logoUrl: reader.result as string }));
-        setFeedback(null);
-      }
-    };
-    reader.readAsDataURL(file);
+
+    setUploadingLogo(true);
+    setFeedback(null);
+    try {
+      const dataUrl =
+        file.size <= DIRECT_PASS_BYTES
+          ? await readFileAsDataUrl(file)
+          : await optimizeRasterLogo(file);
+      setForm((prev) => ({ ...prev, logoUrl: dataUrl }));
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'تعذر رفع صورة الشعار',
+      });
+    } finally {
+      setUploadingLogo(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -375,12 +485,21 @@ export default function CenterProfileClient({
               )}
 
               <div className="flex flex-wrap items-center justify-center gap-2">
-                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" />
-                  رفع شعار
+                <label
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer ${
+                    uploadingLogo ? 'opacity-60 pointer-events-none' : ''
+                  }`}
+                >
+                  {uploadingLogo ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  {uploadingLogo ? 'جاري تجهيز الشعار...' : 'رفع شعار'}
                   <input
                     type="file"
                     accept="image/*"
+                    disabled={uploadingLogo}
                     onChange={handleLogoUpload}
                     className="hidden"
                   />
@@ -397,6 +516,10 @@ export default function CenterProfileClient({
                   </button>
                 )}
               </div>
+
+              <p className="text-[11px] text-slate-500 text-center">
+                يدعم PNG و JPG و WebP و SVG حتى 10 ميجابايت (يتم تحسين الصور الكبيرة تلقائياً)
+              </p>
             </div>
 
             <div>

@@ -1447,57 +1447,6 @@ export default function UsersRolesClient() {
         />
       ) : (
         <>
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
-          <div>
-            <div className="text-xs font-bold text-slate-500">إجمالي الحسابات</div>
-            <div className="text-2xl font-black text-slate-900 mt-1 tabular-nums">
-              {stats.total}
-            </div>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-sky-50 text-[#0284c7] flex items-center justify-center">
-            <Users className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
-          <div>
-            <div className="text-xs font-bold text-slate-500">الحسابات النشطة</div>
-            <div className="text-2xl font-black text-emerald-700 mt-1 tabular-nums">
-              {stats.active}
-            </div>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <UserCheck className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
-          <div>
-            <div className="text-xs font-bold text-slate-500">المديرون والمشرفون</div>
-            <div className="text-2xl font-black text-indigo-700 mt-1 tabular-nums">
-              {stats.admins}
-            </div>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-            <Crown className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
-          <div>
-            <div className="text-xs font-bold text-slate-500">صلاحيات مخصصة</div>
-            <div className="text-2xl font-black text-amber-700 mt-1 tabular-nums">
-              {stats.customized}
-            </div>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-            <Sliders className="w-5 h-5" />
-          </div>
-        </div>
-      </div>
-
       {/* Main Workspace: Users List + Expandable Sub-Section Permissions Editor */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Users Directory Column */}
@@ -1505,7 +1454,7 @@ export default function UsersRolesClient() {
           <div className="p-4 border-b border-slate-100 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-black text-slate-900">
-                قائمة المستخدمين ({filteredUsers.length})
+                قائمة المستخدمين
               </h2>
               <span className="text-[11px] font-semibold text-slate-400">
                 اختر مستخدماً
