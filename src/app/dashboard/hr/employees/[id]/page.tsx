@@ -5,6 +5,7 @@ import {
   hrAttendanceRecords,
   hrDailyTasks,
   hrDepartmentSchedules,
+  hrFaceTemplates,
   hrIncentives,
   hrPerformanceMetrics,
   hrPointTransactions,
@@ -58,6 +59,7 @@ export default async function EmployeeDetailPage({
     scheduleRows,
     performanceRows,
     trainingRows,
+    faceTemplateRows,
     departments,
     jobPositions,
   ] = await Promise.all([
@@ -108,9 +110,20 @@ export default async function EmployeeDetailPage({
       .orderBy(desc(hrTrainings.createdAt))
       .limit(15)
       .catch(() => []),
+    db
+      .select({
+        sampleCount: hrFaceTemplates.sampleCount,
+        enrolledAt: hrFaceTemplates.enrolledAt,
+      })
+      .from(hrFaceTemplates)
+      .where(eq(hrFaceTemplates.employeeId, id))
+      .limit(1)
+      .catch(() => []),
     getDepartmentsList().catch(() => []),
     getJobPositionsList().catch(() => []),
   ]);
+
+  const faceTemplate = faceTemplateRows[0] || null;
 
   const employee = {
     id: empRow.id,
@@ -123,6 +136,8 @@ export default async function EmployeeDetailPage({
     department: empRow.department || "",
     jobTitle: empRow.jobTitle || "",
     biometricId: empRow.biometricId || "",
+    faceEnrolled: Boolean(faceTemplate),
+    faceSampleCount: faceTemplate?.sampleCount ?? 0,
     baseSalary: Number(empRow.baseSalary || 0),
     avatarUrl: extractSafeAvatarUrl(empRow.dashboardWidgets),
     isActive: empRow.isActive !== false,

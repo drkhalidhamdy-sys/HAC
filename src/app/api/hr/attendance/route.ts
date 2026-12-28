@@ -4,6 +4,7 @@ import { db } from '@/db/index.ts';
 import {
   biometricPunchLogs,
   hrAttendanceRecords,
+  hrFaceTemplates,
   users,
 } from '@/db/schema.ts';
 import { requireHrAuth } from '@/lib/hr-auth';
@@ -23,55 +24,67 @@ export async function GET(req: Request) {
     const rawDate = (searchParams.get('date') || '').trim();
     const workDate = DATE_RE.test(rawDate) ? rawDate : formatWorkDateLocal(new Date());
 
-    const [staffRows, dayRecords, recentPunches, unmatchedPunches] = await Promise.all([
-      db
-        .select({
-          id: users.id,
-          fullName: users.fullName,
-          email: users.email,
-          role: users.role,
-          department: users.department,
-          jobTitle: users.jobTitle,
-          biometricId: users.biometricId,
-          isActive: users.isActive,
-        })
-        .from(users)
-        .orderBy(users.fullName),
-      db
-        .select()
-        .from(hrAttendanceRecords)
-        .where(eq(hrAttendanceRecords.workDate, workDate)),
-      db
-        .select()
-        .from(biometricPunchLogs)
-        .orderBy(desc(biometricPunchLogs.punchedAt))
-        .limit(120),
-      db
-        .select({
-          biometricUserId: biometricPunchLogs.biometricUserId,
-          punchDate: biometricPunchLogs.punchDate,
-          punchedAt: biometricPunchLogs.punchedAt,
-          deviceName: biometricPunchLogs.deviceName,
-        })
-        .from(biometricPunchLogs)
-        .where(isNull(biometricPunchLogs.employeeId))
-        .orderBy(desc(biometricPunchLogs.punchedAt))
-        .limit(100),
-    ]);
+    const [staffRows, dayRecords, recentPunches, unmatchedPunches, faceTemplates] =
+      await Promise.all([
+        db
+          .select({
+            id: users.id,
+            fullName: users.fullName,
+            email: users.email,
+            role: users.role,
+            department: users.department,
+            jobTitle: users.jobTitle,
+            biometricId: users.biometricId,
+            isActive: users.isActive,
+          })
+          .from(users)
+          .orderBy(users.fullName),
+        db
+          .select()
+          .from(hrAttendanceRecords)
+          .where(eq(hrAttendanceRecords.workDate, workDate)),
+        db
+          .select()
+          .from(biometricPunchLogs)
+          .orderBy(desc(biometricPunchLogs.punchedAt))
+          .limit(120),
+        db
+          .select({
+            biometricUserId: biometricPunchLogs.biometricUserId,
+            punchDate: biometricPunchLogs.punchDate,
+            punchedAt: biometricPunchLogs.punchedAt,
+            deviceName: biometricPunchLogs.deviceName,
+          })
+          .from(biometricPunchLogs)
+          .where(isNull(biometricPunchLogs.employeeId))
+          .orderBy(desc(biometricPunchLogs.punchedAt))
+          .limit(100),
+        db
+          .select({
+            employeeId: hrFaceTemplates.employeeId,
+            sampleCount: hrFaceTemplates.sampleCount,
+            enrolledAt: hrFaceTemplates.enrolledAt,
+          })
+          .from(hrFaceTemplates),
+      ]);
 
     const recordMap = new Map(dayRecords.map((r) => [r.employeeId, r]));
     const userMap = new Map(staffRows.map((u) => [u.id, u]));
+    const faceMap = new Map(faceTemplates.map((f) => [f.employeeId, f]));
 
     const dailyAttendance = staffRows
       .filter((u) => u.isActive !== false)
       .map((u) => {
         const rec = recordMap.get(u.id);
+        const face = faceMap.get(u.id);
         return {
           employeeId: u.id,
           fullName: u.fullName,
           role: u.jobTitle || u.role || 'موظف',
           department: u.department || 'عام',
           biometricId: u.biometricId || '',
+          hasFaceTemplate: Boolean(face),
+          faceSampleCount: face?.sampleCount ?? 0,
           recordId: rec?.id || null,
           checkInAt: rec?.checkInAt ? rec.checkInAt.toISOString() : null,
           checkOutAt: rec?.checkOutAt ? rec.checkOutAt.toISOString() : null,
@@ -118,6 +131,8 @@ export async function GET(req: Request) {
         punchType: p.punchType,
         verifyMode: p.verifyMode,
         source: p.source,
+        snapshotDataUrl: p.snapshotDataUrl || null,
+        confidenceScore: p.confidenceScore ?? null,
       })),
       unmatchedPins: Array.from(unmatchedPinMap.values()),
     });

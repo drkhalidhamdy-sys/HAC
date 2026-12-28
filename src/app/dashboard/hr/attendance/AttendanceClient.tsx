@@ -5,6 +5,7 @@ import { filterAndRankByName } from '@/lib/name-search';
 import {
   AlertTriangle,
   Calendar,
+  Camera,
   Check,
   CheckCircle2,
   Clock,
@@ -20,6 +21,7 @@ import {
   Plus,
   RefreshCw,
   RotateCw,
+  ScanFace,
   Search,
   Trash2,
   Upload,
@@ -32,6 +34,8 @@ import {
   isExcelFileName,
   readSpreadsheetToGrid,
 } from '@/lib/excel-import';
+import FaceAttendanceKiosk from '@/components/hr/FaceAttendanceKiosk';
+import FaceEnrollmentModal from '@/components/hr/FaceEnrollmentModal';
 
 interface DailyAttendanceRow {
   employeeId: string;
@@ -39,6 +43,8 @@ interface DailyAttendanceRow {
   role: string;
   department: string;
   biometricId: string;
+  hasFaceTemplate?: boolean;
+  faceSampleCount?: number;
   recordId: string | null;
   checkInAt: string | null;
   checkOutAt: string | null;
@@ -62,6 +68,8 @@ interface RawPunchRow {
   punchType: string;
   verifyMode: string;
   source: string;
+  snapshotDataUrl?: string | null;
+  confidenceScore?: number | null;
 }
 
 interface UnmatchedPinRow {
@@ -161,7 +169,7 @@ function formatMinutesHm(min: number): string {
 }
 
 export default function AttendanceClient() {
-  const [activeTab, setActiveTab] = useState<'DAILY' | 'DEVICES' | 'IMPORT' | 'LOGS'>('DAILY');
+  const [activeTab, setActiveTab] = useState<'DAILY' | 'FACE' | 'DEVICES' | 'IMPORT' | 'LOGS'>('DAILY');
   const [workDate, setWorkDate] = useState<string>('');
   const [origin, setOrigin] = useState<string>('');
 
@@ -176,6 +184,15 @@ export default function AttendanceClient() {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+
+  // Face enrollment modal & verification snapshot lightbox
+  const [faceEnrollTarget, setFaceEnrollTarget] = useState<DailyAttendanceRow | null>(null);
+  const [snapshotPreview, setSnapshotPreview] = useState<{
+    url: string;
+    name: string;
+    time: string;
+    confidence: number | null;
+  } | null>(null);
 
   // Inline biometric PIN editing
   const [editingPinFor, setEditingPinFor] = useState<string | null>(null);
@@ -556,13 +573,21 @@ export default function AttendanceClient() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('FACE')}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <ScanFace className="w-4 h-4" />
+            بصمة الوجه (الكاميرا)
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setActiveTab('DEVICES');
               setDeviceModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 text-teal-600" />
             ربط جهاز بصمة
           </button>
         </div>
@@ -624,6 +649,7 @@ export default function AttendanceClient() {
         {(
           [
             { id: 'DAILY', label: 'سجل الحضور اليومي', icon: Clock },
+            { id: 'FACE', label: 'بصمة الوجه (كاميرا الويب)', icon: ScanFace },
             { id: 'DEVICES', label: `أجهزة البصمة (${devices.length})`, icon: Cpu },
             { id: 'IMPORT', label: 'استيراد ملف البصمة (USB)', icon: FileUp },
             {
@@ -654,6 +680,11 @@ export default function AttendanceClient() {
           );
         })}
       </div>
+
+      {/* TAB: WEBCAM FACE ATTENDANCE KIOSK */}
+      {activeTab === 'FACE' && (
+        <FaceAttendanceKiosk onPunchRecorded={() => loadAll(workDate)} />
+      )}
 
       {/* TAB 1: DAILY ATTENDANCE */}
       {activeTab === 'DAILY' && (
@@ -741,21 +772,40 @@ export default function AttendanceClient() {
                               </button>
                             </div>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingPinFor(row.employeeId);
-                                setPinDraft(row.biometricId || '');
-                              }}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-mono cursor-pointer ${
-                                row.biometricId
-                                  ? 'bg-teal-50 border-teal-200 text-teal-800 font-bold'
-                                  : 'bg-slate-50 border-dashed border-slate-300 text-slate-400 hover:text-slate-700'
-                              }`}
-                            >
-                              <Fingerprint className="w-3.5 h-3.5" />
-                              {row.biometricId || 'تعيين رقم'}
-                            </button>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingPinFor(row.employeeId);
+                                  setPinDraft(row.biometricId || '');
+                                }}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-mono cursor-pointer ${
+                                  row.biometricId
+                                    ? 'bg-teal-50 border-teal-200 text-teal-800 font-bold'
+                                    : 'bg-slate-50 border-dashed border-slate-300 text-slate-400 hover:text-slate-700'
+                                }`}
+                              >
+                                <Fingerprint className="w-3.5 h-3.5" />
+                                {row.biometricId || 'تعيين رقم'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setFaceEnrollTarget(row)}
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer whitespace-nowrap transition ${
+                                  row.hasFaceTemplate
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                                    : 'bg-white border-slate-200 text-slate-500 hover:border-teal-400 hover:text-teal-700'
+                                }`}
+                                title={
+                                  row.hasFaceTemplate
+                                    ? 'بصمة الوجه مسجلة — اضغط للتحديث'
+                                    : 'تسجيل بصمة الوجه بالكاميرا'
+                                }
+                              >
+                                <ScanFace className="w-3.5 h-3.5" />
+                                {row.hasFaceTemplate ? 'وجه مسجل' : 'تسجيل وجه'}
+                              </button>
+                            </div>
                           )}
                         </td>
                         <td className="p-3.5 font-mono font-bold text-emerald-700 tabular-nums">
@@ -1288,9 +1338,36 @@ export default function AttendanceClient() {
                         </td>
                         <td className="p-3.5 text-slate-600">{p.deviceName}</td>
                         <td className="p-3.5 text-slate-600">
-                          {VERIFY_LABELS[p.verifyMode] || p.verifyMode}
+                          <div className="flex items-center gap-2">
+                            <span>{VERIFY_LABELS[p.verifyMode] || p.verifyMode}</span>
+                            {p.confidenceScore ? (
+                              <span className="font-mono text-[11px] text-emerald-700 font-bold tabular-nums">
+                                ({Math.round(p.confidenceScore)}%)
+                              </span>
+                            ) : null}
+                            {p.snapshotDataUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSnapshotPreview({
+                                    url: p.snapshotDataUrl!,
+                                    name: p.employeeName || p.biometricUserId,
+                                    time: formatDateTimeShort(p.punchedAt),
+                                    confidence: p.confidenceScore ?? null,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 bg-white hover:border-teal-500 text-teal-700 text-[11px] font-bold cursor-pointer"
+                                title="عرض لقطة الكاميرا"
+                              >
+                                <Camera className="w-3 h-3" />
+                                اللقطة
+                              </button>
+                            )}
+                          </div>
                         </td>
-                        <td className="p-3.5 font-mono text-[11px] text-slate-500">{p.source}</td>
+                        <td className="p-3.5 font-mono text-[11px] text-slate-500">
+                          {p.source === 'WEBCAM_KIOSK' ? 'كاميرا الويب' : p.source}
+                        </td>
                       </tr>
                     ))
                   )}
@@ -1479,6 +1556,68 @@ export default function AttendanceClient() {
                 {saving ? 'جاري الحذف...' : 'حذف الجهاز'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Face Enrollment Modal from Daily Attendance Table */}
+      {faceEnrollTarget && (
+        <FaceEnrollmentModal
+          isOpen={Boolean(faceEnrollTarget)}
+          employeeId={faceEnrollTarget.employeeId}
+          employeeName={faceEnrollTarget.fullName}
+          alreadyEnrolled={Boolean(faceEnrollTarget.hasFaceTemplate)}
+          onClose={() => setFaceEnrollTarget(null)}
+          onSaved={() => {
+            setFeedback({
+              type: 'success',
+              text: `تم حفظ بصمة الوجه للموظف (${faceEnrollTarget.fullName}) بنجاح`,
+            });
+            loadAll(workDate);
+          }}
+          onDeleted={() => {
+            setFeedback({
+              type: 'success',
+              text: `تم حذف بصمة الوجه للموظف (${faceEnrollTarget.fullName})`,
+            });
+            loadAll(workDate);
+          }}
+        />
+      )}
+
+      {/* Verification Snapshot Lightbox */}
+      {snapshotPreview && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4"
+          onClick={() => setSnapshotPreview(null)}
+        >
+          <div
+            className="bg-white rounded-2xl p-4 max-w-md w-full space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-sm font-black text-slate-900">{snapshotPreview.name}</div>
+                <div className="text-[11px] text-slate-500 font-mono">
+                  {snapshotPreview.time}
+                  {snapshotPreview.confidence
+                    ? ` · نسبة التطابق ${Math.round(snapshotPreview.confidence)}%`
+                    : ''}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSnapshotPreview(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={snapshotPreview.url}
+              alt={snapshotPreview.name}
+              className="w-full rounded-xl border border-slate-200 object-cover"
+            />
           </div>
         </div>
       )}

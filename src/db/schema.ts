@@ -1313,10 +1313,28 @@ export const biometricPunchLogs = pgTable('biometric_punch_logs', {
   punchDate: text('punch_date').notNull(), // YYYY-MM-DD
   punchType: text('punch_type').notNull().default('AUTO'), // CHECK_IN | CHECK_OUT | AUTO
   verifyMode: text('verify_mode').notNull().default('FINGERPRINT'), // FINGERPRINT | FACE | CARD | PASSWORD | MANUAL
-  source: text('source').notNull().default('DEVICE_PUSH'), // DEVICE_PUSH | USB_IMPORT | LOCAL_AGENT | MANUAL
+  source: text('source').notNull().default('DEVICE_PUSH'), // DEVICE_PUSH | USB_IMPORT | LOCAL_AGENT | WEBCAM_KIOSK | MANUAL
   dedupeKey: text('dedupe_key').notNull().unique(),
   rawPayload: text('raw_payload'),
+  snapshotDataUrl: text('snapshot_data_url'),
+  confidenceScore: doublePrecision('confidence_score'),
   createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
+export const hrFaceTemplates = pgTable('hr_face_templates', {
+  id: text('id')
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  employeeId: text('employee_id')
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  descriptors: jsonb('descriptors').notNull(), // Array of 128-float face embeddings
+  sampleCount: integer('sample_count').notNull().default(1),
+  thumbnailDataUrl: text('thumbnail_data_url'),
+  enrolledById: text('enrolled_by_id').references(() => users.id),
+  enrolledAt: timestamp('enrolled_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
 });
 
 export const hrAttendanceRecords = pgTable('hr_attendance_records', {

@@ -21,6 +21,7 @@ import {
   Pencil,
   Phone,
   Printer,
+  ScanFace,
   Shield,
   Sparkles,
   TrendingUp,
@@ -30,6 +31,7 @@ import {
 import { getAuthHeaders } from "@/lib/firebase";
 import { getRoleMeta, ROLE_DEFINITIONS } from "@/lib/permissions";
 import { formatEGP } from "@/lib/safes";
+import FaceEnrollmentModal from "@/components/hr/FaceEnrollmentModal";
 
 interface EmployeeProfile {
   id: string;
@@ -42,6 +44,8 @@ interface EmployeeProfile {
   department: string;
   jobTitle: string;
   biometricId: string;
+  faceEnrolled?: boolean;
+  faceSampleCount?: number;
   baseSalary: number;
   avatarUrl: string | null;
   isActive: boolean;
@@ -263,8 +267,9 @@ export default function EmployeeDetailClient({
     "overview" | "attendance" | "incentives" | "tasks"
   >("overview");
 
-  // Edit modal state
+  // Edit & Face Enrollment modal states
   const [showEditModal, setShowEditModal] = useState(false);
+  const [showFaceModal, setShowFaceModal] = useState(false);
   const [name, setName] = useState(initialEmployee.fullName);
   const [phone, setPhone] = useState(initialEmployee.phone);
   const [email, setEmail] = useState(initialEmployee.email);
@@ -427,7 +432,19 @@ export default function EmployeeDetailClient({
           </Link>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowFaceModal(true)}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+              employee.faceEnrolled
+                ? "bg-emerald-50 border-emerald-200 hover:bg-emerald-100 text-emerald-800"
+                : "bg-teal-50 border-teal-200 hover:bg-teal-100 text-teal-800"
+            }`}
+          >
+            <ScanFace className="w-3.5 h-3.5" />
+            {employee.faceEnrolled ? "تحديث بصمة الوجه" : "تسجيل بصمة الوجه"}
+          </button>
           <button
             type="button"
             onClick={() => window.print()}
@@ -569,6 +586,23 @@ export default function EmployeeDetailClient({
             <Fingerprint className="w-3.5 h-3.5 text-teal-600" />
             <span className="font-mono font-bold text-teal-700 tabular-nums">
               {employee.biometricId ? `بصمة #${employee.biometricId}` : "غير مربوط بالبصمة"}
+            </span>
+          </span>
+
+          <span className="inline-flex items-center gap-1.5">
+            <ScanFace
+              className={`w-3.5 h-3.5 ${
+                employee.faceEnrolled ? "text-emerald-600" : "text-slate-400"
+              }`}
+            />
+            <span
+              className={`font-bold ${
+                employee.faceEnrolled ? "text-emerald-700" : "text-slate-400"
+              }`}
+            >
+              {employee.faceEnrolled
+                ? `بصمة الوجه مسجلة (${employee.faceSampleCount || 3} زوايا)`
+                : "بصمة الوجه غير مسجلة"}
             </span>
           </span>
         </div>
@@ -804,6 +838,18 @@ export default function EmployeeDetailClient({
                       <dt className="text-slate-500">رقم البصمة</dt>
                       <dd className="font-mono font-bold text-teal-700 tabular-nums">
                         {employee.biometricId || "—"}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-slate-500">بصمة الوجه (كاميرا)</dt>
+                      <dd
+                        className={`font-bold ${
+                          employee.faceEnrolled ? "text-emerald-700" : "text-slate-400"
+                        }`}
+                      >
+                        {employee.faceEnrolled
+                          ? `مفعّلة (${employee.faceSampleCount || 3} زوايا)`
+                          : "غير مسجلة"}
                       </dd>
                     </div>
                     <div className="flex justify-between gap-2">
@@ -1452,6 +1498,39 @@ export default function EmployeeDetailClient({
           </div>
         </div>
       )}
+
+      {/* Webcam Face Enrollment Modal */}
+      <FaceEnrollmentModal
+        isOpen={showFaceModal}
+        employeeId={employee.id}
+        employeeName={employee.fullName}
+        alreadyEnrolled={Boolean(employee.faceEnrolled)}
+        onClose={() => setShowFaceModal(false)}
+        onSaved={({ sampleCount }) => {
+          setEmployee((prev) => ({
+            ...prev,
+            faceEnrolled: true,
+            faceSampleCount: sampleCount,
+          }));
+          setFeedback({
+            type: "success",
+            text: `تم تسجيل بصمة الوجه للموظف (${employee.fullName}) بنجاح`,
+          });
+          router.refresh();
+        }}
+        onDeleted={() => {
+          setEmployee((prev) => ({
+            ...prev,
+            faceEnrolled: false,
+            faceSampleCount: 0,
+          }));
+          setFeedback({
+            type: "success",
+            text: `تم حذف بصمة الوجه للموظف (${employee.fullName})`,
+          });
+          router.refresh();
+        }}
+      />
     </div>
   );
 }
