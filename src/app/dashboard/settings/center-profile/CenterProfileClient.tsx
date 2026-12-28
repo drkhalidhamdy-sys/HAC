@@ -84,6 +84,13 @@ export default function CenterProfileClient({
       }
       if (data?.settings?.profile) {
         setForm(data.settings.profile);
+        if (typeof window !== 'undefined' && data.settings.profile.centerName) {
+          window.dispatchEvent(
+            new CustomEvent('center-profile-updated', {
+              detail: { centerName: data.settings.profile.centerName },
+            })
+          );
+        }
       }
       setLastSaved(data?.settings?.updatedAt || new Date().toISOString());
       setFeedback({ type: 'success', text: 'تم حفظ بيانات ملف المركز بنجاح' });

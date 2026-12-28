@@ -113,18 +113,41 @@ interface CommandEntry {
 
 export default function DashboardShell({
   children,
+  initialCenterName,
 }: {
   children: React.ReactNode;
+  initialCenterName?: string;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, dbUser, signOutUser } = useAuth();
 
+  const [centerName, setCenterName] = useState<string>(
+    initialCenterName?.trim() || 'المركز الطبي المتكامل'
+  );
   const [uiLayout, setUiLayout] = useState<UiLayoutId>('clean');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [sidebarSearch, setSidebarSearch] = useState('');
+
+  useEffect(() => {
+    if (initialCenterName?.trim()) {
+      setCenterName(initialCenterName.trim());
+    }
+  }, [initialCenterName]);
+
+  useEffect(() => {
+    const onCenterProfileUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ centerName?: string }>).detail;
+      if (detail?.centerName && detail.centerName.trim()) {
+        setCenterName(detail.centerName.trim());
+      }
+    };
+    window.addEventListener('center-profile-updated', onCenterProfileUpdated);
+    return () =>
+      window.removeEventListener('center-profile-updated', onCenterProfileUpdated);
+  }, []);
 
   // Global Command Palette (Ctrl + K)
   const [commandOpen, setCommandOpen] = useState(false);
@@ -443,6 +466,7 @@ export default function DashboardShell({
         dir="rtl"
       >
         <Navbar
+          centerName={centerName}
           onSwitchToClean={() => handleSwitchLayout('clean')}
           mobileOpen={mobileOpen}
           onMobileOpenChange={setMobileOpen}
@@ -474,18 +498,19 @@ export default function DashboardShell({
           {isNarrow ? (
             <Link
               href="/dashboard"
-              title="المركز الطبي المتكامل"
+              title={centerName}
               className="w-9 h-9 rounded-xl bg-sky-50 text-[#0284c7] flex items-center justify-center font-black text-sm"
             >
-              م
+              {centerName.trim().charAt(0) || 'م'}
             </Link>
           ) : (
             <Link
               href="/dashboard"
               onClick={() => setMobileOpen(false)}
+              title={centerName}
               className="font-bold text-sm text-slate-900 tracking-tight truncate"
             >
-              المركز الطبي المتكامل
+              {centerName}
             </Link>
           )}
 

@@ -566,6 +566,7 @@ export async function PUT(req: Request) {
     });
 
     revalidatePath('/');
+    revalidatePath('/dashboard', 'layout');
     revalidatePath('/dashboard/settings/website');
     revalidatePath('/dashboard/settings/center-profile');
     revalidatePath('/dashboard/settings/numbering-tax');

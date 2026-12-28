@@ -32,11 +32,11 @@ function canRunQuickActionModal(
 ): boolean {
   switch (modalType) {
     case "patient":
-      return hasPermission(role, permissions, "patients", "patient-list", "create");
+      return hasPermission(role, permissions, "patients", "list", "create");
     case "appointment":
       return hasPermission(role, permissions, "appointments", "booking", "create");
     case "invoice":
-      return hasPermission(role, permissions, "invoices", "all-invoices", "create");
+      return hasPermission(role, permissions, "invoices", "list", "create");
     case "expense":
       return hasPermission(role, permissions, "invoices", "expenses", "create");
     case "employee":

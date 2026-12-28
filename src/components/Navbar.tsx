@@ -21,10 +21,12 @@ const ICON_MAP: Record<string, any> = {
 };
 
 export default function Navbar({
+  centerName = "المركز الطبي المتكامل",
   onSwitchToClean,
   mobileOpen: externalMobileOpen,
   onMobileOpenChange,
 }: {
+  centerName?: string;
   onSwitchToClean?: () => void;
   mobileOpen?: boolean;
   onMobileOpenChange?: (open: boolean) => void;
@@ -220,7 +222,7 @@ export default function Navbar({
     <>
       {/* شريط الموبايل العلوي */}
       <div className="mobile-chrome-top md:hidden print:hidden flex items-center justify-between gap-2 border-b px-3.5 py-2.5 sticky top-0 z-40">
-        <span className="font-bold text-slate-800 text-sm truncate">المركز الطبي المتكامل ERP</span>
+        <span className="font-bold text-slate-800 text-sm truncate">{centerName}</span>
         <div className="flex items-center gap-1.5 shrink-0">
           <PWAInstallButton variant="header" />
           <button
@@ -237,7 +239,9 @@ export default function Navbar({
       <aside className="hidden md:flex md:flex-col w-64 lg:w-72 bg-white border-l border-slate-200 h-screen sticky top-0 shrink-0 print:hidden">
         <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="font-black text-base text-teal-700 truncate">المركز الطبي المتكامل</div>
+            <div className="font-black text-base text-teal-700 truncate" title={centerName}>
+              {centerName}
+            </div>
             <div className="text-[11px] text-slate-400 mt-0.5">نظام ERP الطبي والإداري</div>
           </div>
           <Link
