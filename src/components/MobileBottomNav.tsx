@@ -119,7 +119,7 @@ export default function MobileBottomNav({
     <nav
       aria-label="التنقل السريع للجوال"
       dir="rtl"
-      className="md:hidden print:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_20px_-8px_rgba(15,23,42,0.12)] pb-[env(safe-area-inset-bottom)]"
+      className="mobile-chrome-bottom md:hidden print:hidden fixed bottom-0 inset-x-0 z-40 border-t shadow-[0_-4px_20px_-8px_rgba(15,23,42,0.1)]"
     >
       <div className="flex items-stretch justify-around h-16 px-1">
         {visibleTabs.map((tab) => {
@@ -129,10 +129,10 @@ export default function MobileBottomNav({
             <Link
               key={tab.id}
               href={tab.href}
-              className={`flex-1 flex flex-col items-center justify-center gap-1 rounded-xl mx-0.5 my-1.5 transition-colors active:scale-95 ${
+              className={`flex-1 flex flex-col items-center justify-center gap-1 rounded-xl mx-0.5 my-1.5 border transition-colors active:scale-95 ${
                 active
-                  ? 'text-[#0284c7] bg-sky-50/80 font-bold'
-                  : 'text-slate-500 hover:text-slate-800 font-medium'
+                  ? 'text-[#0284c7] bg-sky-50 border-sky-200 font-bold shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900 border-transparent font-medium'
               }`}
             >
               <Icon
@@ -150,7 +150,7 @@ export default function MobileBottomNav({
         <button
           type="button"
           onClick={onOpenMenu}
-          className="flex-1 flex flex-col items-center justify-center gap-1 rounded-xl mx-0.5 my-1.5 text-slate-600 hover:text-slate-900 active:scale-95 transition-colors font-medium cursor-pointer"
+          className="flex-1 flex flex-col items-center justify-center gap-1 rounded-xl mx-0.5 my-1.5 border border-transparent text-slate-600 hover:text-slate-900 active:scale-95 transition-colors font-medium cursor-pointer"
         >
           <Menu className="w-5 h-5 shrink-0" />
           <span className="text-[10px] leading-none">الأقسام</span>

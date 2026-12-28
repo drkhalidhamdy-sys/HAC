@@ -290,7 +290,7 @@ export function MobileInstallBanner() {
           onClick={() => setShowIOSModal(false)}
         >
           <div
-            className="w-full bg-white rounded-t-3xl p-5 space-y-4 shadow-2xl pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+            className="mobile-chrome-surface w-full bg-white rounded-t-3xl p-5 space-y-4 shadow-2xl border-t pb-[max(1.25rem,env(safe-area-inset-bottom))]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">

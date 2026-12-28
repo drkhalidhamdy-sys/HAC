@@ -62,6 +62,9 @@
   --hercules-coral: #e11d48;
   --hercules-coral-soft: #fff1f2;
   --hercules-bg: #f8fafc;
+  --hercules-bg-border: #e2e8f0;
+  --hercules-chrome-bg: #f8fafc;
+  --hercules-chrome-bg-translucent: rgba(248, 250, 252, 0.94);
   --hercules-card: #f4f7f9;
   --app-font-size: 16px;
   --sidebar-main-font-size: 13px;
@@ -75,6 +78,7 @@
 
 html {
   font-size: var(--app-font-size, 16px);
+  background-color: var(--hercules-bg) !important;
 }
 
 body {
@@ -404,12 +408,43 @@ html[data-ui-layout="clean"] .hercules-tile:hover {
   }
 }
 
-/* === Mobile PWA Touch & Responsive Polish === */
+/* === Mobile PWA Touch, Safe-Area Insets & Themed Chrome === */
 @media (max-width: 767px) {
   html,
   body {
     overscroll-behavior-y: contain;
     -webkit-tap-highlight-color: transparent;
+    background-color: var(--hercules-bg) !important;
+  }
+
+  .mobile-chrome-top {
+    background-color: var(--hercules-chrome-bg-translucent, var(--hercules-bg)) !important;
+    border-bottom-color: var(--hercules-bg-border, #e2e8f0) !important;
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-left: max(0.875rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.875rem, env(safe-area-inset-right, 0px));
+  }
+
+  .mobile-chrome-surface {
+    background-color: var(--hercules-chrome-bg, var(--hercules-bg)) !important;
+    border-color: var(--hercules-bg-border, #e2e8f0) !important;
+  }
+
+  .mobile-chrome-bottom {
+    background-color: var(--hercules-chrome-bg-translucent, var(--hercules-bg)) !important;
+    border-top-color: var(--hercules-bg-border, #e2e8f0) !important;
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  .mobile-safe-edges {
+    padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
   }
 
   .overflow-x-auto {

@@ -219,14 +219,14 @@ export default function Navbar({
   return (
     <>
       {/* شريط الموبايل العلوي */}
-      <div className="md:hidden print:hidden flex items-center justify-between gap-2 bg-white border-b border-slate-200 px-3.5 py-2.5 sticky top-0 z-40">
+      <div className="mobile-chrome-top md:hidden print:hidden flex items-center justify-between gap-2 border-b px-3.5 py-2.5 sticky top-0 z-40">
         <span className="font-bold text-slate-800 text-sm truncate">المركز الطبي المتكامل ERP</span>
         <div className="flex items-center gap-1.5 shrink-0">
           <PWAInstallButton variant="header" />
           <button
             onClick={() => setMobileOpen(!mobileOpen)}
             aria-label="فتح القائمة"
-            className="p-2 rounded-lg bg-slate-100 text-slate-700"
+            className="p-2 rounded-lg bg-white/80 border border-slate-200/80 text-slate-700"
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -260,10 +260,10 @@ export default function Navbar({
           onClick={() => setMobileOpen(false)}
         >
           <aside
-            className="w-72 bg-white h-full flex flex-col shadow-xl"
+            className="mobile-chrome-surface w-72 h-full flex flex-col shadow-xl pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-4 border-b flex justify-between items-center">
+            <div className="p-4 border-b border-slate-200/80 flex justify-between items-center">
               <span className="font-bold text-teal-700 text-sm">القائمة الرئيسية</span>
               <button onClick={() => setMobileOpen(false)} aria-label="إغلاق القائمة">
                 <X className="w-5 h-5 text-slate-500" />
@@ -271,7 +271,7 @@ export default function Navbar({
             </div>
             {renderNavItems()}
             {renderCleanSwitch()}
-            <div className="px-3 py-2 border-t border-slate-100">
+            <div className="px-3 py-2 border-t border-slate-200/70">
               <PWAInstallButton variant="sidebar" />
             </div>
             {renderUserFooter()}

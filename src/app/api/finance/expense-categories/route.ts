@@ -4,10 +4,38 @@ import { revalidatePath } from 'next/cache';
 import { db } from '@/db/index.ts';
 import { expenseCategories, expenses } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
+import { canAccessModule, hasPermission } from '@/lib/permissions';
+import { logAudit } from '@/lib/security';
+
+function canViewExpenseCategories(role: string, permissions: unknown): boolean {
+  return (
+    hasPermission(role, permissions, 'invoices', 'expenses', 'view') ||
+    canAccessModule(role, permissions, 'invoices') ||
+    canAccessModule(role, permissions, 'finance')
+  );
+}
+
+function canEditExpenseCategories(role: string, permissions: unknown): boolean {
+  return hasPermission(role, permissions, 'invoices', 'expenses', 'edit');
+}
+
+function canDeleteExpenseCategories(role: string, permissions: unknown): boolean {
+  return (
+    hasPermission(role, permissions, 'invoices', 'expenses', 'edit') &&
+    hasPermission(role, permissions, 'invoices', 'expenses', 'delete')
+  );
+}
 
 export async function GET(req: Request) {
   const auth = await requireApiAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
+
+  if (!canViewExpenseCategories(auth.dbUser.role, auth.dbUser.permissions)) {
+    return NextResponse.json(
+      { error: 'ليس لديك صلاحية عرض بنود المصروفات' },
+      { status: 403 }
+    );
+  }
 
   try {
     const rows = await db
@@ -29,6 +57,13 @@ export async function POST(req: Request) {
   const auth = await requireApiAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
 
+  if (!canEditExpenseCategories(auth.dbUser.role, auth.dbUser.permissions)) {
+    return NextResponse.json(
+      { error: 'ليس لديك صلاحية تعديل أو إضافة بنود المصروفات' },
+      { status: 403 }
+    );
+  }
+
   try {
     const body = await req.json();
     const name = typeof body?.name === 'string' ? body.name.trim() : '';
@@ -37,9 +72,9 @@ export async function POST(req: Request) {
         ? body.parentId.trim()
         : null;
 
-    if (!name) {
+    if (!name || name.length > 120) {
       return NextResponse.json(
-        { error: 'يرجى إدخال اسم بند المصروف' },
+        { error: 'يرجى إدخال اسم بند المصروف (بحد أقصى 120 حرفاً)' },
         { status: 400 }
       );
     }
@@ -87,6 +122,17 @@ export async function POST(req: Request) {
       })
       .returning();
 
+    await logAudit({
+      userId: auth.dbUser.id,
+      action: 'CREATE_EXPENSE_CATEGORY',
+      entity: 'expense_categories',
+      entityId: created.id,
+      newData: {
+        name: created.name,
+        parentId: created.parentId,
+      },
+    });
+
     revalidatePath('/dashboard/invoices/expenses');
 
     return NextResponse.json({ success: true, category: created }, { status: 201 });
@@ -103,6 +149,13 @@ export async function DELETE(req: Request) {
   const auth = await requireApiAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
 
+  if (!canDeleteExpenseCategories(auth.dbUser.role, auth.dbUser.permissions)) {
+    return NextResponse.json(
+      { error: 'ليس لديك صلاحية حذف بنود المصروفات' },
+      { status: 403 }
+    );
+  }
+
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id')?.trim();
@@ -110,6 +163,19 @@ export async function DELETE(req: Request) {
       return NextResponse.json(
         { error: 'معرف البند مطلوب' },
         { status: 400 }
+      );
+    }
+
+    const [existingCategory] = await db
+      .select()
+      .from(expenseCategories)
+      .where(eq(expenseCategories.id, id))
+      .limit(1);
+
+    if (!existingCategory) {
+      return NextResponse.json(
+        { error: 'بند المصروف غير موجود' },
+        { status: 404 }
       );
     }
 
@@ -140,6 +206,18 @@ export async function DELETE(req: Request) {
     }
 
     await db.delete(expenseCategories).where(eq(expenseCategories.id, id));
+
+    await logAudit({
+      userId: auth.dbUser.id,
+      action: 'DELETE_EXPENSE_CATEGORY',
+      entity: 'expense_categories',
+      entityId: id,
+      oldData: {
+        name: existingCategory.name,
+        parentId: existingCategory.parentId,
+      },
+    });
+
     revalidatePath('/dashboard/invoices/expenses');
 
     return NextResponse.json({ success: true });

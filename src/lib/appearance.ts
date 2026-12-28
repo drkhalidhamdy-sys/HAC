@@ -945,6 +945,13 @@ export function applyAppearanceToDocument(
   root.style.setProperty('--hercules-sky-border', colors.border);
   root.style.setProperty('--hercules-sky-ring', colors.ring);
   root.style.setProperty('--hercules-bg', bgPreset.bg);
+  root.style.setProperty('--hercules-bg-border', bgPreset.border);
+  root.style.setProperty('--hercules-chrome-bg', bgPreset.bg);
+  root.style.setProperty(
+    '--hercules-chrome-bg-translucent',
+    hexToRgba(bgPreset.bg, 0.94)
+  );
+  root.style.backgroundColor = bgPreset.bg;
   root.style.setProperty('--app-font-size', sizeOpt.rootPx);
   root.style.setProperty('--sidebar-main-font-size', sidebarMainSizeOpt.px);
   root.style.setProperty('--submenu-font-size', submenuSizeOpt.px);
@@ -956,6 +963,21 @@ export function applyAppearanceToDocument(
   root.dataset.numeralSize = clean.numeralFontSize;
   root.dataset.uiLayout = clean.uiLayout;
   root.dataset.reportCardsStyle = clean.reportCardsStyle;
+
+  // Keep mobile PWA / browser status bar & bottom safe-area chrome matched to active theme
+  const themeColorMetas = document.querySelectorAll<HTMLMetaElement>(
+    'meta[name="theme-color"]'
+  );
+  if (themeColorMetas.length > 0) {
+    themeColorMetas.forEach((meta) => {
+      meta.setAttribute('content', bgPreset.bg);
+    });
+  } else if (document.head) {
+    const meta = document.createElement('meta');
+    meta.setAttribute('name', 'theme-color');
+    meta.setAttribute('content', bgPreset.bg);
+    document.head.appendChild(meta);
+  }
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('appearance-change', { detail: clean }));

@@ -42,9 +42,9 @@ export async function POST(req: Request) {
   const auth = await requireApiAuth(req);
   if ('errorResponse' in auth && auth.errorResponse) return auth.errorResponse;
 
-  if (!hasExpensesAccess(auth.dbUser.role, auth.dbUser.permissions, 'create')) {
+  if (!hasExpensesAccess(auth.dbUser.role, auth.dbUser.permissions, 'edit')) {
     return NextResponse.json(
-      { error: 'ليس لديك صلاحية إضافة مصروف خاص جديد' },
+      { error: 'ليس لديك صلاحية تعديل أو إضافة المصروفات الخاصة' },
       { status: 403 }
     );
   }
@@ -237,7 +237,10 @@ export async function DELETE(req: Request) {
   const auth = await requireApiAuth(req);
   if ('errorResponse' in auth && auth.errorResponse) return auth.errorResponse;
 
-  if (!hasExpensesAccess(auth.dbUser.role, auth.dbUser.permissions, 'delete')) {
+  if (
+    !hasExpensesAccess(auth.dbUser.role, auth.dbUser.permissions, 'edit') ||
+    !hasExpensesAccess(auth.dbUser.role, auth.dbUser.permissions, 'delete')
+  ) {
     return NextResponse.json(
       { error: 'ليس لديك صلاحية حذف المصروفات الخاصة' },
       { status: 403 }

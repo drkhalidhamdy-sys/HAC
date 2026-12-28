@@ -50,6 +50,7 @@ import {
 } from '@/lib/job-duties';
 import {
   canAccessModule,
+  canAccessRoute,
   resolveEffectivePermissions,
 } from '@/lib/permissions';
 import {
@@ -59,6 +60,11 @@ import {
   WORKSPACE_SECTIONS_META,
   type WorkspaceCardRuntimeData,
 } from '@/lib/workspace-cards';
+import {
+  resolveAllowedDashboardWidgetIds,
+  sanitizeDashboardWidgetIds,
+  SUPER_ADMIN_DEFAULT_DASHBOARD_WIDGETS,
+} from '@/lib/dashboard-widgets';
 
 function extractUserWidgets(raw: unknown): Record<string, unknown> {
   return raw && typeof raw === 'object' && !Array.isArray(raw)
@@ -131,23 +137,34 @@ function resolveAllowedCardIds(role: string, permissions: unknown): {
   const canViewFinancialTotals =
     isSuperAdmin || Boolean(eff.critical.viewFinancialTotals);
 
-  const allowedSections = new Set<string>(['workspace']);
-  for (const sec of WORKSPACE_SECTIONS_META) {
-    if (sec.id === 'workspace') continue;
-    if (isSuperAdmin || canAccessModule(role, permissions, sec.id)) {
-      allowedSections.add(sec.id);
-    }
-  }
-
+  const allowedSections = new Set<string>();
   const allowedCardIds: string[] = [];
+
   for (const card of WORKSPACE_CARD_CATALOG) {
-    if (!allowedSections.has(card.sectionId)) continue;
     if (card.requiresFinancialTotals && !canViewFinancialTotals) continue;
+
+    if (card.sectionId === 'workspace') {
+      if (!isSuperAdmin && !canAccessModule(role, permissions, 'workspace')) {
+        continue;
+      }
+    } else {
+      if (
+        !isSuperAdmin &&
+        (!canAccessModule(role, permissions, card.sectionId) ||
+          !canAccessRoute(role, permissions, card.href))
+      ) {
+        continue;
+      }
+    }
+
+    allowedSections.add(card.sectionId);
     allowedCardIds.push(card.id);
   }
 
   return {
-    allowedSectionIds: Array.from(allowedSections),
+    allowedSectionIds: WORKSPACE_SECTIONS_META.filter((sec) =>
+      allowedSections.has(sec.id)
+    ).map((sec) => sec.id),
     allowedCardIds,
   };
 }
@@ -170,12 +187,38 @@ export async function GET(req: Request) {
     const allowedSectionSet = new Set(allowedSectionIds);
     const allowedCardSet = new Set(allowedCardIds);
 
+    const allowedDashboardWidgetIds = resolveAllowedDashboardWidgetIds(
+      auth.dbUser.role,
+      auth.dbUser.permissions
+    );
+    const allowedDashboardWidgetSet = new Set(allowedDashboardWidgetIds);
+
     const widgets = extractUserWidgets(auth.dbUser.dashboardWidgets);
     const hasSavedSelection = Array.isArray(widgets.workspaceCards);
     const rawSelected = hasSavedSelection
       ? sanitizeWorkspaceCardIds(widgets.workspaceCards, false)
       : [...DEFAULT_WORKSPACE_CARD_IDS];
     const selectedCardIds = rawSelected.filter((id) => allowedCardSet.has(id));
+
+    const hasSavedDashboardHome =
+      Array.isArray(widgets.dashboardHomeCards) ||
+      Array.isArray(widgets.dashboardHomeWidgets);
+
+    const dashboardHomeCards = Array.isArray(widgets.dashboardHomeCards)
+      ? sanitizeWorkspaceCardIds(widgets.dashboardHomeCards, false).filter((id) =>
+          allowedCardSet.has(id)
+        )
+      : [];
+
+    // Non-SUPER_ADMIN users start with an empty dashboard until they add cards from their allowed sections
+    const rawDashboardHomeWidgets = Array.isArray(widgets.dashboardHomeWidgets)
+      ? sanitizeDashboardWidgetIds(widgets.dashboardHomeWidgets)
+      : auth.dbUser.role === 'SUPER_ADMIN'
+        ? [...SUPER_ADMIN_DEFAULT_DASHBOARD_WIDGETS]
+        : [];
+    const dashboardHomeWidgets = rawDashboardHomeWidgets.filter((id) =>
+      allowedDashboardWidgetSet.has(id)
+    );
 
     // Fetch core settings & personal HR data (always allowed for signed-in user)
     const [
@@ -882,6 +925,19 @@ export async function GET(req: Request) {
       };
     }
 
+    if (allowedCardSet.has('inv_month_expenses')) {
+      const todayExpensesCount = monthExpensesRows.filter((e) =>
+        isSameDay(e.expenseDate || e.createdAt, todayStr)
+      ).length;
+      cardsData['inv_month_expenses'] = {
+        id: 'inv_month_expenses',
+        value: formatMoney(monthExpensesTotal, currencyLabel),
+        meta: `${formatInt(monthExpensesRows.length)} سند هذا الشهر (${formatInt(todayExpensesCount)} اليوم)`,
+        subtitle: `إجمالي المصروفات المسجلة في ${currentMonth}`,
+        dir: 'ltr',
+      };
+    }
+
     if (allowedCardSet.has('inv_safes_balance')) {
       const activeLinkedSafes = safeRows.filter(
         (s) => s.isActive !== false && s.isLinkedToAccounts !== false
@@ -1149,13 +1205,25 @@ export async function GET(req: Request) {
       };
     }
 
+    // Strict defense-in-depth: only return runtime data for permitted card IDs
+    const filteredCardsData: Record<string, WorkspaceCardRuntimeData> = {};
+    for (const cardId of allowedCardIds) {
+      if (cardsData[cardId]) {
+        filteredCardsData[cardId] = cardsData[cardId];
+      }
+    }
+
     return NextResponse.json({
       month: currentMonth,
       currency: currencyLabel,
       selectedCardIds,
       allowedSectionIds,
       allowedCardIds,
-      cardsData,
+      dashboardHomeCards,
+      dashboardHomeWidgets,
+      allowedDashboardWidgetIds,
+      hasSavedDashboardHome,
+      cardsData: filteredCardsData,
     });
   } catch (error) {
     console.error('GET /api/workspace/cards error:', error);
@@ -1172,6 +1240,71 @@ export async function PUT(req: Request) {
 
   try {
     const body = await req.json();
+    const scope = typeof body?.scope === 'string' ? body.scope.trim() : 'workspace';
+
+    const { allowedCardIds } = resolveAllowedCardIds(
+      auth.dbUser.role,
+      auth.dbUser.permissions
+    );
+    const allowedSet = new Set(allowedCardIds);
+    const prevWidgets = extractUserWidgets(auth.dbUser.dashboardWidgets);
+
+    if (scope === 'dashboard') {
+      if (
+        auth.dbUser.role !== 'SUPER_ADMIN' &&
+        !canAccessModule(auth.dbUser.role, auth.dbUser.permissions, 'dashboard')
+      ) {
+        return NextResponse.json(
+          { error: 'ليس لديك صلاحية الوصول إلى لوحة التحكم' },
+          { status: 403 }
+        );
+      }
+
+      const allowedDashboardWidgetSet = new Set(
+        resolveAllowedDashboardWidgetIds(auth.dbUser.role, auth.dbUser.permissions)
+      );
+
+      const nextDashboardCards = Array.isArray(body?.dashboardHomeCards)
+        ? sanitizeWorkspaceCardIds(body.dashboardHomeCards, false).filter((id) =>
+            allowedSet.has(id)
+          )
+        : Array.isArray(prevWidgets.dashboardHomeCards)
+          ? sanitizeWorkspaceCardIds(prevWidgets.dashboardHomeCards, false).filter((id) =>
+              allowedSet.has(id)
+            )
+          : [];
+
+      const nextDashboardWidgets = Array.isArray(body?.dashboardHomeWidgets)
+        ? sanitizeDashboardWidgetIds(body.dashboardHomeWidgets).filter((id) =>
+            allowedDashboardWidgetSet.has(id)
+          )
+        : Array.isArray(prevWidgets.dashboardHomeWidgets)
+          ? sanitizeDashboardWidgetIds(prevWidgets.dashboardHomeWidgets).filter((id) =>
+              allowedDashboardWidgetSet.has(id)
+            )
+          : [];
+
+      const nextWidgets = {
+        ...prevWidgets,
+        dashboardHomeCards: nextDashboardCards,
+        dashboardHomeWidgets: nextDashboardWidgets,
+      };
+
+      await db
+        .update(users)
+        .set({
+          dashboardWidgets: nextWidgets,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, auth.dbUser.id));
+
+      return NextResponse.json({
+        success: true,
+        dashboardHomeCards: nextDashboardCards,
+        dashboardHomeWidgets: nextDashboardWidgets,
+      });
+    }
+
     if (!Array.isArray(body?.cardIds)) {
       return NextResponse.json(
         { error: 'يرجى إرسال قائمة صالحة من معرفات البطاقات' },
@@ -1179,17 +1312,10 @@ export async function PUT(req: Request) {
       );
     }
 
-    const { allowedCardIds } = resolveAllowedCardIds(
-      auth.dbUser.role,
-      auth.dbUser.permissions
-    );
-    const allowedSet = new Set(allowedCardIds);
-
     const sanitized = sanitizeWorkspaceCardIds(body.cardIds, false).filter((id) =>
       allowedSet.has(id)
     );
 
-    const prevWidgets = extractUserWidgets(auth.dbUser.dashboardWidgets);
     const nextWidgets = {
       ...prevWidgets,
       workspaceCards: sanitized,
@@ -1210,7 +1336,7 @@ export async function PUT(req: Request) {
   } catch (error) {
     console.error('PUT /api/workspace/cards error:', error);
     return NextResponse.json(
-      { error: 'تعذر حفظ تخصيص بطاقات مساحتي' },
+      { error: 'تعذر حفظ تخصيص البطاقات' },
       { status: 500 }
     );
   }

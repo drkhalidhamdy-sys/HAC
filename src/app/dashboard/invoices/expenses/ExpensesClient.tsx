@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getAuthHeaders, onAnyAuthStateChanged } from "@/lib/firebase";
+import { useAuth } from "@/components/AuthProvider";
+import { hasPermission } from "@/lib/permissions";
 import {
   Receipt,
   Plus,
@@ -139,6 +141,21 @@ export default function ExpensesClient({
   initialDoctors?: DoctorFinanceSummary[];
 }) {
   const router = useRouter();
+  const { dbUser } = useAuth();
+  const canCreateExpense = Boolean(
+    dbUser &&
+      hasPermission(dbUser.role, dbUser.permissions, "invoices", "expenses", "create")
+  );
+  const canEditExpense = Boolean(
+    dbUser &&
+      hasPermission(dbUser.role, dbUser.permissions, "invoices", "expenses", "edit")
+  );
+  const canDeleteExpense = Boolean(
+    dbUser &&
+      hasPermission(dbUser.role, dbUser.permissions, "invoices", "expenses", "delete")
+  );
+  const canDeleteCategory = canEditExpense && canDeleteExpense;
+
   const [expensesList, setExpensesList] =
     useState<ExpenseRow[]>(initialExpenses);
   const [categories, setCategories] =
@@ -417,6 +434,7 @@ export default function ExpensesClient({
   };
 
   const openExpenseModal = () => {
+    if (!canCreateExpense) return;
     setExpenseModalError(null);
     setSelectedSpecialId("");
     if (!selectedMainId && mainCategories[0]?.id) {
@@ -436,6 +454,7 @@ export default function ExpensesClient({
   };
 
   const openCategoriesModal = () => {
+    if (!canEditExpense) return;
     setCategoryFeedback(null);
     if (!newSubParentId && mainCategories[0]?.id) {
       setNewSubParentId(mainCategories[0].id);
@@ -444,6 +463,7 @@ export default function ExpensesClient({
   };
 
   const openSpecialModal = () => {
+    if (!canEditExpense) return;
     setSpecialFeedback(null);
     setEditingSpecialId(null);
     setIsSpecialModalOpen(true);
@@ -906,32 +926,38 @@ export default function ExpensesClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={openExpenseModal}
-            className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black flex items-center gap-1.5 transition shadow-sm cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            إضافة مصروف جديد
-          </button>
+          {canCreateExpense && (
+            <button
+              type="button"
+              onClick={openExpenseModal}
+              className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black flex items-center gap-1.5 transition shadow-sm cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              إضافة مصروف جديد
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={openCategoriesModal}
-            className="px-4 py-2.5 rounded-xl bg-[#dff0fc] hover:bg-[#cde7fa] text-[#0284c7] text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <FolderTree className="w-4 h-4" />
-            بنود المصروفات (رئيسي / فرعي)
-          </button>
+          {canEditExpense && (
+            <button
+              type="button"
+              onClick={openCategoriesModal}
+              className="px-4 py-2.5 rounded-xl bg-[#dff0fc] hover:bg-[#cde7fa] text-[#0284c7] text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <FolderTree className="w-4 h-4" />
+              بنود المصروفات (رئيسي / فرعي)
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={openSpecialModal}
-            className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <SlidersHorizontal className="w-4 h-4 text-[#0284c7]" />
-            إدارة المصروفات الخاصة
-          </button>
+          {canEditExpense && (
+            <button
+              type="button"
+              onClick={openSpecialModal}
+              className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <SlidersHorizontal className="w-4 h-4 text-[#0284c7]" />
+              إدارة المصروفات الخاصة
+            </button>
+          )}
         </div>
       </div>
 
@@ -1087,14 +1113,16 @@ export default function ExpensesClient({
             <p className="text-sm font-bold text-slate-600">
               لا توجد مصروفات مطابقة للبحث حالياً
             </p>
-            <button
-              type="button"
-              onClick={openExpenseModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition"
-            >
-              <Plus className="w-4 h-4" />
-              إضافة أول مصروف الآن
-            </button>
+            {canCreateExpense && (
+              <button
+                type="button"
+                onClick={openExpenseModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition"
+              >
+                <Plus className="w-4 h-4" />
+                إضافة أول مصروف الآن
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -1239,6 +1267,8 @@ export default function ExpensesClient({
                             <Lock className="w-3 h-3" />
                             من المخزن
                           </Link>
+                        ) : !canDeleteExpense ? (
+                          <span className="text-slate-300 text-[11px]">—</span>
                         ) : isConfirming ? (
                           <div className="inline-flex items-center gap-1">
                             <button
@@ -1280,7 +1310,7 @@ export default function ExpensesClient({
       {/* ==================================================================== */}
       {/* MODAL 1: Clean Separate Add Expense Modal                            */}
       {/* ==================================================================== */}
-      {isExpenseModalOpen && (
+      {isExpenseModalOpen && canCreateExpense && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white w-full max-w-xl rounded-3xl border border-slate-200 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             {/* Modal Header */}
@@ -1354,28 +1384,30 @@ export default function ExpensesClient({
                     <label className="text-xs font-bold text-slate-700">
                       البند الرئيسي *
                     </label>
-                    <div className="flex items-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsExpenseModalOpen(false);
-                          openCategoriesModal();
-                        }}
-                        className="text-[11px] font-bold text-[#0284c7] hover:underline cursor-pointer"
-                      >
-                        + إدارة البنود
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsExpenseModalOpen(false);
-                          openSpecialModal();
-                        }}
-                        className="text-[11px] font-bold text-[#0284c7] hover:underline cursor-pointer"
-                      >
-                        + المصروفات الخاصة
-                      </button>
-                    </div>
+                    {canEditExpense && (
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsExpenseModalOpen(false);
+                            openCategoriesModal();
+                          }}
+                          className="text-[11px] font-bold text-[#0284c7] hover:underline cursor-pointer"
+                        >
+                          + إدارة البنود
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsExpenseModalOpen(false);
+                            openSpecialModal();
+                          }}
+                          className="text-[11px] font-bold text-[#0284c7] hover:underline cursor-pointer"
+                        >
+                          + المصروفات الخاصة
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <select
                     value={
@@ -1791,7 +1823,7 @@ export default function ExpensesClient({
       {/* ==================================================================== */}
       {/* MODAL 2: Manage Main & Sub Expense Categories Modal                  */}
       {/* ==================================================================== */}
-      {isCategoriesModalOpen && (
+      {isCategoriesModalOpen && canEditExpense && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white w-full max-w-3xl max-h-[90vh] rounded-3xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             {/* Modal Header */}
@@ -1943,17 +1975,19 @@ export default function ExpensesClient({
                             >
                               + فرعي هنا
                             </button>
-                            <button
-                              type="button"
-                              disabled={savingCategory}
-                              onClick={() =>
-                                handleDeleteCategory(main.id, main.name)
-                              }
-                              title="حذف البند الرئيسي"
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canDeleteCategory && (
+                              <button
+                                type="button"
+                                disabled={savingCategory}
+                                onClick={() =>
+                                  handleDeleteCategory(main.id, main.name)
+                                }
+                                title="حذف البند الرئيسي"
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -1965,17 +1999,19 @@ export default function ExpensesClient({
                                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700"
                               >
                                 <span>{sub.name}</span>
-                                <button
-                                  type="button"
-                                  disabled={savingCategory}
-                                  onClick={() =>
-                                    handleDeleteCategory(sub.id, sub.name)
-                                  }
-                                  title="حذف البند الفرعي"
-                                  className="text-slate-400 hover:text-red-600 transition"
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
+                                {canDeleteCategory && (
+                                  <button
+                                    type="button"
+                                    disabled={savingCategory}
+                                    onClick={() =>
+                                      handleDeleteCategory(sub.id, sub.name)
+                                    }
+                                    title="حذف البند الفرعي"
+                                    className="text-slate-400 hover:text-red-600 transition"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
                             ))}
                           </div>
@@ -2007,7 +2043,7 @@ export default function ExpensesClient({
       {/* ==================================================================== */}
       {/* MODAL 3: Manage Special Expenses Modal (إدارة المصروفات الخاصة)      */}
       {/* ==================================================================== */}
-      {isSpecialModalOpen && (
+      {isSpecialModalOpen && canEditExpense && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white w-full max-w-3xl max-h-[90vh] rounded-3xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             {/* Modal Header */}
@@ -2297,17 +2333,19 @@ export default function ExpensesClient({
                                   >
                                     <Pencil className="w-3.5 h-3.5" />
                                   </button>
-                                  <button
-                                    type="button"
-                                    disabled={savingSpecial}
-                                    onClick={() =>
-                                      handleDeleteSpecialType(sp.id, sp.name)
-                                    }
-                                    title="حذف المصروف الخاص"
-                                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
+                                  {canDeleteCategory && (
+                                    <button
+                                      type="button"
+                                      disabled={savingSpecial}
+                                      onClick={() =>
+                                        handleDeleteSpecialType(sp.id, sp.name)
+                                      }
+                                      title="حذف المصروف الخاص"
+                                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                                 </>
                               )}
                             </div>

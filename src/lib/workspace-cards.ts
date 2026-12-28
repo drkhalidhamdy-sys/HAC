@@ -368,6 +368,17 @@ export const WORKSPACE_CARD_CATALOG: WorkspaceCardDefinition[] = [
     href: '/dashboard/treasury',
     requiresFinancialTotals: true,
   },
+  {
+    id: 'inv_month_expenses',
+    sectionId: 'invoices',
+    sectionNumber: 7,
+    sectionLabel: 'الحسابات',
+    title: 'مصروفات الشهر',
+    description: 'إجمالي سندات المصروفات المسجلة خلال الشهر الجاري',
+    tone: 'rose',
+    icon: 'Banknote',
+    href: '/dashboard/invoices/expenses',
+  },
 
   // 8. المالية
   {

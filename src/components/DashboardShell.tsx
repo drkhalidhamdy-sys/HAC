@@ -447,7 +447,7 @@ export default function DashboardShell({
           mobileOpen={mobileOpen}
           onMobileOpenChange={setMobileOpen}
         />
-        <main className="flex-1 min-h-screen w-full min-w-0 pb-24 md:pb-0">
+        <main className="mobile-safe-edges flex-1 min-h-screen w-full min-w-0 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-0">
           <MobileInstallBanner />
           {renderProtectedContent()}
         </main>
@@ -695,7 +695,7 @@ export default function DashboardShell({
           </div>
         )}
         {isMobileDrawer && (
-          <div className="p-3 border-t border-slate-100 bg-white pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="mobile-chrome-surface p-3 border-t pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <PWAInstallButton variant="sidebar" />
           </div>
         )}
@@ -721,7 +721,7 @@ export default function DashboardShell({
           onClick={() => setMobileOpen(false)}
         >
           <aside
-            className="w-72 bg-white h-full flex flex-col shadow-xl"
+            className="mobile-chrome-surface w-72 h-full flex flex-col shadow-xl pt-[env(safe-area-inset-top)]"
             onClick={(e) => e.stopPropagation()}
           >
             {renderCleanSidebarBody(true)}
@@ -732,7 +732,7 @@ export default function DashboardShell({
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-screen">
         {/* Minimal 3-Zone Top Header Bar */}
-        <header className="h-14 bg-white border-b border-slate-200/90 px-4 lg:px-6 flex items-center justify-between gap-4 sticky top-0 z-30 print:hidden">
+        <header className="mobile-chrome-top min-h-14 md:h-14 bg-white border-b border-slate-200/90 px-4 lg:px-6 flex items-center justify-between gap-4 sticky top-0 z-30 print:hidden">
           {/* Zone 1: Collapse Toggle + Clean Breadcrumb */}
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -849,7 +849,7 @@ export default function DashboardShell({
 
         {/* Contextual Horizontal Sub-Section Strip (Zero-Hunt Switching) */}
         {isRouteAllowed && contextualSubModules.length > 1 && (
-          <div className="bg-white border-b border-slate-200/80 px-4 lg:px-6 overflow-x-auto print:hidden">
+          <div className="mobile-chrome-surface bg-white border-b border-slate-200/80 px-4 lg:px-6 overflow-x-auto print:hidden">
             <div className="flex items-center gap-1">
               {contextualSubModules.map((sub) => {
                 const isActive =
@@ -877,7 +877,7 @@ export default function DashboardShell({
         <MobileInstallBanner />
 
         {/* Clean Workspace Content */}
-        <main className="clean-workspace-main flex-1 w-full min-w-0 px-3 py-4 sm:px-6 sm:py-5 lg:px-8 pb-24 md:pb-6">
+        <main className="clean-workspace-main mobile-safe-edges flex-1 w-full min-w-0 px-3 py-4 sm:px-6 sm:py-5 lg:px-8 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-6">
           {renderProtectedContent()}
         </main>
       </div>
