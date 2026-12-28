@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { db } from '@/db/index.ts';
 import { auditLogs, departments, users } from '@/db/schema.ts';
@@ -13,6 +13,15 @@ import {
   resolveEffectivePermissions,
   sanitizePermissions,
 } from '@/lib/permissions';
+import {
+  arePermissionsEqual,
+  clampPermissionsToActor,
+  getAllRoleTemplates,
+  getEffectiveRoleTemplate,
+  isEditableRoleId,
+  resetCustomRoleTemplate,
+  saveCustomRoleTemplate,
+} from '@/lib/role-templates';
 import {
   getOnboardingState,
   linkGoogleUserToEmployee,
@@ -84,7 +93,14 @@ export async function GET(req: Request) {
       );
     }
 
-    const [userRows, deptRows, onboardingState, unlinkedEmployees, activityRows] = await Promise.all([
+    const [
+      userRows,
+      deptRows,
+      onboardingState,
+      unlinkedEmployees,
+      activityRows,
+      baseRoleTemplates,
+    ] = await Promise.all([
       db.select().from(users).orderBy(desc(users.createdAt)),
       db.select().from(departments).orderBy(departments.name),
       getOnboardingState(),
@@ -97,7 +113,23 @@ export async function GET(req: Request) {
         .from(auditLogs)
         .groupBy(auditLogs.userId)
         .catch(() => []),
+      getAllRoleTemplates(),
     ]);
+
+    const roleUserCounts = new Map<string, number>();
+    for (const u of userRows) {
+      roleUserCounts.set(u.role, (roleUserCounts.get(u.role) || 0) + 1);
+    }
+
+    const roleTemplates = Object.fromEntries(
+      Object.entries(baseRoleTemplates).map(([roleId, entry]) => [
+        roleId,
+        {
+          ...entry,
+          userCount: roleUserCounts.get(roleId) || 0,
+        },
+      ])
+    );
 
     const activityByUserId = new Map<string, string | null>();
     for (const row of activityRows) {
@@ -149,6 +181,7 @@ export async function GET(req: Request) {
       requireNewUserApproval: onboardingState.requireNewUserApproval,
       pendingRequests: enrichedRequests,
       unlinkedEmployees,
+      roleTemplates,
     });
   } catch (error) {
     console.error('GET /api/settings/users-roles error:', error);
@@ -264,7 +297,7 @@ export async function POST(req: Request) {
 
     const sanitizedPermissions = body.permissions
       ? sanitizePermissions(body.permissions, role)
-      : getDefaultPermissionsForRole(role);
+      : await getEffectiveRoleTemplate(role);
 
     const passwordHash = rawPassword ? await hashLocalPassword(rawPassword) : '';
 
@@ -340,6 +373,245 @@ export async function PATCH(req: Request) {
       });
       revalidatePath('/dashboard/settings/users-roles');
       return NextResponse.json({ success: true, requireNewUserApproval: saved });
+    }
+
+    // Action 1B: Save global permission template for a job role (and optionally bulk-apply)
+    if (patchAction === 'save_role_template') {
+      const targetRole = typeof body?.role === 'string' ? body.role.trim() : '';
+      if (targetRole === 'SUPER_ADMIN') {
+        return NextResponse.json(
+          { error: 'لا يمكن تعديل قالب صلاحيات مدير النظام العام' },
+          { status: 403 }
+        );
+      }
+      if (!isEditableRoleId(targetRole)) {
+        return NextResponse.json(
+          { error: 'الدور الوظيفي المحدد غير صالح' },
+          { status: 400 }
+        );
+      }
+      if (!body?.permissions || typeof body.permissions !== 'object' || Array.isArray(body.permissions)) {
+        return NextResponse.json(
+          { error: 'بيانات مصفوفة الصلاحيات غير صالحة' },
+          { status: 400 }
+        );
+      }
+
+      const rawApplyMode = typeof body?.applyMode === 'string' ? body.applyMode.trim() : 'all';
+      const applyMode: 'all' | 'non_custom' | 'new_only' =
+        rawApplyMode === 'non_custom' || rawApplyMode === 'new_only' ? rawApplyMode : 'all';
+
+      const previousTemplate = await getEffectiveRoleTemplate(targetRole);
+      const builtInDefault = getDefaultPermissionsForRole(targetRole);
+      const sanitizedRequested = sanitizePermissions(body.permissions, targetRole);
+      const safeTemplate = clampPermissionsToActor(
+        sanitizedRequested,
+        actor.role,
+        actor.permissions,
+        targetRole
+      );
+
+      const { saved } = await saveCustomRoleTemplate(targetRole, safeTemplate);
+
+      let affectedUsersCount = 0;
+      let skippedSelf = false;
+
+      if (applyMode !== 'new_only') {
+        const roleUsers = await db
+          .select({
+            id: users.id,
+            role: users.role,
+            permissions: users.permissions,
+          })
+          .from(users)
+          .where(and(eq(users.role, targetRole), ne(users.role, 'SUPER_ADMIN')));
+
+        const targetIds: string[] = [];
+        for (const u of roleUsers) {
+          if (u.id === actor.id) {
+            skippedSelf = true;
+            continue;
+          }
+          if (applyMode === 'all') {
+            targetIds.push(u.id);
+          } else {
+            const effective = resolveEffectivePermissions(u.role, u.permissions);
+            const isDefaultOrPrev =
+              !u.permissions ||
+              arePermissionsEqual(effective, previousTemplate) ||
+              arePermissionsEqual(effective, builtInDefault);
+            if (isDefaultOrPrev) {
+              targetIds.push(u.id);
+            }
+          }
+        }
+
+        if (targetIds.length > 0) {
+          await db
+            .update(users)
+            .set({
+              permissions: saved,
+              updatedAt: new Date(),
+            })
+            .where(and(inArray(users.id, targetIds), eq(users.role, targetRole)));
+          affectedUsersCount = targetIds.length;
+        }
+      }
+
+      await logAudit({
+        userId: actor.id,
+        action: 'UPDATE_ROLE_TEMPLATE',
+        entity: 'center_settings',
+        entityId: `role:${targetRole}`,
+        newData: {
+          role: targetRole,
+          applyMode,
+          affectedUsersCount,
+          skippedSelf,
+        },
+      });
+
+      revalidatePath('/dashboard/settings/users-roles');
+      revalidatePath('/dashboard/hr/employees');
+
+      const [freshTemplates, allRoleRows] = await Promise.all([
+        getAllRoleTemplates(),
+        db.select({ role: users.role }).from(users),
+      ]);
+      const counts = new Map<string, number>();
+      for (const r of allRoleRows) {
+        counts.set(r.role, (counts.get(r.role) || 0) + 1);
+      }
+      const roleTemplatesWithCounts = Object.fromEntries(
+        Object.entries(freshTemplates).map(([rId, entry]) => [
+          rId,
+          { ...entry, userCount: counts.get(rId) || 0 },
+        ])
+      );
+
+      return NextResponse.json({
+        success: true,
+        role: targetRole,
+        applyMode,
+        affectedUsersCount,
+        skippedSelf,
+        roleTemplates: roleTemplatesWithCounts,
+      });
+    }
+
+    // Action 1C: Reset a job role template back to the system built-in default
+    if (patchAction === 'reset_role_template') {
+      const targetRole = typeof body?.role === 'string' ? body.role.trim() : '';
+      if (targetRole === 'SUPER_ADMIN') {
+        return NextResponse.json(
+          { error: 'لا يمكن إعادة تعيين قالب صلاحيات مدير النظام العام' },
+          { status: 403 }
+        );
+      }
+      if (!isEditableRoleId(targetRole)) {
+        return NextResponse.json(
+          { error: 'الدور الوظيفي المحدد غير صالح' },
+          { status: 400 }
+        );
+      }
+
+      const rawApplyMode = typeof body?.applyMode === 'string' ? body.applyMode.trim() : 'all';
+      const applyMode: 'all' | 'non_custom' | 'new_only' =
+        rawApplyMode === 'non_custom' || rawApplyMode === 'new_only' ? rawApplyMode : 'all';
+
+      const previousTemplate = await getEffectiveRoleTemplate(targetRole);
+      const builtInDefault = await resetCustomRoleTemplate(targetRole);
+      const safeDefaultToApply = clampPermissionsToActor(
+        builtInDefault,
+        actor.role,
+        actor.permissions,
+        targetRole
+      );
+
+      let affectedUsersCount = 0;
+      let skippedSelf = false;
+
+      if (applyMode !== 'new_only') {
+        const roleUsers = await db
+          .select({
+            id: users.id,
+            role: users.role,
+            permissions: users.permissions,
+          })
+          .from(users)
+          .where(and(eq(users.role, targetRole), ne(users.role, 'SUPER_ADMIN')));
+
+        const targetIds: string[] = [];
+        for (const u of roleUsers) {
+          if (u.id === actor.id) {
+            skippedSelf = true;
+            continue;
+          }
+          if (applyMode === 'all') {
+            targetIds.push(u.id);
+          } else {
+            const effective = resolveEffectivePermissions(u.role, u.permissions);
+            const isDefaultOrPrev =
+              !u.permissions ||
+              arePermissionsEqual(effective, previousTemplate) ||
+              arePermissionsEqual(effective, builtInDefault);
+            if (isDefaultOrPrev) {
+              targetIds.push(u.id);
+            }
+          }
+        }
+
+        if (targetIds.length > 0) {
+          await db
+            .update(users)
+            .set({
+              permissions: safeDefaultToApply,
+              updatedAt: new Date(),
+            })
+            .where(and(inArray(users.id, targetIds), eq(users.role, targetRole)));
+          affectedUsersCount = targetIds.length;
+        }
+      }
+
+      await logAudit({
+        userId: actor.id,
+        action: 'RESET_ROLE_TEMPLATE',
+        entity: 'center_settings',
+        entityId: `role:${targetRole}`,
+        newData: {
+          role: targetRole,
+          applyMode,
+          affectedUsersCount,
+          skippedSelf,
+        },
+      });
+
+      revalidatePath('/dashboard/settings/users-roles');
+      revalidatePath('/dashboard/hr/employees');
+
+      const [freshTemplates, allRoleRows] = await Promise.all([
+        getAllRoleTemplates(),
+        db.select({ role: users.role }).from(users),
+      ]);
+      const counts = new Map<string, number>();
+      for (const r of allRoleRows) {
+        counts.set(r.role, (counts.get(r.role) || 0) + 1);
+      }
+      const roleTemplatesWithCounts = Object.fromEntries(
+        Object.entries(freshTemplates).map(([rId, entry]) => [
+          rId,
+          { ...entry, userCount: counts.get(rId) || 0 },
+        ])
+      );
+
+      return NextResponse.json({
+        success: true,
+        role: targetRole,
+        applyMode,
+        affectedUsersCount,
+        skippedSelf,
+        roleTemplates: roleTemplatesWithCounts,
+      });
     }
 
     // Action 2: Approve a pending access request (link to existing employee OR create new user)
@@ -434,7 +706,7 @@ export async function PATCH(req: Request) {
           department,
           role: assignedRole,
           passwordHash: '',
-          permissions: getDefaultPermissionsForRole(assignedRole),
+          permissions: await getEffectiveRoleTemplate(assignedRole),
           isActive: true,
         })
         .returning();
@@ -633,11 +905,11 @@ export async function PATCH(req: Request) {
     if (nextRole === 'SUPER_ADMIN') {
       nextPermissions = getDefaultPermissionsForRole('SUPER_ADMIN');
     } else if (body.resetToRoleDefaults === true) {
-      nextPermissions = getDefaultPermissionsForRole(nextRole);
+      nextPermissions = await getEffectiveRoleTemplate(nextRole);
     } else if (body.permissions !== undefined) {
       nextPermissions = sanitizePermissions(body.permissions, nextRole);
     } else if (nextRole !== target.role) {
-      nextPermissions = getDefaultPermissionsForRole(nextRole);
+      nextPermissions = await getEffectiveRoleTemplate(nextRole);
     }
 
     const [updated] = await db

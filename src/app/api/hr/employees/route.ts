@@ -12,6 +12,7 @@ import {
   sanitizePermissions,
   VALID_ROLE_IDS,
 } from '@/lib/permissions';
+import { getEffectiveRoleTemplate } from '@/lib/role-templates';
 import { logAudit } from '@/lib/security';
 
 function resolveValidRole(rawRole: string) {
@@ -133,7 +134,7 @@ export async function POST(req: Request) {
     const initialPermissions =
       canEditRoles && body.permissions !== undefined
         ? sanitizePermissions(body.permissions, validRole)
-        : getDefaultPermissionsForRole(validRole);
+        : await getEffectiveRoleTemplate(validRole);
 
     const hashedPassword = await bcrypt.hash('123456', 10);
 
@@ -334,11 +335,11 @@ export async function PATCH(req: Request) {
       if (nextRole === 'SUPER_ADMIN') {
         nextPermissions = getDefaultPermissionsForRole('SUPER_ADMIN');
       } else if (body?.resetToRoleDefaults === true) {
-        nextPermissions = getDefaultPermissionsForRole(nextRole);
+        nextPermissions = await getEffectiveRoleTemplate(nextRole);
       } else if (body?.permissions !== undefined) {
         nextPermissions = sanitizePermissions(body.permissions, nextRole);
       } else if (nextRole !== existing.role) {
-        nextPermissions = getDefaultPermissionsForRole(nextRole);
+        nextPermissions = await getEffectiveRoleTemplate(nextRole);
       }
     }
 

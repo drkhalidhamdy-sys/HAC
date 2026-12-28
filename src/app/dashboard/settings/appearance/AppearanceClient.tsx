@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getAuthHeaders, onAnyAuthStateChanged } from "@/lib/firebase";
 import {
   AppearancePreferences,
@@ -39,12 +39,22 @@ import {
   Pipette,
   LayoutPanelTop,
   Sparkles,
+  UserCheck,
+  Users,
+  Copy,
 } from "lucide-react";
 
 export default function AppearanceClient() {
+  const [editScope, setEditScope] = useState<"personal" | "default">("personal");
   const [prefs, setPrefs] = useState<AppearancePreferences>(DEFAULT_APPEARANCE);
-  const [savedPrefs, setSavedPrefs] =
+  const [savedPersonalPrefs, setSavedPersonalPrefs] =
     useState<AppearancePreferences>(DEFAULT_APPEARANCE);
+  const [savedDefaultPrefs, setSavedDefaultPrefs] =
+    useState<AppearancePreferences>(DEFAULT_APPEARANCE);
+  const [hasPersonalOverride, setHasPersonalOverride] = useState<boolean>(false);
+  const [canManageDefault, setCanManageDefault] = useState<boolean>(false);
+  const [isDefaultCustomized, setIsDefaultCustomized] = useState<boolean>(false);
+  const [applyToExistingUsers, setApplyToExistingUsers] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{
@@ -52,11 +62,25 @@ export default function AppearanceClient() {
     text: string;
   } | null>(null);
 
+  const savedPrefs =
+    editScope === "default" ? savedDefaultPrefs : savedPersonalPrefs;
+
+  const savedPersonalPrefsRef = useRef<AppearancePreferences>(savedPersonalPrefs);
+  useEffect(() => {
+    savedPersonalPrefsRef.current = savedPersonalPrefs;
+  }, [savedPersonalPrefs]);
+
+  useEffect(() => {
+    return () => {
+      applyAppearanceToDocument(savedPersonalPrefsRef.current, false);
+    };
+  }, []);
+
   useEffect(() => {
     const local = readLocalAppearance();
     if (local) {
       setPrefs(local);
-      setSavedPrefs(local);
+      setSavedPersonalPrefs(local);
     }
 
     let active = true;
@@ -71,10 +95,17 @@ export default function AppearanceClient() {
         if (res.ok) {
           const data = await res.json();
           if (active && data?.appearance) {
-            const clean = sanitizeAppearance(data.appearance);
-            setPrefs(clean);
-            setSavedPrefs(clean);
-            applyAppearanceToDocument(clean, true);
+            const cleanPersonal = sanitizeAppearance(data.appearance);
+            const cleanDefault = sanitizeAppearance(
+              data.defaultAppearance ?? DEFAULT_APPEARANCE
+            );
+            setSavedPersonalPrefs(cleanPersonal);
+            setSavedDefaultPrefs(cleanDefault);
+            setHasPersonalOverride(Boolean(data.hasPersonalOverride));
+            setCanManageDefault(Boolean(data.canManageDefault));
+            setIsDefaultCustomized(Boolean(data.isDefaultCustomized));
+            setPrefs(cleanPersonal);
+            applyAppearanceToDocument(cleanPersonal, true);
           }
         }
       } catch (err) {
@@ -114,6 +145,16 @@ export default function AppearanceClient() {
     };
   }, []);
 
+  const handleSwitchScope = (nextScope: "personal" | "default") => {
+    if (nextScope === editScope) return;
+    setEditScope(nextScope);
+    setFeedback(null);
+    const nextPrefs =
+      nextScope === "default" ? savedDefaultPrefs : savedPersonalPrefs;
+    setPrefs(nextPrefs);
+    applyAppearanceToDocument(nextPrefs, false);
+  };
+
   const updatePreview = (next: AppearancePreferences) => {
     setPrefs(next);
     setFeedback(null);
@@ -125,15 +166,61 @@ export default function AppearanceClient() {
     setFeedback(null);
     try {
       const headers = await getAuthHeaders();
+      if (editScope === "default") {
+        const res = await fetch("/api/settings/appearance", {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            ...headers,
+          },
+          body: JSON.stringify({
+            scope: "default",
+            appearance: prefs,
+            applyToExistingUsers,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setFeedback({
+            type: "error",
+            text: data?.error || "تعذر حفظ المظهر الافتراضي للمستخدمين الجدد",
+          });
+          return;
+        }
+        const persistedDefault = sanitizeAppearance(
+          data?.defaultAppearance ?? prefs
+        );
+        setSavedDefaultPrefs(persistedDefault);
+        setIsDefaultCustomized(Boolean(data?.isDefaultCustomized));
+        setPrefs(persistedDefault);
+
+        if (applyToExistingUsers || !hasPersonalOverride) {
+          setSavedPersonalPrefs(persistedDefault);
+          setHasPersonalOverride(false);
+          applyAppearanceToDocument(persistedDefault, true);
+        } else {
+          applyAppearanceToDocument(persistedDefault, false);
+        }
+
+        setApplyToExistingUsers(false);
+        setFeedback({
+          type: "success",
+          text: applyToExistingUsers
+            ? "تم حفظ المظهر الافتراضي للمستخدمين الجدد وتعميمه على جميع المستخدمين الحاليين بنجاح"
+            : "تم حفظ المظهر الافتراضي بنجاح؛ سيظهر تلقائياً عند دخول أي مستخدم جديد للنظام",
+        });
+        return;
+      }
+
       const res = await fetch("/api/settings/appearance", {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
           ...headers,
         },
-        body: JSON.stringify({ appearance: prefs }),
+        body: JSON.stringify({ scope: "personal", appearance: prefs }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({
           type: "error",
@@ -143,11 +230,12 @@ export default function AppearanceClient() {
       }
       const persisted = sanitizeAppearance(data?.appearance ?? prefs);
       setPrefs(persisted);
-      setSavedPrefs(persisted);
+      setSavedPersonalPrefs(persisted);
+      setHasPersonalOverride(true);
       applyAppearanceToDocument(persisted, true);
       setFeedback({
         type: "success",
-        text: "تم حفظ إعدادات المظهر واللون والخط وتطبيقها على النظام بنجاح",
+        text: "تم حفظ إعدادات المظهر الشخصي وتطبيقها على حسابك بنجاح",
       });
     } catch {
       setFeedback({
@@ -159,7 +247,8 @@ export default function AppearanceClient() {
     }
   };
 
-  const handleReset = async () => {
+  const handleAdoptAsDefaultForNewUsers = async () => {
+    if (!canManageDefault) return;
     setSaving(true);
     setFeedback(null);
     try {
@@ -170,21 +259,114 @@ export default function AppearanceClient() {
           "Content-Type": "application/json",
           ...headers,
         },
-        body: JSON.stringify({ reset: true }),
+        body: JSON.stringify({
+          scope: "default",
+          appearance: prefs,
+          applyToExistingUsers: false,
+        }),
       });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFeedback({
           type: "error",
-          text: "تعذر استعادة المظهر الافتراضي",
+          text: data?.error || "تعذر اعتماد المظهر كافتراضي للمستخدمين الجدد",
         });
         return;
       }
-      setPrefs(DEFAULT_APPEARANCE);
-      setSavedPrefs(DEFAULT_APPEARANCE);
-      applyAppearanceToDocument(DEFAULT_APPEARANCE, true);
+      const persistedDefault = sanitizeAppearance(
+        data?.defaultAppearance ?? prefs
+      );
+      setSavedDefaultPrefs(persistedDefault);
+      setIsDefaultCustomized(Boolean(data?.isDefaultCustomized));
       setFeedback({
         type: "success",
-        text: "تمت استعادة اللون وحجم ونوع الخط الافتراضي بنجاح",
+        text: "تم اعتماد هذا المظهر كافتراضي للمستخدمين الجدد بنجاح؛ سيظهر تلقائياً عند دخول أي مستخدم جديد",
+      });
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "حدث خطأ أثناء الاتصال بالخادم لاعتماد المظهر الافتراضي",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReset = async () => {
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const headers = await getAuthHeaders();
+      if (editScope === "default") {
+        const res = await fetch("/api/settings/appearance", {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            ...headers,
+          },
+          body: JSON.stringify({
+            scope: "default",
+            reset: true,
+            applyToExistingUsers,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setFeedback({
+            type: "error",
+            text: data?.error || "تعذر استعادة افتراضي النظام الأصلي",
+          });
+          return;
+        }
+        const resetDefault = sanitizeAppearance(
+          data?.defaultAppearance ?? DEFAULT_APPEARANCE
+        );
+        setSavedDefaultPrefs(resetDefault);
+        setIsDefaultCustomized(false);
+        setPrefs(resetDefault);
+        if (applyToExistingUsers || !hasPersonalOverride) {
+          setSavedPersonalPrefs(resetDefault);
+          setHasPersonalOverride(false);
+          applyAppearanceToDocument(resetDefault, true);
+        } else {
+          applyAppearanceToDocument(resetDefault, false);
+        }
+        setApplyToExistingUsers(false);
+        setFeedback({
+          type: "success",
+          text: "تمت استعادة المظهر الافتراضي الأصلي للنظام للمستخدمين الجدد بنجاح",
+        });
+        return;
+      }
+
+      const res = await fetch("/api/settings/appearance", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          ...headers,
+        },
+        body: JSON.stringify({ scope: "personal", reset: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text: data?.error || "تعذر استعادة المظهر الافتراضي",
+        });
+        return;
+      }
+      const nextFallback = sanitizeAppearance(
+        data?.appearance ?? savedDefaultPrefs
+      );
+      setPrefs(nextFallback);
+      setSavedPersonalPrefs(nextFallback);
+      setHasPersonalOverride(false);
+      applyAppearanceToDocument(nextFallback, true);
+      setFeedback({
+        type: "success",
+        text: isDefaultCustomized
+          ? "تمت استعادة المظهر الافتراضي المعتمد للمركز على حسابك بنجاح"
+          : "تمت استعادة اللون وحجم ونوع الخط الافتراضي بنجاح",
       });
     } catch {
       setFeedback({
@@ -244,31 +426,130 @@ export default function AppearanceClient() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {canManageDefault && editScope === "personal" && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleAdoptAsDefaultForNewUsers}
+              className="bg-sky-50 hover:bg-sky-100 border border-sky-200 text-[#0284c7] px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Users className="w-4 h-4" />
+              اعتماد كافتراضي للمستخدمين الجدد
+            </button>
+          )}
+
           <button
             type="button"
             disabled={saving}
             onClick={handleReset}
-            className="bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition disabled:opacity-50 whitespace-nowrap shrink-0"
+            className="bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
-            استعادة الافتراضي
+            {editScope === "default"
+              ? "استعادة افتراضي النظام"
+              : isDefaultCustomized
+              ? "الرجوع لافتراضي المركز"
+              : "استعادة الافتراضي"}
           </button>
 
           <button
             type="button"
             disabled={saving}
             onClick={handleSave}
-            className="bg-[#0284c7] hover:bg-[#0369a1] text-white px-5 py-2.5 rounded-xl text-xs font-black flex items-center gap-2 transition shadow-sm disabled:opacity-50 whitespace-nowrap shrink-0"
+            className="bg-[#0284c7] hover:bg-[#0369a1] text-white px-5 py-2.5 rounded-xl text-xs font-black flex items-center gap-2 transition shadow-sm disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Save className="w-4 h-4" />
             {saving
               ? "جاري الحفظ..."
+              : editScope === "default"
+              ? "حفظ كافتراضي للمستخدمين الجدد"
               : hasUnsavedChanges
               ? "حفظ التغييرات"
               : "حفظ الإعدادات"}
           </button>
         </div>
       </div>
+
+      {/* Scope Switcher (Personal Theme vs Default Theme for New Users) */}
+      {canManageDefault && (
+        <div className="space-y-3">
+          <div className="bg-white p-1.5 rounded-2xl border border-slate-200 inline-flex flex-wrap items-center gap-1.5 shadow-xs">
+            <button
+              type="button"
+              onClick={() => handleSwitchScope("personal")}
+              className={`px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-2 transition cursor-pointer ${
+                editScope === "personal"
+                  ? "bg-[#0284c7] text-white shadow-xs"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <UserCheck className="w-4 h-4" />
+              <span>مظهري الشخصي</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSwitchScope("default")}
+              className={`px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-2 transition cursor-pointer ${
+                editScope === "default"
+                  ? "bg-[#0284c7] text-white shadow-xs"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              <span>المظهر الافتراضي للمستخدمين الجدد</span>
+              {isDefaultCustomized && (
+                <span
+                  className={`text-[10px] font-black px-1.5 py-0.5 rounded-md ${
+                    editScope === "default"
+                      ? "bg-amber-400 text-slate-900"
+                      : "bg-amber-100 text-amber-800"
+                  }`}
+                >
+                  مخصّص
+                </span>
+              )}
+            </button>
+          </div>
+
+          {editScope === "default" && (
+            <div className="rounded-2xl border border-sky-200 bg-sky-50/75 p-4 flex flex-col gap-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="text-xs font-black text-slate-900 flex items-center gap-2">
+                    <Users className="w-4 h-4 text-[#0284c7]" />
+                    <span>تحديد المظهر الافتراضي الذي يظهر تلقائياً عند دخول أي مستخدم جديد</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-relaxed">
+                    كل اختيار تعدّله أدناه يُحفظ كقالب المظهر الافتراضي للمركز (اللون، الخلفية، الخطوط، الأرقام، نمط الواجهة والبطاقات) ويُطبق فوراً لأي مستخدم جديد يسجّل دخوله أو لأي مستخدم لم يخصص مظهره الشخصي.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => updatePreview({ ...savedPersonalPrefs })}
+                  className="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-sky-200 text-[#0284c7] text-[11px] font-black flex items-center gap-1.5 shrink-0 cursor-pointer transition"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  نسخ مظهري الشخصي هنا
+                </button>
+              </div>
+
+              <label className="inline-flex items-center gap-2.5 text-xs font-bold text-slate-800 cursor-pointer select-none pt-2 border-t border-sky-200/70">
+                <input
+                  type="checkbox"
+                  checked={applyToExistingUsers}
+                  onChange={(e) => setApplyToExistingUsers(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 accent-[#0284c7] cursor-pointer"
+                />
+                <span>
+                  تعميم هذا المظهر أيضاً على جميع المستخدمين الحاليين عند الحفظ (إزالة تخصيصاتهم الفردية السابقة)
+                </span>
+              </label>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Feedback Banner */}
       {feedback && (
@@ -301,7 +582,9 @@ export default function AppearanceClient() {
       {hasUnsavedChanges && !feedback && (
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-amber-200 bg-amber-50 text-amber-900 text-xs font-bold">
           <span>
-            يتم الآن عرض معاينة حية لاختياراتك الجديدة. اضغط على &quot;حفظ التغييرات&quot; لتثبيتها في حسابك.
+            {editScope === "default"
+              ? 'يتم الآن عرض معاينة حية للمظهر الافتراضي للمستخدمين الجدد. اضغط على "حفظ كافتراضي للمستخدمين الجدد" لتثبيته.'
+              : 'يتم الآن عرض معاينة حية لاختياراتك الجديدة. اضغط على "حفظ التغييرات" لتثبيتها في حسابك.'}
           </span>
           <button
             type="button"
@@ -309,7 +592,7 @@ export default function AppearanceClient() {
               setPrefs(savedPrefs);
               applyAppearanceToDocument(savedPrefs, false);
             }}
-            className="text-amber-800 underline hover:text-amber-950"
+            className="text-amber-800 underline hover:text-amber-950 cursor-pointer"
           >
             التراجع عن المعاينة
           </button>
@@ -1382,16 +1665,20 @@ export default function AppearanceClient() {
                 type="button"
                 onClick={handleSave}
                 disabled={saving}
-                className="flex-1 py-2.5 px-4 rounded-xl text-white text-xs font-black transition whitespace-nowrap"
+                className="flex-1 py-2.5 px-4 rounded-xl text-white text-xs font-black transition whitespace-nowrap cursor-pointer"
                 style={{ backgroundColor: activeTokens.primary }}
               >
-                {saving ? "جاري الحفظ..." : "حفظ واعتماد المظهر"}
+                {saving
+                  ? "جاري الحفظ..."
+                  : editScope === "default"
+                  ? "حفظ كافتراضي للجدد"
+                  : "حفظ واعتماد المظهر"}
               </button>
               <button
                 type="button"
                 onClick={handleReset}
                 disabled={saving}
-                className="py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition whitespace-nowrap"
+                className="py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition whitespace-nowrap cursor-pointer"
               >
                 إعادة ضبط
               </button>

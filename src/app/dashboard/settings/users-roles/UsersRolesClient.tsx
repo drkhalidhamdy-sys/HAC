@@ -45,7 +45,11 @@ import {
   Clock,
   Link2,
   Sparkles,
+  Layers,
 } from 'lucide-react';
+import RoleTemplatesEditor, {
+  type RoleTemplateDto,
+} from '@/components/settings/RoleTemplatesEditor';
 
 interface ManagedUser {
   id: string;
@@ -126,6 +130,8 @@ export default function UsersRolesClient() {
   const [unlinkedEmployees, setUnlinkedEmployees] = useState<UnlinkedEmployeeOption[]>([]);
   const [requestLinkSelection, setRequestLinkSelection] = useState<Record<string, string>>({});
   const [requestRoleSelection, setRequestRoleSelection] = useState<Record<string, string>>({});
+  const [activeTab, setActiveTab] = useState<'users' | 'roles'>('users');
+  const [roleTemplates, setRoleTemplates] = useState<Record<string, RoleTemplateDto>>({});
   const [currentUserId, setCurrentUserId] = useState<string>('');
   const [currentUserRole, setCurrentUserRole] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
@@ -214,6 +220,9 @@ export default function UsersRolesClient() {
         setRequireNewUserApproval(Boolean(data.requireNewUserApproval));
         setPendingRequests(fetchedPending);
         setUnlinkedEmployees(fetchedUnlinked);
+        setRoleTemplates(
+          data.roleTemplates && typeof data.roleTemplates === 'object' ? data.roleTemplates : {}
+        );
         setCurrentUserId(data.currentUserId || '');
         setCurrentUserRole(data.currentUserRole || '');
 
@@ -301,6 +310,16 @@ export default function UsersRolesClient() {
 
   const isSuperAdminDraft = draftRole === 'SUPER_ADMIN';
   const matrixLocked = isSuperAdminDraft || isTargetSuperAdminLocked;
+
+  const canEditRoleTemplates = useMemo(
+    () => canManageUsers(dbUser?.role || currentUserRole, dbUser?.permissions, 'edit'),
+    [dbUser?.role, dbUser?.permissions, currentUserRole]
+  );
+
+  const customizedTemplatesCount = useMemo(
+    () => Object.values(roleTemplates).filter((t) => t?.isCustomized).length,
+    [roleTemplates]
+  );
 
   const getSubPerm = useCallback(
     (subKey: string): ModulePermission => {
@@ -505,14 +524,24 @@ export default function UsersRolesClient() {
 
   const handleRoleChange = (newRole: string) => {
     setDraftRole(newRole);
-    setDraftPermissions(getDefaultPermissionsForRole(newRole));
+    const tplPerms = roleTemplates[newRole]?.permissions;
+    setDraftPermissions(
+      tplPerms
+        ? JSON.parse(JSON.stringify(tplPerms))
+        : getDefaultPermissionsForRole(newRole)
+    );
     setIsDirty(true);
   };
 
   const applyQuickPreset = (preset: 'all' | 'view_only' | 'none' | 'role_default') => {
     if (matrixLocked) return;
     if (preset === 'role_default') {
-      setDraftPermissions(getDefaultPermissionsForRole(draftRole));
+      const tplPerms = roleTemplates[draftRole]?.permissions;
+      setDraftPermissions(
+        tplPerms
+          ? JSON.parse(JSON.stringify(tplPerms))
+          : getDefaultPermissionsForRole(draftRole)
+      );
       setIsDirty(true);
       return;
     }
@@ -1355,6 +1384,69 @@ export default function UsersRolesClient() {
         </div>
       )}
 
+      {/* Main View Switcher: Individual Users vs Global Job-Role Templates */}
+      <div className="bg-white p-1.5 rounded-2xl border border-slate-200 inline-flex flex-wrap items-center gap-1.5 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setActiveTab('users')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-2 transition cursor-pointer ${
+            activeTab === 'users'
+              ? 'bg-[#0284c7] text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>المستخدمون والصلاحيات الفردية</span>
+          <span
+            className={`text-[10px] font-black px-1.5 py-0.5 rounded-md tabular-nums ${
+              activeTab === 'users'
+                ? 'bg-white/20 text-white'
+                : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            {usersList.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('roles')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-2 transition cursor-pointer ${
+            activeTab === 'roles'
+              ? 'bg-[#0284c7] text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Layers className="w-4 h-4" />
+          <span>صلاحيات الأدوار الوظيفية (إجمالاً)</span>
+          {customizedTemplatesCount > 0 && (
+            <span
+              className={`text-[10px] font-black px-1.5 py-0.5 rounded-md tabular-nums ${
+                activeTab === 'roles'
+                  ? 'bg-amber-400 text-slate-900'
+                  : 'bg-amber-100 text-amber-800'
+              }`}
+            >
+              {customizedTemplatesCount} معدّل
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeTab === 'roles' ? (
+        <RoleTemplatesEditor
+          roleTemplates={roleTemplates}
+          canEdit={canEditRoleTemplates}
+          onSaved={async ({ roleTemplates: nextTemplates, message }) => {
+            setRoleTemplates(nextTemplates);
+            setFeedback({ type: 'success', text: message });
+            await fetchData(selectedUserId || undefined);
+            await refreshDbUser();
+          }}
+          onError={(msg) => setFeedback({ type: 'error', text: msg })}
+        />
+      ) : (
+        <>
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
@@ -2145,6 +2237,8 @@ export default function UsersRolesClient() {
           )}
         </div>
       </div>
+        </>
+      )}
 
       {/* Add / Edit User Modal */}
       {modalMode && (
