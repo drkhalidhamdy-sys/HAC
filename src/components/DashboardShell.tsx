@@ -243,12 +243,28 @@ export default function DashboardShell({
     return getFirstAllowedRoute(dbUser.role, dbUser.permissions);
   }, [dbUser]);
 
+  const shouldAutoRedirectDashboardHome =
+    Boolean(dbUser) &&
+    !isRouteAllowed &&
+    pathname === '/dashboard' &&
+    fallbackAllowedRoute !== pathname;
+
+  useEffect(() => {
+    if (shouldAutoRedirectDashboardHome) {
+      router.replace(fallbackAllowedRoute);
+    }
+  }, [shouldAutoRedirectDashboardHome, fallbackAllowedRoute, router]);
+
   const renderProtectedContent = () => {
-    if (!dbUser) {
+    if (!dbUser || shouldAutoRedirectDashboardHome) {
       return (
         <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 text-slate-500">
           <Loader2 className="w-7 h-7 animate-spin text-[#0284c7]" />
-          <p className="text-xs font-bold">جاري التحقق من صلاحيات الوصول...</p>
+          <p className="text-xs font-bold">
+            {shouldAutoRedirectDashboardHome
+              ? 'جاري توجيهك إلى مساحتك الخاصة...'
+              : 'جاري التحقق من صلاحيات الوصول...'}
+          </p>
         </div>
       );
     }

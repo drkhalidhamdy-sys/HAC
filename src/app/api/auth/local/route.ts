@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '@/db/index.ts';
 import { users } from '@/db/schema.ts';
@@ -11,15 +12,40 @@ import {
   signLocalSessionToken,
   verifyLocalPassword,
 } from '@/lib/local-auth';
-import { getDefaultPermissionsForRole, resolveEffectivePermissions } from '@/lib/permissions';
+import {
+  getDefaultPermissionsForRole,
+  getWorkspaceOnlyPermissions,
+  resolveEffectivePermissions,
+} from '@/lib/permissions';
+import { validateNewUserRegistrationPayload } from '@/lib/registration-validation';
 import { logAudit } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 
-// Simple in-memory rate limiter for local login attempts
+// Simple in-memory rate limiters for local login and self-registration attempts
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const registerAttempts = new Map<string, { count: number; resetAt: number }>();
 const MAX_ATTEMPTS = 10;
 const WINDOW_MS = 15 * 60 * 1000;
+const MAX_REGISTRATIONS_PER_HOUR = 10;
+const REGISTER_WINDOW_MS = 60 * 60 * 1000;
+
+function isRegisterRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const entry = registerAttempts.get(ip);
+  if (!entry || entry.resetAt <= now) return false;
+  return entry.count >= MAX_REGISTRATIONS_PER_HOUR;
+}
+
+function recordRegistrationAttempt(ip: string) {
+  const now = Date.now();
+  const entry = registerAttempts.get(ip);
+  if (!entry || entry.resetAt <= now) {
+    registerAttempts.set(ip, { count: 1, resetAt: now + REGISTER_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
 
 function getClientIp(req: Request): string {
   const fwd = req.headers.get('x-forwarded-for');
@@ -192,6 +218,108 @@ export async function POST(req: Request) {
         entityId: created.id,
         newData: { username: created.username, role: created.role, ip: getClientIp(req) },
       });
+
+      const token = signLocalSessionToken(created.id);
+      const res = NextResponse.json({ user: toClientUser(created) }, { status: 201 });
+      res.headers.set('Set-Cookie', buildLocalSessionCookieHeader(token, secure));
+      return res;
+    }
+
+    // Action: New User Self-Registration (strictly workspace-only EMPLOYEE until admin grants permissions)
+    if (action === 'register') {
+      const [countRow] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(users);
+      if (Number(countRow?.count ?? 0) === 0) {
+        return NextResponse.json(
+          { error: 'يرجى إعداد حساب مدير النظام أولاً قبل تسجيل الموظفين الجدد' },
+          { status: 400 }
+        );
+      }
+
+      const clientIp = getClientIp(req);
+      if (isRegisterRateLimited(clientIp)) {
+        return NextResponse.json(
+          { error: 'تم تجاوز عدد محاولات إنشاء الحسابات المسموح بها. يرجى المحاولة بعد ساعة.' },
+          { status: 429 }
+        );
+      }
+
+      const validation = validateNewUserRegistrationPayload({
+        fullName: body.fullName,
+        email: body.email,
+        username: body.username,
+        password: body.password,
+      });
+
+      if (!validation.ok) {
+        return NextResponse.json(
+          { error: validation.error, field: validation.field },
+          { status: 400 }
+        );
+      }
+
+      const { fullName, email, username, password } = validation.data;
+
+      const [existingUsername] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(sql`lower(coalesce(${users.username}, '')) = ${username}`)
+        .limit(1);
+
+      if (existingUsername) {
+        return NextResponse.json(
+          { error: 'اسم المستخدم مسجل بالفعل، يرجى اختيار اسم مستخدم آخر', field: 'username' },
+          { status: 409 }
+        );
+      }
+
+      const [existingEmail] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(sql`lower(coalesce(${users.email}, '')) = ${email}`)
+        .limit(1);
+
+      if (existingEmail) {
+        return NextResponse.json(
+          { error: 'هذا البريد الإلكتروني مسجل بالفعل في النظام', field: 'email' },
+          { status: 409 }
+        );
+      }
+
+      recordRegistrationAttempt(clientIp);
+      const passwordHash = await hashLocalPassword(password);
+      const workspaceOnlyPerms = getWorkspaceOnlyPermissions();
+
+      const [created] = await db
+        .insert(users)
+        .values({
+          fullName,
+          email,
+          username,
+          passwordHash,
+          role: 'EMPLOYEE',
+          permissions: workspaceOnlyPerms,
+          isActive: true,
+        })
+        .returning();
+
+      await logAudit({
+        userId: created.id,
+        action: 'SELF_REGISTER_NEW_USER',
+        entity: 'users',
+        entityId: created.id,
+        newData: {
+          fullName: created.fullName,
+          username: created.username,
+          email: created.email,
+          role: created.role,
+          ip: clientIp,
+        },
+      });
+
+      revalidatePath('/dashboard/settings/users-roles');
+      revalidatePath('/dashboard/hr/employees');
 
       const token = signLocalSessionToken(created.id);
       const res = NextResponse.json({ user: toClientUser(created) }, { status: 201 });

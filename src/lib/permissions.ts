@@ -100,6 +100,12 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
     description: 'أصناف المخزن، فواتير المشتريات، الجرد والنواقص، الأجهزة الطبية والصيانة',
     badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
   },
+  {
+    id: 'EMPLOYEE',
+    label: 'موظف جديد (مساحتي فقط)',
+    description: 'صلاحية الدخول إلى قائمة مساحتي فقط لحين قيام مدير النظام بتحديد الصلاحيات',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+  },
 ];
 
 export const VALID_ROLE_IDS = new Set<string>(ROLE_DEFINITIONS.map((r) => r.id));
@@ -230,7 +236,24 @@ export function getDefaultPermissionsForRole(role: string): UserPermissions {
     }
   }
 
-  // Every user gets access to their own workspace and dashboard overview
+  // Newly registered employees get ONLY "مساحتي" (workspace) until Super Admin assigns permissions
+  if (role === 'EMPLOYEE') {
+    setModuleAndChildren(modules, subModules, 'workspace', standardWriteModule());
+    return {
+      modules,
+      subModules,
+      critical: {
+        manageUsers: false,
+        createRefund: false,
+        reopenSafe: false,
+        viewFinancialTotals: false,
+        deleteRecords: false,
+        exportReports: false,
+      },
+    };
+  }
+
+  // Every other assigned role gets access to their own workspace and dashboard overview
   setModuleAndChildren(modules, subModules, 'dashboard', viewOnlyModule());
   setModuleAndChildren(modules, subModules, 'workspace', standardWriteModule());
 
@@ -497,6 +520,10 @@ export function getDefaultPermissionsForRole(role: string): UserPermissions {
       exportReports: false,
     },
   };
+}
+
+export function getWorkspaceOnlyPermissions(): UserPermissions {
+  return getDefaultPermissionsForRole('EMPLOYEE');
 }
 
 function normalizeFlagObj(entry: Record<string, unknown>): ModulePermission {

@@ -1,8 +1,21 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
+import { sql } from 'drizzle-orm';
+import { db } from '@/db/index.ts';
+import { users } from '@/db/schema.ts';
 import { verifyFirebaseTokenOnly } from '@/lib/api-auth';
 import { findOrAutoLinkExistingUser } from '@/db/users.ts';
-import { resolveEffectivePermissions } from '@/lib/permissions';
+import {
+  buildLocalSessionCookieHeader,
+  hashLocalPassword,
+  shouldUseSecureCookie,
+  signLocalSessionToken,
+} from '@/lib/local-auth';
+import {
+  getWorkspaceOnlyPermissions,
+  resolveEffectivePermissions,
+} from '@/lib/permissions';
+import { validateNewUserRegistrationPayload } from '@/lib/registration-validation';
 import { extractSafeAvatarUrl } from '@/lib/user-avatar';
 import { logAudit } from '@/lib/security';
 import {
@@ -47,6 +60,125 @@ export async function POST(req: Request) {
         },
         onboarding: null,
       });
+    }
+
+    if (action === 'complete-registration') {
+      const state = await getOnboardingState();
+      if (state.requireNewUserApproval) {
+        return NextResponse.json(
+          {
+            error:
+              'تم تفعيل وضع موافقة مدير النظام؛ يرجى انتظار موافقة مدير النظام لتفعيل حسابك.',
+          },
+          { status: 403 }
+        );
+      }
+
+      const validation = validateNewUserRegistrationPayload({
+        fullName: body?.fullName,
+        email: body?.email,
+        username: body?.username,
+        password: body?.password,
+      });
+
+      if (!validation.ok) {
+        return NextResponse.json(
+          { error: validation.error, field: validation.field },
+          { status: 400 }
+        );
+      }
+
+      const {
+        fullName: validatedFullName,
+        email: validatedEmail,
+        username: validatedUsername,
+        password: validatedPassword,
+      } = validation.data;
+
+      const [existingUsername] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(sql`lower(coalesce(${users.username}, '')) = ${validatedUsername}`)
+        .limit(1);
+
+      if (existingUsername) {
+        return NextResponse.json(
+          { error: 'اسم المستخدم مسجل بالفعل، يرجى اختيار اسم مستخدم آخر', field: 'username' },
+          { status: 409 }
+        );
+      }
+
+      const [existingEmail] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(sql`lower(coalesce(${users.email}, '')) = ${validatedEmail}`)
+        .limit(1);
+
+      if (existingEmail) {
+        return NextResponse.json(
+          { error: 'هذا البريد الإلكتروني مسجل بالفعل في النظام', field: 'email' },
+          { status: 409 }
+        );
+      }
+
+      const passwordHash = await hashLocalPassword(validatedPassword);
+      const workspaceOnlyPerms = getWorkspaceOnlyPermissions();
+
+      const [created] = await db
+        .insert(users)
+        .values({
+          uid: decoded.uid,
+          fullName: validatedFullName,
+          email: validatedEmail,
+          username: validatedUsername,
+          passwordHash,
+          role: 'EMPLOYEE',
+          permissions: workspaceOnlyPerms,
+          isActive: true,
+        })
+        .returning();
+
+      await logAudit({
+        userId: created.id,
+        action: 'GOOGLE_NEW_USER_REGISTRATION',
+        entity: 'users',
+        entityId: created.id,
+        newData: {
+          fullName: created.fullName,
+          username: created.username,
+          email: created.email,
+          role: created.role,
+        },
+      });
+
+      revalidatePath('/dashboard/settings/users-roles');
+      revalidatePath('/dashboard/hr/employees');
+
+      const token = signLocalSessionToken(created.id);
+      const res = NextResponse.json(
+        {
+          user: {
+            id: created.id,
+            uid: created.uid,
+            username: created.username,
+            email: created.email,
+            fullName: created.fullName,
+            role: created.role,
+            department: created.department,
+            jobTitle: created.jobTitle,
+            isActive: created.isActive,
+            avatarUrl: extractSafeAvatarUrl(created.dashboardWidgets),
+            permissions: resolveEffectivePermissions(created.role, created.permissions),
+          },
+          onboarding: null,
+        },
+        { status: 201 }
+      );
+      res.headers.set(
+        'Set-Cookie',
+        buildLocalSessionCookieHeader(token, shouldUseSecureCookie(req))
+      );
+      return res;
     }
 
     if (action === 'request-approval') {

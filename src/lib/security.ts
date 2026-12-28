@@ -9,7 +9,8 @@ export type RoleType =
   | 'DOCTOR'
   | 'NURSE'
   | 'STOREKEEPER'
-  | 'HR_OFFICER';
+  | 'HR_OFFICER'
+  | 'EMPLOYEE';
 
 export const CRITICAL_PERMISSIONS = {
   CREATE_REFUND: ['SUPER_ADMIN'] as const,

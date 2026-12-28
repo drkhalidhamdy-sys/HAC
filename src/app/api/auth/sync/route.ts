@@ -70,7 +70,8 @@ export async function POST(req: Request) {
       });
     }
 
-    // Approval toggle is OFF -> list active unlinked employees so user can verify & link their own account
+    // Approval toggle is OFF -> require mandatory profile registration (Arabic triple name, email, username, password)
+    // and start the new user with workspace-only ("مساحتي") permissions until Super Admin grants further access.
     const unlinked = await listUnlinkedEmployees({ includeSuperAdmin: false });
     const ranked = rankEmployeesForApplicant({ displayName, email }, unlinked).map(
       (emp) => ({
@@ -87,8 +88,8 @@ export async function POST(req: Request) {
     return NextResponse.json({
       user: null,
       onboarding: {
-        mode: 'SELF_LINK_EMPLOYEE' as const,
-        email,
+        mode: 'COMPLETE_REGISTRATION' as const,
+        email: decoded.email ? decoded.email.trim().toLowerCase() : '',
         displayName,
         employees: ranked,
         pendingStatus: existingReq?.status ?? null,

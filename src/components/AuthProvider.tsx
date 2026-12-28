@@ -11,6 +11,10 @@ import {
 } from '@/lib/firebase';
 import type { UserPermissions } from '@/lib/permissions';
 import { filterAndRankByName } from '@/lib/name-search';
+import {
+  validateArabicTripleName,
+  validateNewUserRegistrationPayload,
+} from '@/lib/registration-validation';
 import { PWAInstallButton } from '@/components/PWAInstallButton';
 import {
   ShieldCheck,
@@ -21,6 +25,7 @@ import {
   Clock,
   RefreshCw,
   UserCheck,
+  UserPlus,
   Search,
   Send,
   AlertCircle,
@@ -59,6 +64,13 @@ type OnboardingPayload =
       email: string;
       displayName: string;
       requestedAt: string;
+    }
+  | {
+      mode: 'COMPLETE_REGISTRATION';
+      email: string;
+      displayName: string;
+      employees: OnboardingEmployeeOption[];
+      pendingStatus: 'PENDING' | 'REJECTED' | null;
     }
   | {
       mode: 'SELF_LINK_EMPLOYEE';
@@ -112,7 +124,8 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState('');
 
-  // Local LAN Login & Bootstrap State
+  // Local LAN Login, Registration & Bootstrap State
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [bootstrapRequired, setBootstrapRequired] = useState(false);
   const [localOnlyMode, setLocalOnlyMode] = useState(false);
   const [loginIdentifier, setLoginIdentifier] = useState('');
@@ -122,6 +135,11 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   const [bootstrapEmail, setBootstrapEmail] = useState('');
   const [bootstrapPassword, setBootstrapPassword] = useState('');
   const [bootstrapConfirm, setBootstrapConfirm] = useState('');
+  const [regFullName, setRegFullName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regUsername, setRegUsername] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regConfirm, setRegConfirm] = useState('');
   const [localBusy, setLocalBusy] = useState(false);
 
   // Onboarding UI state
@@ -238,6 +256,17 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
         );
         setAuthError((prev) => (prev === '' ? prev : ''));
         lastSyncAtRef.current = Date.now();
+        if (data.onboarding.mode === 'COMPLETE_REGISTRATION') {
+          if (data.onboarding.email) {
+            setRegEmail((prev) => prev || data.onboarding.email);
+          }
+          if (
+            data.onboarding.displayName &&
+            validateArabicTripleName(data.onboarding.displayName).valid
+          ) {
+            setRegFullName((prev) => prev || data.onboarding.displayName);
+          }
+        }
         if (
           data.onboarding.mode === 'SELF_LINK_EMPLOYEE' &&
           Array.isArray(data.onboarding.employees) &&
@@ -403,6 +432,124 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     }
   };
 
+  const handleLocalRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+
+    const validation = validateNewUserRegistrationPayload({
+      fullName: regFullName,
+      email: regEmail,
+      username: regUsername,
+      password: regPassword,
+    });
+    if (!validation.ok) {
+      setAuthError(validation.error);
+      return;
+    }
+    if (regPassword !== regConfirm) {
+      setAuthError('كلمتا المرور غير متطابقتين');
+      return;
+    }
+
+    setLocalBusy(true);
+    try {
+      const res = await fetch('/api/auth/local', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'register',
+          fullName: validation.data.fullName,
+          email: validation.data.email,
+          username: validation.data.username,
+          password: validation.data.password,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAuthError(data.error || 'تعذر إنشاء الحساب الجديد');
+        return;
+      }
+      if (data?.user) {
+        setRegFullName('');
+        setRegEmail('');
+        setRegUsername('');
+        setRegPassword('');
+        setRegConfirm('');
+        setAuthMode('login');
+        applyLocalUser(data.user as AppDbUser);
+      }
+    } catch {
+      setAuthError('تعذر الاتصال بالخادم لإنشاء الحساب');
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+
+  const handleCompleteGoogleRegistration = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!auth.currentUser) return;
+    setOnboardingMessage(null);
+
+    const validation = validateNewUserRegistrationPayload({
+      fullName: regFullName,
+      email: regEmail,
+      username: regUsername,
+      password: regPassword,
+    });
+    if (!validation.ok) {
+      setOnboardingMessage({ type: 'error', text: validation.error });
+      return;
+    }
+    if (regPassword !== regConfirm) {
+      setOnboardingMessage({ type: 'error', text: 'كلمتا المرور غير متطابقتين' });
+      return;
+    }
+
+    setOnboardingBusy(true);
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch('/api/auth/onboarding', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'complete-registration',
+          fullName: validation.data.fullName,
+          email: validation.data.email,
+          username: validation.data.username,
+          password: validation.data.password,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setOnboardingMessage({
+          type: 'error',
+          text: data.error || 'تعذر استكمال تسجيل الحساب الجديد',
+        });
+        return;
+      }
+      if (data?.user) {
+        setRegFullName('');
+        setRegEmail('');
+        setRegUsername('');
+        setRegPassword('');
+        setRegConfirm('');
+        setDbUser(data.user as AppDbUser);
+        setOnboarding(null);
+        setOnboardingMessage(null);
+      }
+    } catch {
+      setOnboardingMessage({
+        type: 'error',
+        text: 'حدث خطأ أثناء الاتصال بالخادم، يرجى المحاولة مرة أخرى',
+      });
+    } finally {
+      setOnboardingBusy(false);
+    }
+  };
+
   const signInWithGoogle = useCallback(async () => {
     setAuthError('');
     try {
@@ -448,6 +595,11 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     setSelectedEmployeeId('');
     setEmployeeSearch('');
     setOnboardingMessage(null);
+    setRegFullName('');
+    setRegEmail('');
+    setRegUsername('');
+    setRegPassword('');
+    setRegConfirm('');
     lastSyncAtRef.current = 0;
   }, []);
 
@@ -669,66 +821,204 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
             </form>
           ) : (
             <>
-              {/* Local LAN Server Login Form (Works 100% offline on internal IP) */}
-              <form onSubmit={handleLocalLogin} className="space-y-3.5 text-right">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    اسم المستخدم أو البريد الإلكتروني
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    dir="ltr"
-                    autoComplete="username"
-                    value={loginIdentifier}
-                    onChange={(e) => setLoginIdentifier(e.target.value)}
-                    placeholder="admin أو user@clinic.local"
-                    className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-left font-mono focus:outline-none focus:border-teal-600"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    كلمة المرور
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    autoComplete="current-password"
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-teal-600"
-                  />
-                </div>
+              <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
                 <button
-                  type="submit"
-                  disabled={localBusy}
-                  className="w-full bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-bold text-sm py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition cursor-pointer"
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('login');
+                    setAuthError('');
+                  }}
+                  className={`py-2 px-3 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    authMode === 'login'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
                 >
-                  <KeyRound className="w-4 h-4" />
-                  {localBusy ? 'جاري التحقق...' : 'دخول بالحساب المحلي'}
+                  تسجيل الدخول
                 </button>
-              </form>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('register');
+                    setAuthError('');
+                  }}
+                  className={`py-2 px-3 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    authMode === 'register'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  مستخدم جديد
+                </button>
+              </div>
 
-              {!localOnlyMode && (
+              {authMode === 'login' ? (
                 <>
-                  <div className="relative flex items-center py-1">
-                    <div className="flex-grow border-t border-slate-200" />
-                    <span className="shrink mx-3 text-[11px] font-bold text-slate-400">
-                      أو الدخول السحابي
-                    </span>
-                    <div className="flex-grow border-t border-slate-200" />
-                  </div>
+                  {/* Local LAN Server Login Form (Works 100% offline on internal IP) */}
+                  <form onSubmit={handleLocalLogin} className="space-y-3.5 text-right">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        اسم المستخدم أو البريد الإلكتروني
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        dir="ltr"
+                        autoComplete="username"
+                        value={loginIdentifier}
+                        onChange={(e) => setLoginIdentifier(e.target.value)}
+                        placeholder="admin أو user@clinic.local"
+                        className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-left font-mono focus:outline-none focus:border-teal-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        كلمة المرور
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        autoComplete="current-password"
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-teal-600"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={localBusy}
+                      className="w-full bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-bold text-sm py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition cursor-pointer"
+                    >
+                      <KeyRound className="w-4 h-4" />
+                      {localBusy ? 'جاري التحقق...' : 'دخول بالحساب المحلي'}
+                    </button>
+                  </form>
 
-                  <button
-                    type="button"
-                    onClick={signInWithGoogle}
-                    className="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition cursor-pointer"
-                  >
-                    <LogIn className="w-4 h-4" />
-                    تسجيل الدخول باستخدام Google
-                  </button>
+                  {!localOnlyMode && (
+                    <>
+                      <div className="relative flex items-center py-1">
+                        <div className="flex-grow border-t border-slate-200" />
+                        <span className="shrink mx-3 text-[11px] font-bold text-slate-400">
+                          أو الدخول السحابي
+                        </span>
+                        <div className="flex-grow border-t border-slate-200" />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={signInWithGoogle}
+                        className="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition cursor-pointer"
+                      >
+                        <LogIn className="w-4 h-4" />
+                        تسجيل الدخول باستخدام Google
+                      </button>
+                    </>
+                  )}
                 </>
+              ) : (
+                <form onSubmit={handleLocalRegister} className="space-y-3 text-right">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      اسم الموظف ثلاثياً باللغة العربية *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={regFullName}
+                      onChange={(e) => setRegFullName(e.target.value)}
+                      placeholder="مثال: أحمد محمد علي"
+                      className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-teal-600"
+                    />
+                    {regFullName.trim().length > 0 && (() => {
+                      const check = validateArabicTripleName(regFullName);
+                      return (
+                        <p
+                          className={`mt-1 text-[11px] font-medium ${
+                            check.valid ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {check.valid
+                            ? 'الاسم الثلاثي باللغة العربية صحيح'
+                            : check.error}
+                        </p>
+                      );
+                    })()}
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      البريد الإلكتروني (إجباري) *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      dir="ltr"
+                      autoComplete="email"
+                      value={regEmail}
+                      onChange={(e) => setRegEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-left font-mono focus:outline-none focus:border-teal-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      اسم المستخدم للدخول (بالإنجليزية) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      dir="ltr"
+                      autoComplete="username"
+                      value={regUsername}
+                      onChange={(e) => setRegUsername(e.target.value.replace(/\s+/g, ''))}
+                      placeholder="ahmed.ali"
+                      className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-left font-mono focus:outline-none focus:border-teal-600"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        كلمة المرور (8 أحرف+) *
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-teal-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        تأكيد كلمة المرور *
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={regConfirm}
+                        onChange={(e) => setRegConfirm(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-teal-600"
+                      />
+                    </div>
+                  </div>
+                  <div className="bg-sky-50/80 border border-sky-200/80 rounded-xl p-2.5 text-[11px] text-sky-900 leading-relaxed">
+                    عند إنشاء الحساب ستتوفر لك صلاحية قائمة <strong>«مساحتي»</strong> فقط، ويقوم مدير النظام لاحقاً بتحديد باقي الصلاحيات.
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={localBusy}
+                    className="w-full bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-bold text-sm py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition cursor-pointer"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    {localBusy ? 'جاري إنشاء الحساب...' : 'إنشاء الحساب والدخول إلى مساحتي'}
+                  </button>
+                </form>
               )}
             </>
           )}
@@ -825,6 +1115,157 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
               className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 transition cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
+              تسجيل الخروج
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Onboarding Mode 1B: Complete Mandatory Profile Registration (New Google Users)
+  if (!dbUser && onboarding && onboarding.mode === 'COMPLETE_REGISTRATION') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4" dir="rtl">
+        <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-7 space-y-5">
+          <div className="text-center space-y-1.5">
+            <div className="w-14 h-14 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mx-auto">
+              <UserPlus className="w-7 h-7" />
+            </div>
+            <h1 className="text-lg font-black text-slate-900">
+              استكمال بيانات المستخدم الجديد
+            </h1>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              يرجى إدخال بياناتك الإجبارية لتفعيل حسابك بصلاحية قائمة «مساحتي» فقط لحين قيام مدير النظام بتحديد باقي الصلاحيات.
+            </p>
+          </div>
+
+          {onboardingMessage && (
+            <div
+              className={`text-xs font-bold rounded-xl p-3 flex items-center gap-2 border ${
+                onboardingMessage.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-rose-50 border-rose-200 text-rose-700'
+              }`}
+            >
+              {onboardingMessage.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              )}
+              <span>{onboardingMessage.text}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleCompleteGoogleRegistration} className="space-y-3 text-right">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                اسم الموظف ثلاثياً باللغة العربية *
+              </label>
+              <input
+                type="text"
+                required
+                value={regFullName}
+                onChange={(e) => setRegFullName(e.target.value)}
+                placeholder="مثال: أحمد محمد علي"
+                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-teal-600"
+              />
+              {regFullName.trim().length > 0 && (() => {
+                const check = validateArabicTripleName(regFullName);
+                return (
+                  <p
+                    className={`mt-1 text-[11px] font-medium ${
+                      check.valid ? 'text-emerald-700' : 'text-amber-700'
+                    }`}
+                  >
+                    {check.valid ? 'الاسم الثلاثي باللغة العربية صحيح' : check.error}
+                  </p>
+                );
+              })()}
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                البريد الإلكتروني (إجباري) *
+              </label>
+              <input
+                type="email"
+                required
+                dir="ltr"
+                autoComplete="email"
+                value={regEmail}
+                onChange={(e) => setRegEmail(e.target.value)}
+                placeholder="name@example.com"
+                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-left font-mono focus:outline-none focus:border-teal-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                اسم المستخدم للدخول (بالإنجليزية) *
+              </label>
+              <input
+                type="text"
+                required
+                dir="ltr"
+                autoComplete="username"
+                value={regUsername}
+                onChange={(e) => setRegUsername(e.target.value.replace(/\s+/g, ''))}
+                placeholder="ahmed.ali"
+                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-left font-mono focus:outline-none focus:border-teal-600"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  كلمة المرور (8 أحرف+) *
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={regPassword}
+                  onChange={(e) => setRegPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-teal-600"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  تأكيد كلمة المرور *
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={regConfirm}
+                  onChange={(e) => setRegConfirm(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-teal-600"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={onboardingBusy}
+              className="w-full bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-black text-xs py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition shadow-sm cursor-pointer"
+            >
+              <UserCheck className="w-4 h-4" />
+              {onboardingBusy ? 'جاري حفظ البيانات...' : 'تأكيد البيانات والدخول إلى مساحتي'}
+            </button>
+          </form>
+
+          <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
+            <button
+              type="button"
+              onClick={signOutUser}
+              className="text-xs font-bold text-slate-500 hover:text-rose-600 flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
               تسجيل الخروج
             </button>
           </div>

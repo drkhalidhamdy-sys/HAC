@@ -53,11 +53,11 @@ export async function findOrAutoLinkExistingUser(
       return linked;
     }
 
-    // 3. Fresh installation bootstrap: if NO UID-linked SUPER_ADMIN exists yet, grant SUPER_ADMIN
+    // 3. Fresh installation bootstrap: if NO SUPER_ADMIN exists at all yet, grant SUPER_ADMIN
     const [existingAdmin] = await db
       .select({ id: users.id })
       .from(users)
-      .where(sql`${users.role} = 'SUPER_ADMIN' AND ${users.uid} IS NOT NULL`)
+      .where(eq(users.role, 'SUPER_ADMIN'))
       .limit(1);
 
     if (!existingAdmin) {
