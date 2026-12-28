@@ -3,6 +3,7 @@ import { db } from "@/db/index.ts";
 import { users } from "@/db/schema.ts";
 import { desc } from "drizzle-orm";
 import { extractSafeAvatarUrl } from "@/lib/user-avatar";
+import { resolveEffectivePermissions } from "@/lib/permissions";
 import EmployeesClient from "./EmployeesClient";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +18,7 @@ export default async function EmployeesPage() {
         email: users.email,
         phone: users.phone,
         role: users.role,
+        permissions: users.permissions,
         department: users.department,
         jobTitle: users.jobTitle,
         biometricId: users.biometricId,
@@ -28,21 +30,25 @@ export default async function EmployeesPage() {
       .from(users)
       .orderBy(desc(users.createdAt));
 
-    employees = rows.map((u) => ({
-      id: u.id,
-      name: u.fullName,
-      fullName: u.fullName,
-      email: u.email || "",
-      phone: u.phone || "",
-      role: u.role || "RECEPTIONIST",
-      department: u.department || "",
-      jobTitle: u.jobTitle || "",
-      biometricId: u.biometricId || "",
-      baseSalary: Number(u.baseSalary || 0),
-      avatarUrl: extractSafeAvatarUrl(u.dashboardWidgets),
-      isActive: u.isActive !== false,
-      createdAt: u.createdAt ? u.createdAt.toISOString() : null,
-    }));
+    employees = rows.map((u) => {
+      const effectiveRole = u.role || "EMPLOYEE";
+      return {
+        id: u.id,
+        name: u.fullName,
+        fullName: u.fullName,
+        email: u.email || "",
+        phone: u.phone || "",
+        role: effectiveRole,
+        permissions: resolveEffectivePermissions(effectiveRole, u.permissions),
+        department: u.department || "",
+        jobTitle: u.jobTitle || "",
+        biometricId: u.biometricId || "",
+        baseSalary: Number(u.baseSalary || 0),
+        avatarUrl: extractSafeAvatarUrl(u.dashboardWidgets),
+        isActive: u.isActive !== false,
+        createdAt: u.createdAt ? u.createdAt.toISOString() : null,
+      };
+    });
   } catch (error) {
     console.error("EmployeesPage query error:", error);
   }

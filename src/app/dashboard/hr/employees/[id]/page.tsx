@@ -13,6 +13,7 @@ import {
   users,
 } from "@/db/schema.ts";
 import { extractSafeAvatarUrl } from "@/lib/user-avatar";
+import { resolveEffectivePermissions } from "@/lib/permissions";
 import { getDepartmentsList, getJobPositionsList } from "../../departments/actions";
 import EmployeeDetailClient from "./EmployeeDetailClient";
 
@@ -34,6 +35,7 @@ export default async function EmployeeDetailPage({
       email: users.email,
       phone: users.phone,
       role: users.role,
+      permissions: users.permissions,
       department: users.department,
       jobTitle: users.jobTitle,
       biometricId: users.biometricId,
@@ -125,6 +127,7 @@ export default async function EmployeeDetailPage({
 
   const faceTemplate = faceTemplateRows[0] || null;
 
+  const effectiveRole = empRow.role || "EMPLOYEE";
   const employee = {
     id: empRow.id,
     name: empRow.fullName,
@@ -132,7 +135,8 @@ export default async function EmployeeDetailPage({
     username: empRow.username || "",
     email: empRow.email || "",
     phone: empRow.phone || "",
-    role: empRow.role || "RECEPTIONIST",
+    role: effectiveRole,
+    permissions: resolveEffectivePermissions(effectiveRole, empRow.permissions),
     department: empRow.department || "",
     jobTitle: empRow.jobTitle || "",
     biometricId: empRow.biometricId || "",

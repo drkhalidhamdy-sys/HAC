@@ -26,8 +26,17 @@ import {
   X,
 } from "lucide-react";
 import { getAuthHeaders } from "@/lib/firebase";
-import { getRoleMeta, ROLE_DEFINITIONS } from "@/lib/permissions";
+import {
+  canManageUsers,
+  getDefaultPermissionsForRole,
+  getRoleMeta,
+  resolveEffectivePermissions,
+  ROLE_DEFINITIONS,
+  type UserPermissions,
+} from "@/lib/permissions";
 import { formatEGP } from "@/lib/safes";
+import { useAuth } from "@/components/AuthProvider";
+import EmployeePermissionsSection from "@/components/hr/EmployeePermissionsSection";
 
 interface EmployeeItem {
   id: string;
@@ -36,6 +45,7 @@ interface EmployeeItem {
   email?: string;
   phone?: string;
   role: string;
+  permissions?: UserPermissions | null;
   department?: string;
   jobTitle?: string;
   biometricId?: string;
@@ -83,6 +93,11 @@ export default function EmployeesClient({
   jobPositions: JobPositionOption[];
 }) {
   const router = useRouter();
+  const { dbUser, refreshDbUser } = useAuth();
+  const canEditUserRoles = useMemo(
+    () => Boolean(dbUser && canManageUsers(dbUser.role, dbUser.permissions, "edit")),
+    [dbUser]
+  );
   const [employeesList, setEmployeesList] = useState<EmployeeItem[]>(employees);
 
   // Filters & view mode (default: cards)
@@ -125,7 +140,10 @@ export default function EmployeesClient({
   const [department, setDepartment] = useState(effectiveDepartments[0]?.name || "");
   const [jobTitle, setJobTitle] = useState("");
   const [baseSalary, setBaseSalary] = useState("5000");
-  const [role, setRole] = useState("RECEPTIONIST");
+  const [role, setRole] = useState("EMPLOYEE");
+  const [permissionsDraft, setPermissionsDraft] = useState<UserPermissions>(() =>
+    getDefaultPermissionsForRole("EMPLOYEE")
+  );
   const [biometricId, setBiometricId] = useState("");
   const [isActive, setIsActive] = useState(true);
 
@@ -180,7 +198,8 @@ export default function EmployeesClient({
     setDepartment(defaultDept);
     setJobTitle(nextJobs[0]?.title || "");
     setBaseSalary("5000");
-    setRole("RECEPTIONIST");
+    setRole("EMPLOYEE");
+    setPermissionsDraft(getDefaultPermissionsForRole("EMPLOYEE"));
     setBiometricId("");
     setIsActive(true);
     setModalError("");
@@ -188,6 +207,7 @@ export default function EmployeesClient({
   };
 
   const openEditModal = (emp: EmployeeItem) => {
+    const empRole = emp.role || "EMPLOYEE";
     setEditingEmployee(emp);
     setName(emp.name || emp.fullName || "");
     setPhone(emp.phone || "");
@@ -195,11 +215,17 @@ export default function EmployeesClient({
     setDepartment(emp.department || effectiveDepartments[0]?.name || "");
     setJobTitle(emp.jobTitle || "");
     setBaseSalary(String(Number(emp.baseSalary ?? emp.salary ?? 0)));
-    setRole(emp.role || "RECEPTIONIST");
+    setRole(empRole);
+    setPermissionsDraft(resolveEffectivePermissions(empRole, emp.permissions));
     setBiometricId(emp.biometricId || "");
     setIsActive(emp.isActive !== false);
     setModalError("");
     setShowAddModal(true);
+  };
+
+  const handleRoleChange = (nextRole: string) => {
+    setRole(nextRole);
+    setPermissionsDraft(getDefaultPermissionsForRole(nextRole));
   };
 
   // Support direct ?modal=employee or ?new=1
@@ -342,8 +368,10 @@ export default function EmployeesClient({
             department,
             biometricId: biometricId.trim(),
             baseSalary: Number(baseSalary || 0),
-            role,
             isActive,
+            ...(canEditUserRoles
+              ? { role, permissions: permissionsDraft }
+              : {}),
           }),
         });
         const json = await res.json().catch(() => ({}));
@@ -356,6 +384,9 @@ export default function EmployeesClient({
               name: json.employee.fullName || json.employee.name || name.trim(),
               fullName: json.employee.fullName || name.trim(),
               baseSalary: Number(json.employee.baseSalary ?? baseSalary ?? 0),
+              permissions:
+                json.employee.permissions ??
+                (canEditUserRoles ? permissionsDraft : editingEmployee.permissions),
               isActive: json.employee.isActive !== false,
             }
           : {
@@ -368,7 +399,8 @@ export default function EmployeesClient({
               jobTitle: jobTitle.trim(),
               biometricId: biometricId.trim(),
               baseSalary: Number(baseSalary || 0),
-              role,
+              role: canEditUserRoles ? role : editingEmployee.role,
+              permissions: canEditUserRoles ? permissionsDraft : editingEmployee.permissions,
               isActive,
             };
 
@@ -376,9 +408,13 @@ export default function EmployeesClient({
           prev.map((item) => (item.id === editingEmployee.id ? updatedEmp : item))
         );
         const savedName = name.trim();
+        const editedSelf = editingEmployee.id === dbUser?.id;
         closeModal();
+        if (editedSelf) {
+          await refreshDbUser();
+        }
         router.refresh();
-        showFeedback("success", `تم تعديل بيانات الموظف «${savedName}» بنجاح`);
+        showFeedback("success", `تم تعديل بيانات وصلاحيات الموظف «${savedName}» بنجاح`);
       } else {
         const res = await fetch("/api/hr/employees", {
           method: "POST",
@@ -391,7 +427,9 @@ export default function EmployeesClient({
             department,
             biometricId: biometricId.trim(),
             baseSalary: Number(baseSalary || 0),
-            role,
+            ...(canEditUserRoles
+              ? { role, permissions: permissionsDraft }
+              : { role: "EMPLOYEE" }),
           }),
         });
         const json = await res.json().catch(() => ({}));
@@ -403,6 +441,7 @@ export default function EmployeesClient({
               ...json.employee,
               name: json.employee.fullName || json.employee.name || name.trim(),
               baseSalary: Number(json.employee.baseSalary ?? baseSalary ?? 0),
+              permissions: json.employee.permissions ?? permissionsDraft,
               isActive: json.employee.isActive !== false,
             },
             ...prev,
@@ -1048,7 +1087,7 @@ export default function EmployeesClient({
           onClick={closeModal}
         >
           <div
-            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-2xl overflow-hidden my-6"
+            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto my-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
@@ -1192,13 +1231,15 @@ export default function EmployeesClient({
                   </label>
                   <select
                     value={role}
-                    onChange={(e) => setRole(e.target.value)}
-                    disabled={editingEmployee?.role === "SUPER_ADMIN"}
+                    onChange={(e) => handleRoleChange(e.target.value)}
+                    disabled={editingEmployee?.role === "SUPER_ADMIN" || !canEditUserRoles}
                     className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm bg-white disabled:opacity-60 focus:outline-none focus:border-[#0284c7]"
                   >
                     {ROLE_DEFINITIONS.filter(
                       (r) =>
-                        r.id !== "SUPER_ADMIN" || editingEmployee?.role === "SUPER_ADMIN"
+                        r.id !== "SUPER_ADMIN" ||
+                        editingEmployee?.role === "SUPER_ADMIN" ||
+                        dbUser?.role === "SUPER_ADMIN"
                     ).map((r) => (
                       <option key={r.id} value={r.id}>
                         {r.label}
@@ -1250,6 +1291,17 @@ export default function EmployeesClient({
                     className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#0284c7]"
                   />
                 </div>
+
+                <EmployeePermissionsSection
+                  role={role}
+                  permissions={permissionsDraft}
+                  onChangePermissions={setPermissionsDraft}
+                  onResetToRoleDefaults={() =>
+                    setPermissionsDraft(getDefaultPermissionsForRole(role))
+                  }
+                  canEditPermissions={canEditUserRoles}
+                  isSuperAdminTarget={editingEmployee?.role === "SUPER_ADMIN"}
+                />
               </div>
 
               <div className="pt-4 border-t border-slate-100 flex justify-end gap-2">

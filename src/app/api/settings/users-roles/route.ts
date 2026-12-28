@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { desc, eq, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { db } from '@/db/index.ts';
-import { departments, users } from '@/db/schema.ts';
+import { auditLogs, departments, users } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
 import { hashLocalPassword } from '@/lib/local-auth';
 import { logAudit, logDeletion } from '@/lib/security';
@@ -34,13 +34,18 @@ interface SafeUserDto {
   department: string | null;
   isActive: boolean;
   hasLocalPassword: boolean;
+  hasLoggedIn: boolean;
+  lastLoginAt: string | null;
   hasCustomPermissions: boolean;
   permissions: ReturnType<typeof resolveEffectivePermissions>;
   createdAt: string;
   updatedAt: string;
 }
 
-function toSafeUserDto(row: typeof users.$inferSelect): SafeUserDto {
+function toSafeUserDto(
+  row: typeof users.$inferSelect,
+  loginMeta?: { hasLoggedIn?: boolean; lastLoginAt?: string | null }
+): SafeUserDto {
   return {
     id: row.id,
     uid: row.uid ?? null,
@@ -53,6 +58,8 @@ function toSafeUserDto(row: typeof users.$inferSelect): SafeUserDto {
     department: row.department ?? null,
     isActive: row.isActive,
     hasLocalPassword: Boolean(row.passwordHash && row.passwordHash.startsWith('$2')),
+    hasLoggedIn: Boolean(row.uid || loginMeta?.hasLoggedIn),
+    lastLoginAt: loginMeta?.lastLoginAt ?? null,
     hasCustomPermissions: Boolean(row.permissions),
     permissions: resolveEffectivePermissions(row.role, row.permissions),
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
@@ -77,12 +84,30 @@ export async function GET(req: Request) {
       );
     }
 
-    const [userRows, deptRows, onboardingState, unlinkedEmployees] = await Promise.all([
+    const [userRows, deptRows, onboardingState, unlinkedEmployees, activityRows] = await Promise.all([
       db.select().from(users).orderBy(desc(users.createdAt)),
       db.select().from(departments).orderBy(departments.name),
       getOnboardingState(),
       listUnlinkedEmployees({ includeSuperAdmin: actor.role === 'SUPER_ADMIN' }),
+      db
+        .select({
+          userId: auditLogs.userId,
+          lastActivityAt: sql<string>`max(${auditLogs.createdAt})`,
+        })
+        .from(auditLogs)
+        .groupBy(auditLogs.userId)
+        .catch(() => []),
     ]);
+
+    const activityByUserId = new Map<string, string | null>();
+    for (const row of activityRows) {
+      if (row.userId) {
+        activityByUserId.set(
+          row.userId,
+          row.lastActivityAt ? new Date(row.lastActivityAt).toISOString() : null
+        );
+      }
+    }
 
     const linkedUidSet = new Set(
       userRows.map((u) => u.uid).filter((uid): uid is string => Boolean(uid))
@@ -113,7 +138,13 @@ export async function GET(req: Request) {
     return NextResponse.json({
       currentUserId: actor.id,
       currentUserRole: actor.role,
-      users: userRows.map(toSafeUserDto),
+      users: userRows.map((u) =>
+        toSafeUserDto(u, {
+          hasLoggedIn:
+            Boolean(u.uid) || u.id === actor.id || activityByUserId.has(u.id),
+          lastLoginAt: activityByUserId.get(u.id) ?? null,
+        })
+      ),
       departments: deptRows.map((d) => ({ id: d.id, name: d.name })),
       requireNewUserApproval: onboardingState.requireNewUserApproval,
       pendingRequests: enrichedRequests,
@@ -599,11 +630,13 @@ export async function PATCH(req: Request) {
     }
 
     let nextPermissions = target.permissions;
-    if (body.resetToRoleDefaults === true) {
+    if (nextRole === 'SUPER_ADMIN') {
+      nextPermissions = getDefaultPermissionsForRole('SUPER_ADMIN');
+    } else if (body.resetToRoleDefaults === true) {
       nextPermissions = getDefaultPermissionsForRole(nextRole);
     } else if (body.permissions !== undefined) {
       nextPermissions = sanitizePermissions(body.permissions, nextRole);
-    } else if (nextRole !== target.role && !target.permissions) {
+    } else if (nextRole !== target.role) {
       nextPermissions = getDefaultPermissionsForRole(nextRole);
     }
 
@@ -646,8 +679,25 @@ export async function PATCH(req: Request) {
 
     revalidatePath('/dashboard/settings/users-roles');
     revalidatePath('/dashboard/hr/employees');
+    revalidatePath(`/dashboard/hr/employees/${updated.id}`);
 
-    return NextResponse.json({ user: toSafeUserDto(updated) });
+    const [latestActivity] = await db
+      .select({ lastActivityAt: sql<string>`max(${auditLogs.createdAt})` })
+      .from(auditLogs)
+      .where(eq(auditLogs.userId, updated.id))
+      .catch(() => []);
+
+    return NextResponse.json({
+      user: toSafeUserDto(updated, {
+        hasLoggedIn:
+          Boolean(updated.uid) ||
+          updated.id === actor.id ||
+          Boolean(latestActivity?.lastActivityAt),
+        lastLoginAt: latestActivity?.lastActivityAt
+          ? new Date(latestActivity.lastActivityAt).toISOString()
+          : null,
+      }),
+    });
   } catch (error) {
     console.error('PATCH /api/settings/users-roles error:', error);
     return NextResponse.json(

@@ -1,29 +1,24 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { and, desc, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, ne, sql } from 'drizzle-orm';
 import bcrypt from 'bcryptjs';
 import { db } from '@/db/index.ts';
 import { departments, users } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
-import { resolveEffectivePermissions } from '@/lib/permissions';
+import {
+  canManageUsers,
+  getDefaultPermissionsForRole,
+  resolveEffectivePermissions,
+  sanitizePermissions,
+  VALID_ROLE_IDS,
+} from '@/lib/permissions';
 import { logAudit } from '@/lib/security';
 
-const ALLOWED_ROLES = [
-  'SUPER_ADMIN',
-  'MANAGER',
-  'RECEPTIONIST',
-  'ACCOUNTANT',
-  'DOCTOR',
-  'NURSE',
-  'STOREKEEPER',
-  'HR_OFFICER',
-];
-
 function resolveValidRole(rawRole: string) {
-  if (!rawRole) return 'RECEPTIONIST';
-  if (ALLOWED_ROLES.includes(rawRole)) return rawRole;
+  if (!rawRole) return 'EMPLOYEE';
+  if (VALID_ROLE_IDS.has(rawRole)) return rawRole;
   const upper = rawRole.toUpperCase();
-  if (ALLOWED_ROLES.includes(upper)) return upper;
+  if (VALID_ROLE_IDS.has(upper)) return upper;
 
   const map: Record<string, string> = {
     'مدير': 'MANAGER',
@@ -33,16 +28,23 @@ function resolveValidRole(rawRole: string) {
     'ممرض': 'NURSE',
     'تمريض': 'NURSE',
     'مخزن': 'STOREKEEPER',
+    'موارد بشرية': 'HR_OFFICER',
+    'مساحتي': 'EMPLOYEE',
+    'موظف جديد': 'EMPLOYEE',
   };
   for (const [arKey, role] of Object.entries(map)) {
     if (rawRole.includes(arKey)) return role;
   }
-  return 'RECEPTIONIST';
+  return 'EMPLOYEE';
 }
 
 function sanitizeEmployee(u: typeof users.$inferSelect) {
   const { passwordHash: _passwordHash, ...safe } = u;
-  return { ...safe, name: u.fullName };
+  return {
+    ...safe,
+    name: u.fullName,
+    permissions: resolveEffectivePermissions(u.role, u.permissions),
+  };
 }
 
 export async function GET(req: Request) {
@@ -59,7 +61,18 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   const auth = await requireApiAuth(req);
-  if ('errorResponse' in auth) return auth.errorResponse;
+  if ('errorResponse' in auth && auth.errorResponse) return auth.errorResponse;
+
+  const dbUser = auth.dbUser;
+  if (dbUser.role !== 'SUPER_ADMIN') {
+    const eff = resolveEffectivePermissions(dbUser.role, dbUser.permissions);
+    if (!eff.subModules['hr:employees']?.create) {
+      return NextResponse.json(
+        { error: 'ليس لديك صلاحية إضافة موظفين جدد' },
+        { status: 403 }
+      );
+    }
+  }
 
   try {
     const body = await req.json();
@@ -76,8 +89,8 @@ export async function POST(req: Request) {
       department = dept?.name || String(body.departmentId);
     }
     const baseSalary = Number(body.baseSalary ?? body.salary ?? 0);
-    const rawRole = String(body.role || 'RECEPTIONIST').trim();
-    const email = String(body.email || '').trim() || `emp_${Date.now()}@medical-center.local`;
+    const rawRole = String(body.role || 'EMPLOYEE').trim();
+    const email = String(body.email || '').trim().toLowerCase() || `emp_${Date.now()}@medical-center.local`;
     const biometricIdRaw = String(body.biometricId || '').trim().slice(0, 40);
     if (biometricIdRaw && !/^[A-Za-z0-9_-]+$/.test(biometricIdRaw)) {
       return NextResponse.json(
@@ -111,21 +124,29 @@ export async function POST(req: Request) {
       }
     }
 
-    const hashedPassword = await bcrypt.hash('123456', 10);
-    let validRole = resolveValidRole(rawRole);
-    if (validRole === 'SUPER_ADMIN' && auth.dbUser.role !== 'SUPER_ADMIN') {
+    const canEditRoles = canManageUsers(dbUser.role, dbUser.permissions, 'edit');
+    let validRole = canEditRoles ? resolveValidRole(rawRole) : 'EMPLOYEE';
+    if (validRole === 'SUPER_ADMIN' && dbUser.role !== 'SUPER_ADMIN') {
       validRole = 'MANAGER';
     }
+
+    const initialPermissions =
+      canEditRoles && body.permissions !== undefined
+        ? sanitizePermissions(body.permissions, validRole)
+        : getDefaultPermissionsForRole(validRole);
+
+    const hashedPassword = await bcrypt.hash('123456', 10);
 
     const [created] = await db
       .insert(users)
       .values({
-        username: `${name}_${Date.now()}`,
+        username: `emp_${Date.now()}`,
         email,
         passwordHash: hashedPassword,
         fullName: name,
         phone: phone || null,
         role: validRole,
+        permissions: initialPermissions,
         jobTitle: jobTitle || rawRole,
         department,
         biometricId,
@@ -134,9 +155,18 @@ export async function POST(req: Request) {
       })
       .returning();
 
+    await logAudit({
+      userId: dbUser.id,
+      action: 'CREATE_EMPLOYEE',
+      entity: 'User',
+      entityId: created.id,
+      newData: sanitizeEmployee(created),
+    });
+
     revalidatePath('/dashboard/hr/employees');
     revalidatePath('/dashboard/hr/payroll');
     revalidatePath('/dashboard/hr/attendance');
+    revalidatePath('/dashboard/settings/users-roles');
 
     return NextResponse.json({ success: true, employee: sanitizeEmployee(created) });
   } catch (err: any) {
@@ -246,12 +276,32 @@ export async function PATCH(req: Request) {
       }
     }
 
+    const canEditRoles = canManageUsers(dbUser.role, dbUser.permissions, 'edit');
     const requestedRole = body?.role ? resolveValidRole(String(body.role).trim()) : existing.role;
-    let nextRole = requestedRole;
+    const roleChanged = requestedRole !== existing.role;
+    const permissionsRequested =
+      body?.permissions !== undefined || body?.resetToRoleDefaults === true;
+
+    if ((roleChanged || permissionsRequested) && !canEditRoles) {
+      return NextResponse.json(
+        { error: 'ليس لديك صلاحية تعديل دور أو صلاحيات المستخدمين' },
+        { status: 403 }
+      );
+    }
+
+    let nextRole = canEditRoles ? requestedRole : existing.role;
     let nextIsActive =
       body?.isActive !== undefined ? Boolean(body.isActive) : existing.isActive !== false;
 
-    // Prevent non-SUPER_ADMIN from elevating to or modifying a SUPER_ADMIN role/status
+    // Prevent self-deactivation
+    if (existing.id === dbUser.id && !nextIsActive) {
+      return NextResponse.json(
+        { error: 'لا يمكنك تعطيل حسابك الشخصي أثناء تسجيل الدخول' },
+        { status: 400 }
+      );
+    }
+
+    // Prevent non-SUPER_ADMIN from elevating to or modifying a SUPER_ADMIN role/status/permissions
     if (dbUser.role !== 'SUPER_ADMIN') {
       if (existing.role === 'SUPER_ADMIN') {
         nextRole = existing.role;
@@ -264,6 +314,34 @@ export async function PATCH(req: Request) {
       }
     }
 
+    // Prevent removing or deactivating the last active SUPER_ADMIN
+    if (existing.role === 'SUPER_ADMIN' && (nextRole !== 'SUPER_ADMIN' || !nextIsActive)) {
+      const activeAdmins = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(sql`${users.role} = 'SUPER_ADMIN' AND ${users.isActive} = true`);
+      if (activeAdmins.length <= 1) {
+        return NextResponse.json(
+          { error: 'لا يمكن تعطيل أو تغيير دور آخر مدير نظام عام نشط في النظام' },
+          { status: 400 }
+        );
+      }
+    }
+
+    // Synchronize users.permissions with role changes and custom permission selections
+    let nextPermissions = existing.permissions;
+    if (canEditRoles && !(existing.role === 'SUPER_ADMIN' && dbUser.role !== 'SUPER_ADMIN')) {
+      if (nextRole === 'SUPER_ADMIN') {
+        nextPermissions = getDefaultPermissionsForRole('SUPER_ADMIN');
+      } else if (body?.resetToRoleDefaults === true) {
+        nextPermissions = getDefaultPermissionsForRole(nextRole);
+      } else if (body?.permissions !== undefined) {
+        nextPermissions = sanitizePermissions(body.permissions, nextRole);
+      } else if (nextRole !== existing.role) {
+        nextPermissions = getDefaultPermissionsForRole(nextRole);
+      }
+    }
+
     const [updated] = await db
       .update(users)
       .set({
@@ -273,16 +351,18 @@ export async function PATCH(req: Request) {
         department: department || existing.department,
         jobTitle: jobTitle || existing.jobTitle,
         role: nextRole,
+        permissions: nextPermissions,
         biometricId,
         baseSalary,
         isActive: nextIsActive,
+        updatedAt: new Date(),
       })
       .where(eq(users.id, id))
       .returning();
 
     await logAudit({
       userId: dbUser.id,
-      action: 'UPDATE_EMPLOYEE',
+      action: roleChanged || permissionsRequested ? 'UPDATE_EMPLOYEE_PERMISSIONS' : 'UPDATE_EMPLOYEE',
       entity: 'User',
       entityId: updated.id,
       oldData: sanitizeEmployee(existing),
@@ -309,7 +389,18 @@ export async function PATCH(req: Request) {
 
 export async function DELETE(req: Request) {
   const auth = await requireApiAuth(req);
-  if ('errorResponse' in auth) return auth.errorResponse;
+  if ('errorResponse' in auth && auth.errorResponse) return auth.errorResponse;
+
+  const dbUser = auth.dbUser;
+  if (dbUser.role !== 'SUPER_ADMIN') {
+    const eff = resolveEffectivePermissions(dbUser.role, dbUser.permissions);
+    if (!eff.subModules['hr:employees']?.delete) {
+      return NextResponse.json(
+        { error: 'ليس لديك صلاحية حذف الموظفين' },
+        { status: 403 }
+      );
+    }
+  }
 
   try {
     const { searchParams } = new URL(req.url);
@@ -317,8 +408,27 @@ export async function DELETE(req: Request) {
     if (!id) {
       return NextResponse.json({ error: 'معرف الموظف مطلوب' }, { status: 400 });
     }
+    if (id === dbUser.id) {
+      return NextResponse.json(
+        { error: 'لا يمكنك حذف حسابك الشخصي أثناء تسجيل الدخول' },
+        { status: 400 }
+      );
+    }
+
+    const [target] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (!target) {
+      return NextResponse.json({ error: 'الموظف غير موجود' }, { status: 404 });
+    }
+    if (target.role === 'SUPER_ADMIN') {
+      return NextResponse.json(
+        { error: 'لا يمكن حذف حساب مدير النظام العام من هذه الشاشة' },
+        { status: 403 }
+      );
+    }
+
     await db.delete(users).where(eq(users.id, id));
     revalidatePath('/dashboard/hr/employees');
+    revalidatePath('/dashboard/settings/users-roles');
     return NextResponse.json({ success: true });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'تعذر حذف الموظف' }, { status: 500 });

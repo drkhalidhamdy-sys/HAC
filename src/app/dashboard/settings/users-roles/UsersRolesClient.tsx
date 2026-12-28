@@ -60,6 +60,8 @@ interface ManagedUser {
   hasCustomPermissions: boolean;
   username?: string | null;
   hasLocalPassword?: boolean;
+  hasLoggedIn?: boolean;
+  lastLoginAt?: string | null;
   permissions: UserPermissions;
   createdAt: string;
   updatedAt: string;
@@ -1523,6 +1525,10 @@ export default function UsersRolesClient() {
                             {u.uid ? (
                               <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
                                 مرتبط بـ Google
+                              </span>
+                            ) : u.hasLoggedIn || isMe ? (
+                              <span className="text-[10px] font-semibold text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded">
+                                دخول محلي مفعّل
                               </span>
                             ) : (
                               <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
