@@ -114,9 +114,11 @@ interface CommandEntry {
 export default function DashboardShell({
   children,
   initialCenterName,
+  initialLogoUrl,
 }: {
   children: React.ReactNode;
   initialCenterName?: string;
+  initialLogoUrl?: string;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -125,6 +127,7 @@ export default function DashboardShell({
   const [centerName, setCenterName] = useState<string>(
     initialCenterName?.trim() || 'المركز الطبي المتكامل'
   );
+  const [logoUrl, setLogoUrl] = useState<string>(initialLogoUrl?.trim() || '');
   const [uiLayout, setUiLayout] = useState<UiLayoutId>('clean');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -138,10 +141,19 @@ export default function DashboardShell({
   }, [initialCenterName]);
 
   useEffect(() => {
+    setLogoUrl(initialLogoUrl?.trim() || '');
+  }, [initialLogoUrl]);
+
+  useEffect(() => {
     const onCenterProfileUpdated = (e: Event) => {
-      const detail = (e as CustomEvent<{ centerName?: string }>).detail;
+      const detail = (
+        e as CustomEvent<{ centerName?: string; logoUrl?: string }>
+      ).detail;
       if (detail?.centerName && detail.centerName.trim()) {
         setCenterName(detail.centerName.trim());
+      }
+      if (typeof detail?.logoUrl === 'string') {
+        setLogoUrl(detail.logoUrl.trim());
       }
     };
     window.addEventListener('center-profile-updated', onCenterProfileUpdated);
@@ -467,6 +479,7 @@ export default function DashboardShell({
       >
         <Navbar
           centerName={centerName}
+          logoUrl={logoUrl}
           onSwitchToClean={() => handleSwitchLayout('clean')}
           mobileOpen={mobileOpen}
           onMobileOpenChange={setMobileOpen}
@@ -499,18 +512,35 @@ export default function DashboardShell({
             <Link
               href="/dashboard"
               title={centerName}
-              className="w-9 h-9 rounded-xl bg-sky-50 text-[#0284c7] flex items-center justify-center font-black text-sm"
+              className="w-9 h-9 rounded-xl bg-sky-50 text-[#0284c7] flex items-center justify-center font-black text-sm overflow-hidden border border-slate-200/70"
             >
-              {centerName.trim().charAt(0) || 'م'}
+              {logoUrl ? (
+                <img
+                  src={logoUrl}
+                  alt={centerName}
+                  className="w-full h-full object-contain p-0.5 bg-white"
+                />
+              ) : (
+                centerName.trim().charAt(0) || 'م'
+              )}
             </Link>
           ) : (
             <Link
               href="/dashboard"
               onClick={() => setMobileOpen(false)}
               title={centerName}
-              className="font-bold text-sm text-slate-900 tracking-tight truncate"
+              className="flex items-center gap-2.5 min-w-0"
             >
-              {centerName}
+              {logoUrl && (
+                <img
+                  src={logoUrl}
+                  alt={centerName}
+                  className="w-8 h-8 rounded-lg object-contain bg-white border border-slate-200/80 p-0.5 shrink-0"
+                />
+              )}
+              <span className="font-bold text-sm text-slate-900 tracking-tight truncate">
+                {centerName}
+              </span>
             </Link>
           )}
 

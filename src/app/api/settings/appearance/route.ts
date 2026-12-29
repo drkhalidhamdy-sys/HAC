@@ -140,6 +140,8 @@ export async function PUT(req: Request) {
 
       revalidatePath('/dashboard/settings/appearance');
       revalidatePath('/dashboard/settings');
+      revalidatePath('/manifest.webmanifest');
+      revalidatePath('/', 'layout');
 
       return NextResponse.json({
         success: true,
@@ -172,6 +174,8 @@ export async function PUT(req: Request) {
 
       revalidatePath('/dashboard/settings/appearance');
       revalidatePath('/dashboard/settings');
+      revalidatePath('/manifest.webmanifest');
+      revalidatePath('/', 'layout');
 
       return NextResponse.json({
         success: true,
@@ -198,6 +202,8 @@ export async function PUT(req: Request) {
 
     revalidatePath('/dashboard/settings/appearance');
     revalidatePath('/dashboard/settings');
+    revalidatePath('/manifest.webmanifest');
+    revalidatePath('/', 'layout');
 
     return NextResponse.json({
       success: true,

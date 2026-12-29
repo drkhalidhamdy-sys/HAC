@@ -14,6 +14,7 @@ import {
   MapPin,
   Phone,
   Save,
+  Smartphone,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -91,6 +92,70 @@ function optimizeRasterLogo(file: File): Promise<string> {
   });
 }
 
+function generateSquarePngIcons(
+  sourceDataUrl: string
+): Promise<{ icon192: string; icon512: string }> {
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.crossOrigin = 'anonymous';
+    img.onerror = () => resolve({ icon192: '', icon512: '' });
+    img.onload = () => {
+      const renderSquare = (size: number): string => {
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return '';
+        // Crisp white rounded backdrop for Android/iOS home screen legibility
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, size, size);
+        const pad = Math.round(size * 0.08);
+        const maxDraw = size - pad * 2;
+        const naturalW = img.naturalWidth || img.width || size;
+        const naturalH = img.naturalHeight || img.height || size;
+        const scale = Math.min(maxDraw / naturalW, maxDraw / naturalH);
+        const drawW = Math.max(1, Math.round(naturalW * scale));
+        const drawH = Math.max(1, Math.round(naturalH * scale));
+        const dx = Math.round((size - drawW) / 2);
+        const dy = Math.round((size - drawH) / 2);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, dx, dy, drawW, drawH);
+        return canvas.toDataURL('image/png');
+      };
+
+      try {
+        const icon192 = renderSquare(192);
+        const icon512 = renderSquare(512);
+        resolve({
+          icon192: icon192.length <= 280_000 ? icon192 : '',
+          icon512: icon512.length <= 750_000 ? icon512 : '',
+        });
+      } catch {
+        resolve({ icon192: '', icon512: '' });
+      }
+    };
+    img.src = sourceDataUrl;
+  });
+}
+
+function updateBrowserFavicons(iconUrl: string) {
+  if (typeof document === 'undefined' || !document.head) return;
+  const links = document.querySelectorAll<HTMLLinkElement>(
+    'link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]'
+  );
+  if (links.length > 0) {
+    links.forEach((link) => {
+      link.href = iconUrl;
+    });
+  } else {
+    const link = document.createElement('link');
+    link.rel = 'icon';
+    link.href = iconUrl;
+    document.head.appendChild(link);
+  }
+}
+
 export default function CenterProfileClient({
   initialProfile,
   updatedAt,
@@ -102,10 +167,29 @@ export default function CenterProfileClient({
   const [lastSaved, setLastSaved] = useState<string | null>(updatedAt);
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingAppLogo, setUploadingAppLogo] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+
+  const processImageFile = async (file: File): Promise<string> => {
+    if (!file.type.startsWith('image/')) {
+      throw new Error('يرجى اختيار ملف صورة صالح (PNG / JPG / WebP / SVG)');
+    }
+    if (file.type === 'image/svg+xml') {
+      if (file.size > MAX_SVG_LOGO_BYTES) {
+        throw new Error('حجم ملف SVG كبير جداً (الحد الأقصى 2 ميجابايت)');
+      }
+      return readFileAsDataUrl(file);
+    }
+    if (file.size > MAX_RAW_LOGO_BYTES) {
+      throw new Error('حجم صورة الشعار كبير جداً (الحد الأقصى 10 ميجابايت)');
+    }
+    return file.size <= DIRECT_PASS_BYTES
+      ? readFileAsDataUrl(file)
+      : optimizeRasterLogo(file);
+  };
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.target;
@@ -113,51 +197,18 @@ export default function CenterProfileClient({
     input.value = '';
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      setFeedback({ type: 'error', text: 'يرجى اختيار ملف صورة صالح (PNG / JPG / WebP / SVG)' });
-      return;
-    }
-
-    if (file.type === 'image/svg+xml') {
-      if (file.size > MAX_SVG_LOGO_BYTES) {
-        setFeedback({
-          type: 'error',
-          text: 'حجم ملف SVG كبير جداً (الحد الأقصى 2 ميجابايت)',
-        });
-        return;
-      }
-      setUploadingLogo(true);
-      setFeedback(null);
-      try {
-        const dataUrl = await readFileAsDataUrl(file);
-        setForm((prev) => ({ ...prev, logoUrl: dataUrl }));
-      } catch (err) {
-        setFeedback({
-          type: 'error',
-          text: err instanceof Error ? err.message : 'تعذر قراءة ملف الشعار',
-        });
-      } finally {
-        setUploadingLogo(false);
-      }
-      return;
-    }
-
-    if (file.size > MAX_RAW_LOGO_BYTES) {
-      setFeedback({
-        type: 'error',
-        text: 'حجم صورة الشعار كبير جداً (الحد الأقصى 10 ميجابايت)',
-      });
-      return;
-    }
-
     setUploadingLogo(true);
     setFeedback(null);
     try {
-      const dataUrl =
-        file.size <= DIRECT_PASS_BYTES
-          ? await readFileAsDataUrl(file)
-          : await optimizeRasterLogo(file);
-      setForm((prev) => ({ ...prev, logoUrl: dataUrl }));
+      const dataUrl = await processImageFile(file);
+      const icons = !form.appLogoUrl ? await generateSquarePngIcons(dataUrl) : null;
+      setForm((prev) => ({
+        ...prev,
+        logoUrl: dataUrl,
+        ...(icons && !prev.appLogoUrl
+          ? { appIcon192: icons.icon192, appIcon512: icons.icon512 }
+          : {}),
+      }));
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -165,6 +216,50 @@ export default function CenterProfileClient({
       });
     } finally {
       setUploadingLogo(false);
+    }
+  };
+
+  const handleAppLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+
+    setUploadingAppLogo(true);
+    setFeedback(null);
+    try {
+      const dataUrl = await processImageFile(file);
+      const icons = await generateSquarePngIcons(dataUrl);
+      setForm((prev) => ({
+        ...prev,
+        appLogoUrl: dataUrl,
+        appIcon192: icons.icon192,
+        appIcon512: icons.icon512,
+      }));
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'تعذر رفع لوجو البرنامج',
+      });
+    } finally {
+      setUploadingAppLogo(false);
+    }
+  };
+
+  const handleUseCenterLogoForApp = async () => {
+    if (!form.logoUrl) return;
+    setUploadingAppLogo(true);
+    setFeedback(null);
+    try {
+      const icons = await generateSquarePngIcons(form.logoUrl);
+      setForm((prev) => ({
+        ...prev,
+        appLogoUrl: prev.logoUrl,
+        appIcon192: icons.icon192,
+        appIcon512: icons.icon512,
+      }));
+    } finally {
+      setUploadingAppLogo(false);
     }
   };
 
@@ -193,17 +288,37 @@ export default function CenterProfileClient({
         return;
       }
       if (data?.settings?.profile) {
-        setForm(data.settings.profile);
-        if (typeof window !== 'undefined' && data.settings.profile.centerName) {
+        const savedProfile = data.settings.profile as CenterProfileConfig;
+        setForm(savedProfile);
+        if (typeof window !== 'undefined') {
+          const ts = Date.now();
+          const hasLogo = Boolean(
+            savedProfile.appLogoUrl ||
+              savedProfile.logoUrl ||
+              savedProfile.appIcon192 ||
+              savedProfile.appIcon512
+          );
+          const liveIconUrl = hasLogo
+            ? `/api/app-icon?size=192&v=${ts}`
+            : '/app-logo.png';
           window.dispatchEvent(
             new CustomEvent('center-profile-updated', {
-              detail: { centerName: data.settings.profile.centerName },
+              detail: {
+                centerName: savedProfile.centerName,
+                logoUrl: liveIconUrl,
+              },
             })
+          );
+          updateBrowserFavicons(
+            hasLogo ? `/api/app-icon?size=192&v=${ts}` : '/pwa-192x192.png?v=3'
           );
         }
       }
       setLastSaved(data?.settings?.updatedAt || new Date().toISOString());
-      setFeedback({ type: 'success', text: 'تم حفظ بيانات ملف المركز بنجاح' });
+      setFeedback({
+        type: 'success',
+        text: 'تم حفظ بيانات ملف المركز ولوجو البرنامج بنجاح',
+      });
     } catch {
       setFeedback({ type: 'error', text: 'حدث خطأ أثناء الاتصال بالخادم' });
     } finally {
@@ -463,12 +578,90 @@ export default function CenterProfileClient({
           </div>
         </div>
 
-        {/* Right Column: Logo + Live Preview + Save */}
+        {/* Right Column: App Logo + Center Logo + Live Preview + Save */}
         <div className="space-y-6">
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
             <h2 className="text-sm font-black text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3">
+              <Smartphone className="w-4 h-4 text-[#0284c7]" />
+              لوجو البرنامج وأيقونة التطبيق
+            </h2>
+
+            <div className="flex flex-col items-center justify-center p-5 rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 gap-3">
+              {form.appLogoUrl || form.logoUrl ? (
+                <div className="w-20 h-20 rounded-2xl bg-white border border-slate-200 shadow-sm p-1.5 flex items-center justify-center overflow-hidden">
+                  <img
+                    src={form.appLogoUrl || form.logoUrl}
+                    alt="لوجو البرنامج"
+                    className="w-full h-full object-contain rounded-xl"
+                  />
+                </div>
+              ) : (
+                <div className="w-16 h-16 rounded-2xl bg-sky-50 text-[#0284c7] flex items-center justify-center">
+                  <Smartphone className="w-8 h-8" />
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <label
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold cursor-pointer transition ${
+                    uploadingAppLogo ? 'opacity-60 pointer-events-none' : ''
+                  }`}
+                >
+                  {uploadingAppLogo ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  {uploadingAppLogo ? 'جاري تجهيز اللوجو...' : 'تغيير لوجو البرنامج'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingAppLogo}
+                    onChange={handleAppLogoUpload}
+                    className="hidden"
+                  />
+                </label>
+
+                {form.logoUrl && form.appLogoUrl !== form.logoUrl && (
+                  <button
+                    type="button"
+                    disabled={uploadingAppLogo}
+                    onClick={handleUseCenterLogoForApp}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    استخدام شعار المركز
+                  </button>
+                )}
+
+                {form.appLogoUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        appLogoUrl: '',
+                        appIcon192: '',
+                        appIcon512: '',
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    إزالة
+                  </button>
+                )}
+              </div>
+
+              <p className="text-[11px] text-slate-500 text-center leading-relaxed">
+                يظهر في القائمة الجانبية، شاشة تسجيل الدخول، أيقونة التبويب، وأيقونة التطبيق على الجوال (يستخدم شعار المركز تلقائياً عند تركه فارغاً)
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+            <h2 className="text-sm font-black text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3">
               <ImageIcon className="w-4 h-4 text-teal-600" />
-              شعار المركز
+              شعار المركز (المطبوعات والموقع)
             </h2>
 
             <div className="flex flex-col items-center justify-center p-5 rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 gap-3">

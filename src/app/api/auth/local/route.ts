@@ -20,6 +20,7 @@ import {
 import { validateNewUserRegistrationPayload } from '@/lib/registration-validation';
 import { logAudit } from '@/lib/security';
 import { getLoginMethodPolicy } from '@/lib/user-onboarding';
+import { getServerAppBranding } from '@/lib/app-branding';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,8 +102,17 @@ export async function GET(req: Request) {
       .from(users);
     const totalUsers = Number(countRow?.count ?? 0);
     const bootstrapRequired = totalUsers === 0;
-    const loginMethod = await getLoginMethodPolicy();
+    const [loginMethod, branding] = await Promise.all([
+      getLoginMethodPolicy(),
+      getServerAppBranding(),
+    ]);
     const localOnlyMode = loginMethod === 'LOCAL_ONLY';
+    const brandingPayload = {
+      centerName: branding.centerName,
+      appLogoUrl: branding.hasCustomLogo
+        ? branding.icon192Path
+        : branding.logoUrl || '/app-logo.png',
+    };
 
     const session = getLocalSessionFromRequest(req);
     if (!session) {
@@ -112,6 +122,7 @@ export async function GET(req: Request) {
         bootstrapRequired,
         loginMethod,
         localOnlyMode,
+        branding: brandingPayload,
       });
     }
 
@@ -122,6 +133,7 @@ export async function GET(req: Request) {
         bootstrapRequired,
         loginMethod,
         localOnlyMode,
+        branding: brandingPayload,
       });
       res.headers.set(
         'Set-Cookie',
@@ -143,6 +155,7 @@ export async function GET(req: Request) {
         bootstrapRequired,
         loginMethod,
         localOnlyMode,
+        branding: brandingPayload,
       });
       res.headers.set(
         'Set-Cookie',
@@ -157,6 +170,7 @@ export async function GET(req: Request) {
       bootstrapRequired: false,
       loginMethod,
       localOnlyMode,
+      branding: brandingPayload,
     });
   } catch (error) {
     console.error('GET /api/auth/local error:', error);

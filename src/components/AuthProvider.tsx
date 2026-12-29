@@ -129,6 +129,13 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   const [bootstrapRequired, setBootstrapRequired] = useState(false);
   const [loginMethod, setLoginMethod] = useState<'GOOGLE_ONLY' | 'LOCAL_ONLY' | 'BOTH'>('BOTH');
   const [localOnlyMode, setLocalOnlyMode] = useState(false);
+  const [appBranding, setAppBranding] = useState<{
+    centerName: string;
+    appLogoUrl: string;
+  }>({
+    centerName: 'المركز الطبي المتكامل ERP',
+    appLogoUrl: '',
+  });
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [bootstrapFullName, setBootstrapFullName] = useState('');
@@ -207,6 +214,19 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
             : 'BOTH';
       setLoginMethod(fetchedMethod);
       setLocalOnlyMode(fetchedMethod === 'LOCAL_ONLY');
+      if (data?.branding && typeof data.branding === 'object') {
+        setAppBranding({
+          centerName:
+            typeof data.branding.centerName === 'string' &&
+            data.branding.centerName.trim()
+              ? data.branding.centerName.trim()
+              : 'المركز الطبي المتكامل ERP',
+          appLogoUrl:
+            typeof data.branding.appLogoUrl === 'string'
+              ? data.branding.appLogoUrl.trim()
+              : '',
+        });
+      }
       if (res.ok && data?.authenticated && data?.user) {
         applyLocalUser(data.user as AppDbUser);
         lastSyncAtRef.current = Date.now();
@@ -783,10 +803,22 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4" dir="rtl">
         <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-7 space-y-5">
           <div className="text-center space-y-2">
-            <div className="w-14 h-14 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mx-auto">
-              {bootstrapRequired ? <Server className="w-7 h-7" /> : <ShieldCheck className="w-8 h-8" />}
-            </div>
-            <h1 className="text-xl font-black text-slate-800">المركز الطبي المتكامل ERP</h1>
+            {appBranding.appLogoUrl ? (
+              <div className="w-16 h-16 rounded-2xl bg-white border border-slate-200 shadow-xs p-1.5 flex items-center justify-center mx-auto overflow-hidden">
+                <img
+                  src={appBranding.appLogoUrl}
+                  alt={appBranding.centerName}
+                  className="w-full h-full object-contain rounded-xl"
+                />
+              </div>
+            ) : (
+              <div className="w-14 h-14 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mx-auto">
+                {bootstrapRequired ? <Server className="w-7 h-7" /> : <ShieldCheck className="w-8 h-8" />}
+              </div>
+            )}
+            <h1 className="text-xl font-black text-slate-800">
+              {appBranding.centerName}
+            </h1>
             <p className="text-xs text-slate-500">
               {bootstrapRequired
                 ? 'إعداد السيرفر المحلي لأول مرة — أنشئ حساب مدير النظام العام'

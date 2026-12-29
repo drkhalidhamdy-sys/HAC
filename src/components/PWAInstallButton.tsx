@@ -92,9 +92,9 @@ export function PWAInstallButton({ variant = 'header' }: { variant?: Variant }) 
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-sky-50/70">
               <div className="flex items-center gap-2.5">
                 <img
-                  src="/pwa-192x192.png"
+                  src="/api/app-icon?size=192"
                   alt="أيقونة التطبيق"
-                  className="w-9 h-9 rounded-xl shadow-sm"
+                  className="w-9 h-9 rounded-xl shadow-sm bg-white object-contain p-0.5"
                 />
                 <div>
                   <h3 className="text-sm font-black text-slate-900">
@@ -250,9 +250,9 @@ export function MobileInstallBanner() {
       <div className="md:hidden print:hidden mx-3 mt-3 mb-1 rounded-2xl bg-gradient-to-l from-[#0284c7] to-[#0369a1] text-white p-3 shadow-sm flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <img
-            src="/pwa-192x192.png"
+            src="/api/app-icon?size=192"
             alt="المركز الطبي"
-            className="w-9 h-9 rounded-xl bg-white/10 shrink-0"
+            className="w-9 h-9 rounded-xl bg-white object-contain p-0.5 shrink-0"
           />
           <div className="min-w-0">
             <div className="text-xs font-black truncate">

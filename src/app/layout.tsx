@@ -13,6 +13,8 @@ import {
 } from "next/font/google";
 import AppearanceProvider from "@/components/AppearanceProvider";
 import PWABootstrap from "@/components/PWABootstrap";
+import { resolveServerThemeColors } from "@/lib/default-appearance";
+import { getServerAppBranding } from "@/lib/app-branding";
 import "./globals.css";
 
 const inter = Inter({
@@ -91,36 +93,49 @@ const jetbrainsMono = JetBrains_Mono({
   preload: false,
 });
 
-export const viewport: Viewport = {
-  themeColor: "#f8fafc",
-  width: "device-width",
-  initialScale: 1,
-  viewportFit: "cover",
-};
+export async function generateViewport(): Promise<Viewport> {
+  const { themeColor } = await resolveServerThemeColors();
+  return {
+    themeColor,
+    width: "device-width",
+    initialScale: 1,
+    viewportFit: "cover",
+  };
+}
 
-export const metadata: Metadata = {
-  title: "نظام إدارة المركز الطبي ERP",
-  description: "نظام متكامل لإدارة العيادات والمراكز الطبية",
-  manifest: "/manifest.webmanifest",
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "default",
-    title: "المركز الطبي",
-  },
-  formatDetection: {
-    telephone: false,
-  },
-  icons: {
-    icon: [
-      { url: "/icon.svg", type: "image/svg+xml" },
-      { url: "/pwa-192x192.png", sizes: "192x192", type: "image/png" },
-      { url: "/pwa-512x512.png", sizes: "512x512", type: "image/png" },
-    ],
-    apple: [
-      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
-    ],
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await getServerAppBranding();
+
+  return {
+    title: `${branding.centerName} — ERP`,
+    description: "نظام متكامل لإدارة العيادات والمراكز الطبية",
+    manifest: "/manifest.webmanifest",
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: "default",
+      title: branding.centerName.slice(0, 24),
+    },
+    formatDetection: {
+      telephone: false,
+    },
+    icons: {
+      icon: [
+        { url: branding.icon192Path, sizes: "192x192", type: "image/png" },
+        { url: branding.icon512Path, sizes: "512x512", type: "image/png" },
+        ...(branding.hasCustomLogo
+          ? []
+          : [{ url: "/favicon.ico?v=3", sizes: "any" }]),
+      ],
+      apple: [
+        {
+          url: branding.appleTouchIconPath,
+          sizes: "180x180",
+          type: "image/png",
+        },
+      ],
+    },
+  };
+}
 
 export default function RootLayout({
   children,

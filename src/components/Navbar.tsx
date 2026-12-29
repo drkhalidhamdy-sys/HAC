@@ -22,11 +22,13 @@ const ICON_MAP: Record<string, any> = {
 
 export default function Navbar({
   centerName = "المركز الطبي المتكامل",
+  logoUrl = "",
   onSwitchToClean,
   mobileOpen: externalMobileOpen,
   onMobileOpenChange,
 }: {
   centerName?: string;
+  logoUrl?: string;
   onSwitchToClean?: () => void;
   mobileOpen?: boolean;
   onMobileOpenChange?: (open: boolean) => void;
@@ -222,7 +224,16 @@ export default function Navbar({
     <>
       {/* شريط الموبايل العلوي */}
       <div className="mobile-chrome-top md:hidden print:hidden flex items-center justify-between gap-2 border-b px-3.5 py-2.5 sticky top-0 z-40">
-        <span className="font-bold text-slate-800 text-sm truncate">{centerName}</span>
+        <div className="flex items-center gap-2 min-w-0">
+          {logoUrl && (
+            <img
+              src={logoUrl}
+              alt={centerName}
+              className="w-7 h-7 rounded-lg object-contain bg-white border border-slate-200/80 p-0.5 shrink-0"
+            />
+          )}
+          <span className="font-bold text-slate-800 text-sm truncate">{centerName}</span>
+        </div>
         <div className="flex items-center gap-1.5 shrink-0">
           <PWAInstallButton variant="header" />
           <button
@@ -238,11 +249,20 @@ export default function Navbar({
       {/* القائمة الجانبية للديسكتوب والشاشات المتوسطة */}
       <aside className="hidden md:flex md:flex-col w-64 lg:w-72 bg-white border-l border-slate-200 h-screen sticky top-0 shrink-0 print:hidden">
         <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="font-black text-base text-teal-700 truncate" title={centerName}>
-              {centerName}
+          <div className="flex items-center gap-2.5 min-w-0">
+            {logoUrl && (
+              <img
+                src={logoUrl}
+                alt={centerName}
+                className="w-9 h-9 rounded-xl object-contain bg-white border border-slate-200/80 p-0.5 shrink-0"
+              />
+            )}
+            <div className="min-w-0">
+              <div className="font-black text-base text-teal-700 truncate" title={centerName}>
+                {centerName}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">نظام ERP الطبي والإداري</div>
             </div>
-            <div className="text-[11px] text-slate-400 mt-0.5">نظام ERP الطبي والإداري</div>
           </div>
           <Link
             href="/"

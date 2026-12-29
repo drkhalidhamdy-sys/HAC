@@ -964,19 +964,31 @@ export function applyAppearanceToDocument(
   root.dataset.uiLayout = clean.uiLayout;
   root.dataset.reportCardsStyle = clean.reportCardsStyle;
 
-  // Keep mobile PWA / browser status bar & bottom safe-area chrome matched to active theme
+  // Keep mobile PWA / Android Chrome status & navigation bars matched to active theme color
   const themeColorMetas = document.querySelectorAll<HTMLMetaElement>(
     'meta[name="theme-color"]'
   );
   if (themeColorMetas.length > 0) {
     themeColorMetas.forEach((meta) => {
-      meta.setAttribute('content', bgPreset.bg);
+      meta.setAttribute('content', colors.primary);
     });
   } else if (document.head) {
     const meta = document.createElement('meta');
     meta.setAttribute('name', 'theme-color');
-    meta.setAttribute('content', bgPreset.bg);
+    meta.setAttribute('content', colors.primary);
     document.head.appendChild(meta);
+  }
+
+  if (document.head) {
+    let navMeta = document.querySelector<HTMLMetaElement>(
+      'meta[name="msapplication-navbutton-color"]'
+    );
+    if (!navMeta) {
+      navMeta = document.createElement('meta');
+      navMeta.setAttribute('name', 'msapplication-navbutton-color');
+      document.head.appendChild(navMeta);
+    }
+    navMeta.setAttribute('content', colors.primary);
   }
 
   if (typeof window !== 'undefined') {

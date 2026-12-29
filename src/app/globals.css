@@ -236,6 +236,14 @@ html:root:not(#__unused) :is(.grid > [class*="rounded-"], .hercules-tile, .kpi-c
   background-color: var(--hercules-sky-hover) !important;
 }
 
+.from-\[\#0284c7\] {
+  --tw-gradient-from: var(--hercules-sky) !important;
+}
+
+.to-\[\#0369a1\] {
+  --tw-gradient-to: var(--hercules-sky-hover) !important;
+}
+
 .text-teal-600,
 .text-teal-700,
 .text-teal-800,

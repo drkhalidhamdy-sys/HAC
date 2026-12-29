@@ -2,6 +2,9 @@ export interface CenterProfileConfig {
   centerName: string;
   englishName: string;
   logoUrl: string;
+  appLogoUrl: string;
+  appIcon192: string;
+  appIcon512: string;
   phone: string;
   secondaryPhone: string;
   email: string;
@@ -255,6 +258,9 @@ export const DEFAULT_CENTER_PROFILE: CenterProfileConfig = {
   centerName: 'المركز الطبي المتكامل',
   englishName: 'Integrated Medical Center',
   logoUrl: '',
+  appLogoUrl: '',
+  appIcon192: '',
+  appIcon512: '',
   phone: '',
   secondaryPhone: '',
   email: '',
@@ -546,6 +552,9 @@ export function extractUnifiedSettings(row?: {
       centerName: str(row?.centerName, DEFAULT_CENTER_PROFILE.centerName),
       englishName: str(profileExt.englishName, DEFAULT_CENTER_PROFILE.englishName),
       logoUrl: str(row?.logoUrl, ''),
+      appLogoUrl: str(profileExt.appLogoUrl, ''),
+      appIcon192: str(profileExt.appIcon192, ''),
+      appIcon512: str(profileExt.appIcon512, ''),
       phone: str(row?.phone, ''),
       secondaryPhone: str(profileExt.secondaryPhone, ''),
       email: str(profileExt.email, ''),

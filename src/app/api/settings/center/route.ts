@@ -118,6 +118,36 @@ export async function PUT(req: Request) {
         );
       }
 
+      const candidateAppLogo =
+        p.appLogoUrl !== undefined
+          ? str(p.appLogoUrl, '').trim()
+          : current.profile.appLogoUrl;
+      if (!isSafeLogoUrl(candidateAppLogo)) {
+        return NextResponse.json(
+          { error: 'رابط لوجو البرنامج غير صالح (استخدم https:// أو صورة مرفوعة)' },
+          { status: 400 }
+        );
+      }
+
+      const candidateIcon192 =
+        p.appIcon192 !== undefined
+          ? str(p.appIcon192, '').trim()
+          : current.profile.appIcon192;
+      const candidateIcon512 =
+        p.appIcon512 !== undefined
+          ? str(p.appIcon512, '').trim()
+          : current.profile.appIcon512;
+
+      if (
+        (candidateIcon192 && !isSafeLogoUrl(candidateIcon192)) ||
+        (candidateIcon512 && !isSafeLogoUrl(candidateIcon512))
+      ) {
+        return NextResponse.json(
+          { error: 'بيانات أيقونة التطبيق غير صالحة' },
+          { status: 400 }
+        );
+      }
+
       nextCenterName = candidateName;
       nextLogoUrl = candidateLogo || null;
       nextPhone = str(p.phone, current.profile.phone).trim() || null;
@@ -126,6 +156,9 @@ export async function PUT(req: Request) {
 
       nextBag.centerProfileExt = {
         englishName: str(p.englishName, current.profile.englishName).trim(),
+        appLogoUrl: candidateAppLogo,
+        appIcon192: candidateIcon192,
+        appIcon512: candidateIcon512,
         secondaryPhone: str(p.secondaryPhone, current.profile.secondaryPhone).trim(),
         email: str(p.email, current.profile.email).trim(),
         website: str(p.website, current.profile.website).trim(),
@@ -565,7 +598,8 @@ export async function PUT(req: Request) {
       },
     });
 
-    revalidatePath('/');
+    revalidatePath('/', 'layout');
+    revalidatePath('/manifest.webmanifest');
     revalidatePath('/dashboard', 'layout');
     revalidatePath('/dashboard/settings/website');
     revalidatePath('/dashboard/settings/center-profile');

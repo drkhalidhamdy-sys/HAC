@@ -1,10 +1,12 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '@/db/index.ts';
-import { centerSettings } from '@/db/schema.ts';
+import { centerSettings, users } from '@/db/schema.ts';
 import { DEFAULT_CENTER_PROFILE } from '@/lib/center-settings';
 import {
   type AppearancePreferences,
   DEFAULT_APPEARANCE,
+  resolveBackgroundPreset,
+  resolveColorTokens,
   sanitizeAppearance,
 } from '@/lib/appearance';
 
@@ -122,4 +124,46 @@ export async function resetCenterDefaultAppearance(): Promise<CenterDefaultAppea
     isCustomized: false,
     updatedAt: null,
   };
+}
+
+export async function resolveServerThemeColors(): Promise<{
+  themeColor: string;
+  backgroundColor: string;
+}> {
+  try {
+    const centerState = await getCenterDefaultAppearanceState();
+    let effectiveAppearance = centerState.appearance;
+
+    // If center-wide default was not explicitly customized, inherit active SUPER_ADMIN theme if set
+    if (!centerState.isCustomized) {
+      const [adminRow] = await db
+        .select({ dashboardWidgets: users.dashboardWidgets })
+        .from(users)
+        .where(and(eq(users.role, 'SUPER_ADMIN'), eq(users.isActive, true)))
+        .limit(1);
+
+      const widgets = asRecord(adminRow?.dashboardWidgets);
+      if (
+        widgets.appearance &&
+        typeof widgets.appearance === 'object' &&
+        !Array.isArray(widgets.appearance)
+      ) {
+        effectiveAppearance = sanitizeAppearance(widgets.appearance);
+      }
+    }
+
+    const colors = resolveColorTokens(effectiveAppearance);
+    const bgPreset = resolveBackgroundPreset(effectiveAppearance);
+    return {
+      themeColor: colors.primary,
+      backgroundColor: bgPreset.bg,
+    };
+  } catch {
+    const colors = resolveColorTokens(DEFAULT_APPEARANCE);
+    const bgPreset = resolveBackgroundPreset(DEFAULT_APPEARANCE);
+    return {
+      themeColor: colors.primary,
+      backgroundColor: bgPreset.bg,
+    };
+  }
 }
