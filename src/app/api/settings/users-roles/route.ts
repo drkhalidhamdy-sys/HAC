@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
-import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { db } from '@/db/index.ts';
-import { auditLogs, departments, users } from '@/db/schema.ts';
+import { auditLogs, departments, safes, users } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
 import { hashLocalPassword } from '@/lib/local-auth';
 import { logAudit, logDeletion } from '@/lib/security';
@@ -24,9 +24,11 @@ import {
 } from '@/lib/role-templates';
 import {
   getOnboardingState,
+  isValidLoginMethod,
   linkGoogleUserToEmployee,
   listUnlinkedEmployees,
   rankEmployeesForApplicant,
+  setLoginMethodPolicy,
   setRequireNewUserApproval,
   updatePendingAccessRequestStatus,
 } from '@/lib/user-onboarding';
@@ -96,6 +98,7 @@ export async function GET(req: Request) {
     const [
       userRows,
       deptRows,
+      safeRows,
       onboardingState,
       unlinkedEmployees,
       activityRows,
@@ -103,6 +106,16 @@ export async function GET(req: Request) {
     ] = await Promise.all([
       db.select().from(users).orderBy(desc(users.createdAt)),
       db.select().from(departments).orderBy(departments.name),
+      db
+        .select({
+          id: safes.id,
+          name: safes.name,
+          type: safes.type,
+          isActive: safes.isActive,
+          isLinkedToAccounts: safes.isLinkedToAccounts,
+        })
+        .from(safes)
+        .orderBy(asc(safes.createdAt), asc(safes.name)),
       getOnboardingState(),
       listUnlinkedEmployees({ includeSuperAdmin: actor.role === 'SUPER_ADMIN' }),
       db
@@ -178,7 +191,9 @@ export async function GET(req: Request) {
         })
       ),
       departments: deptRows.map((d) => ({ id: d.id, name: d.name })),
+      safes: safeRows,
       requireNewUserApproval: onboardingState.requireNewUserApproval,
+      loginMethod: onboardingState.loginMethod,
       pendingRequests: enrichedRequests,
       unlinkedEmployees,
       roleTemplates,
@@ -373,6 +388,82 @@ export async function PATCH(req: Request) {
       });
       revalidatePath('/dashboard/settings/users-roles');
       return NextResponse.json({ success: true, requireNewUserApproval: saved });
+    }
+
+    // Action 1A: Update allowed login methods (GOOGLE_ONLY | LOCAL_ONLY | BOTH)
+    if (patchAction === 'update_login_method') {
+      const requestedMethod =
+        typeof body?.loginMethod === 'string' ? body.loginMethod.trim().toUpperCase() : '';
+      if (!isValidLoginMethod(requestedMethod)) {
+        return NextResponse.json(
+          { error: 'طريقة تسجيل الدخول المختارة غير صالحة' },
+          { status: 400 }
+        );
+      }
+
+      // Admin lockout safeguards before restricting authentication methods
+      if (requestedMethod === 'LOCAL_ONLY') {
+        const activeAdmins = await db
+          .select({
+            id: users.id,
+            passwordHash: users.passwordHash,
+            username: users.username,
+            email: users.email,
+          })
+          .from(users)
+          .where(and(eq(users.role, 'SUPER_ADMIN'), eq(users.isActive, true)));
+
+        const hasLocalAdmin = activeAdmins.some(
+          (a) =>
+            Boolean(a.passwordHash && a.passwordHash.startsWith('$2')) &&
+            Boolean((a.username && a.username.trim()) || (a.email && a.email.trim()))
+        );
+
+        if (!hasLocalAdmin) {
+          return NextResponse.json(
+            {
+              error:
+                'لا يمكن التبديل إلى (محلي فقط) قبل تعيين كلمة مرور محلية لحساب مدير نظام نشط واحد على الأقل لتجنب إغلاق الدخول على النظام.',
+            },
+            { status: 400 }
+          );
+        }
+      } else if (requestedMethod === 'GOOGLE_ONLY') {
+        const activeAdmins = await db
+          .select({
+            id: users.id,
+            uid: users.uid,
+            email: users.email,
+          })
+          .from(users)
+          .where(and(eq(users.role, 'SUPER_ADMIN'), eq(users.isActive, true)));
+
+        const hasGoogleAdmin = activeAdmins.some((a) => {
+          const email = (a.email || '').trim().toLowerCase();
+          return Boolean(a.uid) || (Boolean(email) && !email.endsWith('.local'));
+        });
+
+        if (!hasGoogleAdmin) {
+          return NextResponse.json(
+            {
+              error:
+                'لا يمكن التبديل إلى (جوجل فقط) لعدم وجود حساب مدير نظام نشط مرتبط ببريد إلكتروني صالح لـ Google.',
+            },
+            { status: 400 }
+          );
+        }
+      }
+
+      const saved = await setLoginMethodPolicy(requestedMethod);
+      await logAudit({
+        userId: actor.id,
+        action: 'UPDATE_LOGIN_METHOD',
+        entity: 'center_settings',
+        entityId: 'default',
+        newData: { loginMethod: saved },
+      });
+      revalidatePath('/dashboard/settings/users-roles');
+      return NextResponse.json({ success: true, loginMethod: saved });
     }
 
     // Action 1B: Save global permission template for a job role (and optionally bulk-apply)
@@ -907,7 +998,13 @@ export async function PATCH(req: Request) {
     } else if (body.resetToRoleDefaults === true) {
       nextPermissions = await getEffectiveRoleTemplate(nextRole);
     } else if (body.permissions !== undefined) {
-      nextPermissions = sanitizePermissions(body.permissions, nextRole);
+      const sanitizedReq = sanitizePermissions(body.permissions, nextRole);
+      nextPermissions = clampPermissionsToActor(
+        sanitizedReq,
+        actor.role,
+        actor.permissions,
+        nextRole
+      );
     } else if (nextRole !== target.role) {
       nextPermissions = await getEffectiveRoleTemplate(nextRole);
     }
@@ -950,6 +1047,7 @@ export async function PATCH(req: Request) {
     });
 
     revalidatePath('/dashboard/settings/users-roles');
+    revalidatePath('/dashboard/treasury');
     revalidatePath('/dashboard/hr/employees');
     revalidatePath(`/dashboard/hr/employees/${updated.id}`);
 

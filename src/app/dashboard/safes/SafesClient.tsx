@@ -349,7 +349,7 @@ export default function SafesClient({
 
       {/* بطاقات الخزائن ودفتر الأستاذ الخاص بكل خزينة */}
       <div className="space-y-6">
-        <h2 className="text-xl font-bold text-slate-800">الخزائن المسجلة وسجل الحركات ({initialSafes.length})</h2>
+        <h2 className="text-xl font-bold text-slate-800">الخزائن المسجلة وسجل الحركات</h2>
         {initialSafes.length === 0 ? (
           <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-500">
             لا توجد خزائن مسجلة بعد. ابدأ بإنشاء خزينة الاستقبال والخزينة الرئيسية من النموذج أعلاه.

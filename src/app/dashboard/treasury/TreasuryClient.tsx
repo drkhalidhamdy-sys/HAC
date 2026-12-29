@@ -23,6 +23,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { getAuthHeaders } from "@/lib/firebase";
+import { useAuth } from "@/components/AuthProvider";
+import { hasPermission, hasSafePermission } from "@/lib/permissions";
 import {
   formatEGP,
   getSafeTypeLabel,
@@ -96,6 +98,7 @@ export default function TreasuryClient({
   expenseCategories: ExpenseCategoryRecord[];
 }) {
   const router = useRouter();
+  const { dbUser, refreshDbUser } = useAuth();
   const [safesList, setSafesList] = useState<SafeRecord[]>(initialSafes);
   const [accountsList, setAccountsList] = useState<LiquidityAccountRecord[]>(
     initialLiquidityAccounts
@@ -158,27 +161,69 @@ export default function TreasuryClient({
     }, 4500);
   };
 
-  const activeSafes = useMemo(() => safesList.filter((s) => s.isActive), [safesList]);
+  const visibleSafes = useMemo(() => {
+    if (!dbUser) return [];
+    return safesList.filter((s) =>
+      hasSafePermission(dbUser.role, dbUser.permissions, s.id, "view")
+    );
+  }, [safesList, dbUser]);
+
+  const canCreateSafe = useMemo(
+    () =>
+      dbUser
+        ? hasPermission(dbUser.role, dbUser.permissions, "invoices", "safes", "create")
+        : false,
+    [dbUser]
+  );
+
+  const canOperateOnSafe = (safeId: string) =>
+    dbUser
+      ? hasSafePermission(dbUser.role, dbUser.permissions, safeId, "create") ||
+        hasSafePermission(dbUser.role, dbUser.permissions, safeId, "edit")
+      : false;
+
+  const canEditSafe = (safeId: string) =>
+    dbUser ? hasSafePermission(dbUser.role, dbUser.permissions, safeId, "edit") : false;
+
+  const canDeleteSafe = (safeId: string) =>
+    dbUser ? hasSafePermission(dbUser.role, dbUser.permissions, safeId, "delete") : false;
+
+  const activeSafes = useMemo(() => visibleSafes.filter((s) => s.isActive), [visibleSafes]);
+
+  const operableActiveSafes = useMemo(
+    () => activeSafes.filter((s) => canOperateOnSafe(s.id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeSafes, dbUser]
+  );
 
   const linkedTotal = useMemo(
     () =>
-      safesList
+      visibleSafes
         .filter((s) => s.isActive && s.isLinkedToAccounts)
         .reduce((sum, s) => sum + Number(s.currentBalance ?? 0), 0),
-    [safesList]
+    [visibleSafes]
   );
 
   const safeById = useMemo(
-    () => new Map(safesList.map((s) => [s.id, s])),
-    [safesList]
+    () => new Map(visibleSafes.map((s) => [s.id, s])),
+    [visibleSafes]
+  );
+
+  const visibleAccounts = useMemo(
+    () =>
+      accountsList.filter(
+        (acc) =>
+          acc.safeIds.length === 0 || acc.safeIds.some((safeId) => safeById.has(safeId))
+      ),
+    [accountsList, safeById]
   );
 
   const selectedAccountFilter = useMemo(
     () =>
       selectedAccountFilterId
-        ? accountsList.find((a) => a.id === selectedAccountFilterId) || null
+        ? visibleAccounts.find((a) => a.id === selectedAccountFilterId) || null
         : null,
-    [accountsList, selectedAccountFilterId]
+    [visibleAccounts, selectedAccountFilterId]
   );
 
   const filteredSafes = useMemo(() => {
@@ -186,9 +231,9 @@ export default function TreasuryClient({
       ? new Set(selectedAccountFilter.safeIds)
       : null;
 
-    if (!accountSafeSet) return safesList;
-    return safesList.filter((s) => accountSafeSet.has(s.id));
-  }, [safesList, selectedAccountFilter]);
+    if (!accountSafeSet) return visibleSafes;
+    return visibleSafes.filter((s) => accountSafeSet.has(s.id));
+  }, [visibleSafes, selectedAccountFilter]);
 
   const refreshSafesFromApi = async () => {
     try {
@@ -215,6 +260,7 @@ export default function TreasuryClient({
           setAccountsList(accData.accounts);
         }
       }
+      await refreshDbUser();
     } catch {
       // fallback to server refresh
     }
@@ -379,8 +425,11 @@ export default function TreasuryClient({
   };
 
   const openTransferModal = () => {
-    setFromSafeId(activeSafes[0]?.id || "");
-    setToSafeId(activeSafes[1]?.id || "");
+    const defaultFromId = operableActiveSafes[0]?.id || "";
+    const defaultToId =
+      activeSafes.find((s) => s.id !== defaultFromId)?.id || "";
+    setFromSafeId(defaultFromId);
+    setToSafeId(defaultToId);
     setTransferKind("DEBT");
     setTransferExpenseCategoryId(parentExpenseCategories[0]?.id || "");
     setTransferAmount("");
@@ -696,7 +745,7 @@ export default function TreasuryClient({
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="bg-[#f4f7f9] px-3.5 py-2 rounded-xl border border-slate-200/80 text-right">
             <span className="text-[11px] font-semibold text-slate-500 block">
-              السيولة المرتبطة بالحسابات ({safesList.filter((s) => s.isActive && s.isLinkedToAccounts).length})
+              السيولة المرتبطة بالحسابات
             </span>
             <span className="text-sm font-black text-slate-900 font-mono tabular-nums" dir="ltr">
               {formatEGP(linkedTotal)}
@@ -717,7 +766,7 @@ export default function TreasuryClient({
             تقرير خزينة / حساب
           </Link>
 
-          {activeSafes.length >= 2 && (
+          {activeSafes.length >= 2 && operableActiveSafes.length >= 1 && (
             <button
               type="button"
               onClick={openTransferModal}
@@ -728,29 +777,33 @@ export default function TreasuryClient({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={openAddAccountModal}
-            disabled={safesList.length === 0}
-            title={
-              safesList.length === 0
-                ? "أضف خزنة أولاً لربطها بحساب سيولة"
-                : "إنشاء حساب يربط خزنة أو أكثر كإجمالي سيولة"
-            }
-            className="px-4 py-2.5 rounded-xl border border-[#bae6fd] bg-[#dff0fc] hover:bg-[#cde7fa] disabled:opacity-50 disabled:cursor-not-allowed text-[#0369a1] text-xs font-black flex items-center gap-1.5 shadow-2xs transition cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Layers className="w-4 h-4" />
-            إضافة حساب جديد
-          </button>
+          {canCreateSafe && (
+            <button
+              type="button"
+              onClick={openAddAccountModal}
+              disabled={visibleSafes.length === 0}
+              title={
+                visibleSafes.length === 0
+                  ? "أضف خزنة أولاً لربطها بحساب سيولة"
+                  : "إنشاء حساب يربط خزنة أو أكثر كإجمالي سيولة"
+              }
+              className="px-4 py-2.5 rounded-xl border border-[#bae6fd] bg-[#dff0fc] hover:bg-[#cde7fa] disabled:opacity-50 disabled:cursor-not-allowed text-[#0369a1] text-xs font-black flex items-center gap-1.5 shadow-2xs transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Layers className="w-4 h-4" />
+              إضافة حساب جديد
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={openAddSafeModal}
-            className="bg-[#0284c7] hover:bg-[#0369a1] text-white px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-xs transition cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            إضافة خزنة جديدة
-          </button>
+          {canCreateSafe && (
+            <button
+              type="button"
+              onClick={openAddSafeModal}
+              className="bg-[#0284c7] hover:bg-[#0369a1] text-white px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-xs transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              إضافة خزنة جديدة
+            </button>
+          )}
         </div>
       </div>
 
@@ -783,7 +836,7 @@ export default function TreasuryClient({
       )}
 
       {/* Accounts Section (الحسابات) */}
-      {accountsList.length > 0 && (
+      {visibleAccounts.length > 0 && (
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -791,7 +844,7 @@ export default function TreasuryClient({
                 <Layers className="w-4 h-4" />
               </div>
               <h2 className="text-sm font-black text-slate-900">
-                الحسابات ({accountsList.length})
+                الحسابات
               </h2>
             </div>
             {selectedAccountFilter && (
@@ -807,7 +860,7 @@ export default function TreasuryClient({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-            {accountsList.map((account) => {
+            {visibleAccounts.map((account) => {
               const linkedSafes = account.safeIds
                 .map((id) => safeById.get(id))
                 .filter((s): s is SafeRecord => Boolean(s));
@@ -931,7 +984,7 @@ export default function TreasuryClient({
               <Vault className="w-4 h-4" />
             </div>
             <h2 className="text-sm font-black text-slate-900">
-              الخزائن ({filteredSafes.length})
+              الخزائن
             </h2>
           </div>
         </div>
@@ -942,27 +995,35 @@ export default function TreasuryClient({
             <Vault className="w-5 h-5" />
           </div>
           <p className="text-sm font-bold text-slate-700">
-            {safesList.length === 0
-              ? "لا توجد خزائن مضافة بعد"
+            {visibleSafes.length === 0
+              ? safesList.length === 0
+                ? "لا توجد خزائن مضافة بعد"
+                : "لا توجد خزائن مصرح لك بعرضها حالياً"
               : "لا توجد خزائن تطابق الفلتر أو البحث الحالي"}
           </p>
           <p className="text-xs text-slate-500">
-            يمكنك إضافة خزنة نقدية أو إنستاباي أو فيزا أو محفظة إلكترونية بضغطة زر
+            {visibleSafes.length === 0 && safesList.length > 0
+              ? "تواصل مع مدير النظام لتفعيل صلاحية الخزائن المطلوبة من شاشة المستخدمين والصلاحيات."
+              : "يمكنك إضافة خزنة نقدية أو إنستاباي أو فيزا أو محفظة إلكترونية بضغطة زر"}
           </p>
-          <button
-            type="button"
-            onClick={openAddSafeModal}
-            className="mt-2 inline-flex items-center gap-2 bg-[#0284c7] hover:bg-[#0369a1] text-white px-4 py-2 rounded-xl text-xs font-black cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            إضافة خزنة جديدة
-          </button>
+          {canCreateSafe && (
+            <button
+              type="button"
+              onClick={openAddSafeModal}
+              className="mt-2 inline-flex items-center gap-2 bg-[#0284c7] hover:bg-[#0369a1] text-white px-4 py-2 rounded-xl text-xs font-black cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              إضافة خزنة جديدة
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
           {filteredSafes.map((safe) => {
             const typeLabel = getSafeTypeLabel(safe.type);
             const isStore = safe.type === "STORE";
+            const allowEditThisSafe = canEditSafe(safe.id);
+            const allowOperateThisSafe = canOperateOnSafe(safe.id);
             return (
               <div
                 key={safe.id}
@@ -1002,15 +1063,17 @@ export default function TreasuryClient({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => openEditSafeModal(safe)}
-                    title="تعديل بيانات الخزنة"
-                    aria-label={`تعديل ${safe.name}`}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer shrink-0"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
+                  {allowEditThisSafe && (
+                    <button
+                      type="button"
+                      onClick={() => openEditSafeModal(safe)}
+                      title="تعديل بيانات الخزنة"
+                      aria-label={`تعديل ${safe.name}`}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer shrink-0"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
 
                 {/* Balance */}
@@ -1024,53 +1087,55 @@ export default function TreasuryClient({
                 </div>
 
                 {/* Toggle Switches Row (مرتبطة بالحسابات + نشطة) */}
-                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                  <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                    <button
-                      type="button"
-                      dir="ltr"
-                      role="switch"
-                      aria-checked={safe.isLinkedToAccounts}
-                      disabled={togglingKey === `${safe.id}:isLinkedToAccounts`}
-                      onClick={() => handleToggleField(safe, "isLinkedToAccounts")}
-                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                        safe.isLinkedToAccounts ? "bg-[#0284c7]" : "bg-slate-200"
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
-                          safe.isLinkedToAccounts ? "translate-x-4.5" : "translate-x-1"
+                {allowEditThisSafe && (
+                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <button
+                        type="button"
+                        dir="ltr"
+                        role="switch"
+                        aria-checked={safe.isLinkedToAccounts}
+                        disabled={togglingKey === `${safe.id}:isLinkedToAccounts`}
+                        onClick={() => handleToggleField(safe, "isLinkedToAccounts")}
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                          safe.isLinkedToAccounts ? "bg-[#0284c7]" : "bg-slate-200"
                         }`}
-                      />
-                    </button>
-                    <span className="text-[11px] font-semibold text-slate-600">
-                      {safe.isLinkedToAccounts ? "مرتبطة بالحسابات" : "غير مرتبطة"}
-                    </span>
-                  </label>
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                            safe.isLinkedToAccounts ? "translate-x-4.5" : "translate-x-1"
+                          }`}
+                        />
+                      </button>
+                      <span className="text-[11px] font-semibold text-slate-600">
+                        {safe.isLinkedToAccounts ? "مرتبطة بالحسابات" : "غير مرتبطة"}
+                      </span>
+                    </label>
 
-                  <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                    <button
-                      type="button"
-                      dir="ltr"
-                      role="switch"
-                      aria-checked={safe.isActive}
-                      disabled={togglingKey === `${safe.id}:isActive`}
-                      onClick={() => handleToggleField(safe, "isActive")}
-                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                        safe.isActive ? "bg-[#0284c7]" : "bg-slate-200"
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
-                          safe.isActive ? "translate-x-4.5" : "translate-x-1"
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <button
+                        type="button"
+                        dir="ltr"
+                        role="switch"
+                        aria-checked={safe.isActive}
+                        disabled={togglingKey === `${safe.id}:isActive`}
+                        onClick={() => handleToggleField(safe, "isActive")}
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                          safe.isActive ? "bg-[#0284c7]" : "bg-slate-200"
                         }`}
-                      />
-                    </button>
-                    <span className="text-[11px] font-semibold text-slate-600">
-                      {safe.isActive ? "نشطة" : "غير نشطة"}
-                    </span>
-                  </label>
-                </div>
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                            safe.isActive ? "translate-x-4.5" : "translate-x-1"
+                          }`}
+                        />
+                      </button>
+                      <span className="text-[11px] font-semibold text-slate-600">
+                        {safe.isActive ? "نشطة" : "غير نشطة"}
+                      </span>
+                    </label>
+                  </div>
+                )}
 
                 {/* Compact Action Buttons */}
                 <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
@@ -1082,34 +1147,38 @@ export default function TreasuryClient({
                     التفاصيل
                   </Link>
 
-                  <button
-                    type="button"
-                    disabled={!safe.isActive}
-                    onClick={() => openDepositModal(safe)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#f1f3f9] hover:bg-[#e5e9f5] disabled:opacity-45 disabled:cursor-not-allowed text-slate-800 text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Banknote className="w-3 h-3 text-slate-600" />
-                    إيداع
-                  </button>
+                  {allowOperateThisSafe && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={!safe.isActive}
+                        onClick={() => openDepositModal(safe)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#f1f3f9] hover:bg-[#e5e9f5] disabled:opacity-45 disabled:cursor-not-allowed text-slate-800 text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <Banknote className="w-3 h-3 text-slate-600" />
+                        إيداع
+                      </button>
 
-                  <button
-                    type="button"
-                    disabled={!safe.isActive}
-                    onClick={() => openExpenseModal(safe)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#f1f3f9] hover:bg-[#e5e9f5] disabled:opacity-45 disabled:cursor-not-allowed text-slate-800 text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <ReceiptText className="w-3 h-3 text-slate-600" />
-                    مصروفات
-                  </button>
+                      <button
+                        type="button"
+                        disabled={!safe.isActive}
+                        onClick={() => openExpenseModal(safe)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#f1f3f9] hover:bg-[#e5e9f5] disabled:opacity-45 disabled:cursor-not-allowed text-slate-800 text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <ReceiptText className="w-3 h-3 text-slate-600" />
+                        مصروفات
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={() => openClosingModal(safe)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#f1f3f9] hover:bg-[#e5e9f5] text-slate-800 text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Lock className="w-3 h-3 text-slate-600" />
-                    جرد وإقفال
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => openClosingModal(safe)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#f1f3f9] hover:bg-[#e5e9f5] text-slate-800 text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <Lock className="w-3 h-3 text-slate-600" />
+                        جرد وإقفال
+                      </button>
+                    </>
+                  )}
 
                   <Link
                     href={`/dashboard/reports/treasury?mode=safe&id=${encodeURIComponent(
@@ -1275,7 +1344,7 @@ export default function TreasuryClient({
               </div>
 
               <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
-                {modal.kind === "EDIT_SAFE" ? (
+                {modal.kind === "EDIT_SAFE" && canDeleteSafe(modal.safe.id) ? (
                   confirmDeleteSafe ? (
                     <div className="flex items-center gap-2">
                       <button
@@ -1708,7 +1777,7 @@ export default function TreasuryClient({
                   onChange={(e) => setFromSafeId(e.target.value)}
                   className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs bg-white focus:outline-none focus:border-[#0284c7]"
                 >
-                  {activeSafes.map((s) => (
+                  {operableActiveSafes.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name} ({formatEGP(s.currentBalance)})
                     </option>

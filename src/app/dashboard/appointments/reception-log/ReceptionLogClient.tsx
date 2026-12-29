@@ -463,7 +463,7 @@ export default function ReceptionLogClient({
               onClick={() => setSelectedDate("")}
               className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
             >
-              عرض جميع الأيام ({records.length})
+              عرض جميع الأيام
             </button>
           )}
         </div>

@@ -10,6 +10,7 @@ import {
   type ModulePermission,
   type UserPermissions,
   getDefaultPermissionsForRole,
+  getEffectiveSafePermission,
   resolveEffectivePermissions,
   sanitizePermissions,
 } from '@/lib/permissions';
@@ -117,12 +118,30 @@ export function arePermissionsEqual(a: UserPermissions, b: UserPermissions): boo
     }
   }
 
+  const safesA = a.safes || {};
+  const safesB = b.safes || {};
+  const safeKeys = new Set([...Object.keys(safesA), ...Object.keys(safesB)]);
+  for (const safeId of safeKeys) {
+    const sa = safesA[safeId];
+    const sb = safesB[safeId];
+    if (Boolean(sa) !== Boolean(sb)) return false;
+    if (
+      Boolean(sa?.view) !== Boolean(sb?.view) ||
+      Boolean(sa?.create) !== Boolean(sb?.create) ||
+      Boolean(sa?.edit) !== Boolean(sb?.edit) ||
+      Boolean(sa?.delete) !== Boolean(sb?.delete)
+    ) {
+      return false;
+    }
+  }
+
   return true;
 }
 
 /**
- * Prevents privilege escalation when a non-SUPER_ADMIN manager modifies a global role template:
- * clamps every module/sub-module flag and critical capability to what the actor themselves holds.
+ * Prevents privilege escalation when a non-SUPER_ADMIN manager modifies a global role template
+ * or user permissions: clamps every module/sub-module flag, per-safe permission, and critical
+ * capability to what the actor themselves holds.
  */
 export function clampPermissionsToActor(
   requested: UserPermissions,
@@ -174,7 +193,19 @@ export function clampPermissionsToActor(
       Boolean(requested.critical?.exportReports) && Boolean(actorEff.critical.exportReports),
   };
 
-  return sanitizePermissions({ modules, subModules, critical }, targetRole);
+  const safes: Record<string, ModulePermission> = {};
+  const reqSafes = requested.safes || {};
+  for (const [safeId, reqSafePerm] of Object.entries(reqSafes)) {
+    const actSafePerm = getEffectiveSafePermission(actorRole, actorRawPermissions, safeId);
+    safes[safeId] = {
+      view: Boolean(reqSafePerm?.view) && Boolean(actSafePerm.view),
+      create: Boolean(reqSafePerm?.create) && Boolean(actSafePerm.create),
+      edit: Boolean(reqSafePerm?.edit) && Boolean(actSafePerm.edit),
+      delete: Boolean(reqSafePerm?.delete) && Boolean(actSafePerm.delete),
+    };
+  }
+
+  return sanitizePermissions({ modules, subModules, critical, safes }, targetRole);
 }
 
 export async function loadCustomRoleTemplates(): Promise<

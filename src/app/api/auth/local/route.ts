@@ -19,6 +19,7 @@ import {
 } from '@/lib/permissions';
 import { validateNewUserRegistrationPayload } from '@/lib/registration-validation';
 import { logAudit } from '@/lib/security';
+import { getLoginMethodPolicy } from '@/lib/user-onboarding';
 
 export const dynamic = 'force-dynamic';
 
@@ -100,7 +101,8 @@ export async function GET(req: Request) {
       .from(users);
     const totalUsers = Number(countRow?.count ?? 0);
     const bootstrapRequired = totalUsers === 0;
-    const localOnlyMode = process.env.NEXT_PUBLIC_LOCAL_ONLY === 'true';
+    const loginMethod = await getLoginMethodPolicy();
+    const localOnlyMode = loginMethod === 'LOCAL_ONLY';
 
     const session = getLocalSessionFromRequest(req);
     if (!session) {
@@ -108,8 +110,24 @@ export async function GET(req: Request) {
         authenticated: false,
         user: null,
         bootstrapRequired,
+        loginMethod,
         localOnlyMode,
       });
+    }
+
+    if (loginMethod === 'GOOGLE_ONLY' && !bootstrapRequired) {
+      const res = NextResponse.json({
+        authenticated: false,
+        user: null,
+        bootstrapRequired,
+        loginMethod,
+        localOnlyMode,
+      });
+      res.headers.set(
+        'Set-Cookie',
+        buildClearLocalSessionCookieHeader(shouldUseSecureCookie(req))
+      );
+      return res;
     }
 
     const [dbUser] = await db
@@ -123,6 +141,7 @@ export async function GET(req: Request) {
         authenticated: false,
         user: null,
         bootstrapRequired,
+        loginMethod,
         localOnlyMode,
       });
       res.headers.set(
@@ -136,6 +155,7 @@ export async function GET(req: Request) {
       authenticated: true,
       user: toClientUser(dbUser),
       bootstrapRequired: false,
+      loginMethod,
       localOnlyMode,
     });
   } catch (error) {
@@ -227,6 +247,19 @@ export async function POST(req: Request) {
 
     // Action: New User Self-Registration (strictly workspace-only EMPLOYEE until admin grants permissions)
     if (action === 'register') {
+      const loginMethod = await getLoginMethodPolicy();
+      if (loginMethod === 'GOOGLE_ONLY') {
+        return NextResponse.json(
+          {
+            error:
+              'التسجيل بالحساب المحلي معطّل حالياً من إعدادات النظام. يرجى تسجيل الدخول عبر Google.',
+            loginMethodBlocked: true,
+            loginMethod,
+          },
+          { status: 403 }
+        );
+      }
+
       const [countRow] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(users);
@@ -329,6 +362,19 @@ export async function POST(req: Request) {
 
     // Action: Local Login (username or email + password)
     if (action === 'login') {
+      const loginMethod = await getLoginMethodPolicy();
+      if (loginMethod === 'GOOGLE_ONLY') {
+        return NextResponse.json(
+          {
+            error:
+              'تسجيل الدخول بالحساب المحلي معطّل حالياً من إعدادات النظام. يرجى تسجيل الدخول عبر Google.',
+            loginMethodBlocked: true,
+            loginMethod,
+          },
+          { status: 403 }
+        );
+      }
+
       const identifier =
         typeof body.identifier === 'string' ? body.identifier.trim().toLowerCase() : '';
       const password = typeof body.password === 'string' ? body.password : '';

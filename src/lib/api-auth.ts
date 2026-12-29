@@ -5,6 +5,7 @@ import { db } from '@/db/index.ts';
 import { users } from '@/db/schema.ts';
 import { findOrAutoLinkExistingUser } from '@/db/users.ts';
 import { getLocalSessionFromRequest } from './local-auth';
+import { getLoginMethodPolicy } from './user-onboarding';
 
 export async function verifyFirebaseTokenOnly(req: Request) {
   const authHeader = req.headers.get('authorization');
@@ -73,6 +74,21 @@ export async function requireApiAuth(
           ),
         };
       }
+
+      const loginMethod = await getLoginMethodPolicy();
+      if (loginMethod === 'LOCAL_ONLY' && dbUser.role !== 'SUPER_ADMIN') {
+        return {
+          errorResponse: NextResponse.json(
+            {
+              error:
+                'تسجيل الدخول عبر Google معطّل حالياً من إعدادات النظام. يرجى استخدام الحساب المحلي.',
+              loginMethodBlocked: true,
+            },
+            { status: 403 }
+          ),
+        };
+      }
+
       return { decoded, dbUser };
     } catch (error) {
       console.error('Error resolving authenticated user:', error);
@@ -116,6 +132,20 @@ export async function requireApiAuth(
       return {
         errorResponse: NextResponse.json(
           { error: 'تم تعطيل هذا الحساب من قِبل إدارة النظام' },
+          { status: 403 }
+        ),
+      };
+    }
+
+    const loginMethod = await getLoginMethodPolicy();
+    if (loginMethod === 'GOOGLE_ONLY' && dbUser.role !== 'SUPER_ADMIN') {
+      return {
+        errorResponse: NextResponse.json(
+          {
+            error:
+              'تسجيل الدخول بالحساب المحلي معطّل حالياً من إعدادات النظام. يرجى تسجيل الدخول عبر Google.',
+            loginMethodBlocked: true,
+          },
           { status: 403 }
         ),
       };

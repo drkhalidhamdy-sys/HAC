@@ -296,7 +296,7 @@ export default function DoctorStatementClient({
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-bold text-slate-900">
-              سجل حركات مستحقات الطبيب ({docLedgers.length})
+              سجل حركات مستحقات الطبيب
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               يشمل العمولات والدفعات والخصومات المسجلة والمستوردة للطبيب المختار

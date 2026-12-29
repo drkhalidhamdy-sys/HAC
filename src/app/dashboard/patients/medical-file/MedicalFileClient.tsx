@@ -576,7 +576,7 @@ export default function MedicalFileClient({
             onChange={(e) => setSelectedPatientId(e.target.value)}
             className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:border-sky-500 focus:outline-none"
           >
-            <option value="ALL">كل المرضى ({patients.length})</option>
+            <option value="ALL">كل المرضى</option>
             {patients.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.fullName} ({p.fileNumber})

@@ -46,10 +46,15 @@ import {
   Link2,
   Sparkles,
   Layers,
+  KeyRound,
+  Globe,
 } from 'lucide-react';
 import RoleTemplatesEditor, {
   type RoleTemplateDto,
 } from '@/components/settings/RoleTemplatesEditor';
+import SafePermissionsPanel, {
+  type SafePermissionOption,
+} from '@/components/settings/SafePermissionsPanel';
 
 interface ManagedUser {
   id: string;
@@ -119,13 +124,40 @@ const FULL_PERM: ModulePermission = {
   delete: true,
 };
 
+type LoginMethodMode = 'GOOGLE_ONLY' | 'LOCAL_ONLY' | 'BOTH';
+
+const LOGIN_METHOD_OPTIONS: {
+  value: LoginMethodMode;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: 'GOOGLE_ONLY',
+    label: 'جوجل فقط',
+    description: 'يسمح بتسجيل الدخول عبر حساب Google فقط ويُخفي الدخول المحلي',
+  },
+  {
+    value: 'LOCAL_ONLY',
+    label: 'محلي فقط',
+    description: 'يسمح بتسجيل الدخول باسم المستخدم وكلمة المرور فقط ويُخفي دخول Google',
+  },
+  {
+    value: 'BOTH',
+    label: 'محلي وجوجل',
+    description: 'يسمح بتسجيل الدخول بالحساب المحلي أو عبر حساب Google معاً',
+  },
+];
+
 export default function UsersRolesClient() {
-  const { dbUser, refreshDbUser } = useAuth();
+  const { dbUser, isLocalSession, refreshDbUser } = useAuth();
 
   const [usersList, setUsersList] = useState<ManagedUser[]>([]);
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
+  const [safesList, setSafesList] = useState<SafePermissionOption[]>([]);
   const [requireNewUserApproval, setRequireNewUserApproval] = useState<boolean>(false);
   const [togglingApproval, setTogglingApproval] = useState<boolean>(false);
+  const [loginMethod, setLoginMethod] = useState<LoginMethodMode>('BOTH');
+  const [updatingLoginMethod, setUpdatingLoginMethod] = useState<boolean>(false);
   const [pendingRequests, setPendingRequests] = useState<PendingAccessRequestItem[]>([]);
   const [unlinkedEmployees, setUnlinkedEmployees] = useState<UnlinkedEmployeeOption[]>([]);
   const [requestLinkSelection, setRequestLinkSelection] = useState<Record<string, string>>({});
@@ -217,7 +249,15 @@ export default function UsersRolesClient() {
 
         setUsersList(fetchedUsers);
         setDepartments(Array.isArray(data.departments) ? data.departments : []);
+        setSafesList(Array.isArray(data.safes) ? data.safes : []);
         setRequireNewUserApproval(Boolean(data.requireNewUserApproval));
+        if (
+          data.loginMethod === 'GOOGLE_ONLY' ||
+          data.loginMethod === 'LOCAL_ONLY' ||
+          data.loginMethod === 'BOTH'
+        ) {
+          setLoginMethod(data.loginMethod);
+        }
         setPendingRequests(fetchedPending);
         setUnlinkedEmployees(fetchedUnlinked);
         setRoleTemplates(
@@ -733,6 +773,57 @@ export default function UsersRolesClient() {
     }
   };
 
+  const handleChangeLoginMethod = async (nextMode: LoginMethodMode) => {
+    if (updatingLoginMethod || nextMode === loginMethod) return;
+    setUpdatingLoginMethod(true);
+    setFeedback(null);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/settings/users-roles', {
+        method: 'PATCH',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'update_login_method',
+          loginMethod: nextMode,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'تعذر تحديث طريقة تسجيل الدخول');
+      }
+      const savedMode: LoginMethodMode =
+        data.loginMethod === 'GOOGLE_ONLY' ||
+        data.loginMethod === 'LOCAL_ONLY' ||
+        data.loginMethod === 'BOTH'
+          ? data.loginMethod
+          : nextMode;
+      setLoginMethod(savedMode);
+
+      const selectedLabel =
+        LOGIN_METHOD_OPTIONS.find((opt) => opt.value === savedMode)?.label || savedMode;
+      const sessionNote =
+        (savedMode === 'GOOGLE_ONLY' && isLocalSession) ||
+        (savedMode === 'LOCAL_ONLY' && !isLocalSession)
+          ? ' سيُطبق الاختيار الجديد عند تسجيل الدخول في الجلسة القادمة.'
+          : '';
+
+      setFeedback({
+        type: 'success',
+        text: `تم تحديث طرق تسجيل الدخول إلى "${selectedLabel}" بنجاح.${sessionNote}`,
+      });
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        text: err?.message || 'تعذر تحديث طرق تسجيل الدخول',
+      });
+    } finally {
+      setUpdatingLoginMethod(false);
+    }
+  };
+
   const handleApproveRequest = async (reqItem: PendingAccessRequestItem) => {
     setBusyId(`req:${reqItem.uid}`);
     setFeedback(null);
@@ -1122,40 +1213,52 @@ export default function UsersRolesClient() {
         </div>
       </div>
 
-      {/* New-User Onboarding Policy Banner */}
-      <div
-        className={`rounded-2xl border px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 ${
-          requireNewUserApproval
-            ? 'bg-amber-50/70 border-amber-200'
-            : 'bg-sky-50/60 border-sky-200'
-        }`}
-      >
-        <div className="flex items-start gap-2.5 min-w-0">
-          <div
-            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-              requireNewUserApproval
-                ? 'bg-amber-100 text-amber-700'
-                : 'bg-sky-100 text-[#0284c7]'
-            }`}
-          >
-            {requireNewUserApproval ? (
-              <Clock className="w-4.5 h-4.5" />
-            ) : (
-              <UserCheck className="w-4.5 h-4.5" />
-            )}
+      {/* Login Methods Policy Selector */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs px-4 py-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-sky-50 text-[#0284c7] flex items-center justify-center shrink-0 mt-0.5">
+            <KeyRound className="w-4.5 h-4.5" />
           </div>
           <div className="space-y-0.5">
-            <div className="text-xs font-black text-slate-900">
-              {requireNewUserApproval
-                ? 'وضع طلب الإذن مفعّل: دخول أي مستخدم جديد يتطلب موافقة مدير النظام'
-                : 'وضع التحقق الذاتي مفعّل: يعرض النظام قائمة الموظفين للمستخدم الجديد لربط حسابه باسمه'}
-            </div>
-            <p className="text-[11px] text-slate-600 leading-relaxed">
-              {requireNewUserApproval
-                ? 'عند تسجيل دخول مستخدم جديد لأول مرة، يظهر طلبه هنا ويقترح عليك النظام ربطه بأقرب موظف مسجل غير مرتبط أو إنشاء حساب جديد له.'
-                : 'عند تسجيل دخول مستخدم جديد لأول مرة، تظهر له قائمة أسماء الموظفين المسجلين بالمركز للتأكد من وجوده وربط حساب Google الخاص به باسمه وصلاحياته مباشرة.'}
+            <h2 className="text-sm font-black text-slate-900">طرق تسجيل الدخول</h2>
+            <p className="text-xs text-slate-500">
+              {LOGIN_METHOD_OPTIONS.find((opt) => opt.value === loginMethod)?.description}
             </p>
           </div>
+        </div>
+
+        <div
+          role="radiogroup"
+          aria-label="طرق تسجيل الدخول"
+          className="inline-grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl shrink-0"
+        >
+          {LOGIN_METHOD_OPTIONS.map((option) => {
+            const isSelected = loginMethod === option.value;
+            const Icon =
+              option.value === 'GOOGLE_ONLY'
+                ? Globe
+                : option.value === 'LOCAL_ONLY'
+                  ? KeyRound
+                  : ShieldCheck;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                disabled={updatingLoginMethod || !canEditRoleTemplates}
+                onClick={() => handleChangeLoginMethod(option.value)}
+                className={`px-3 sm:px-4 py-2 rounded-lg text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap ${
+                  isSelected
+                    ? 'bg-[#0284c7] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{option.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -1436,6 +1539,7 @@ export default function UsersRolesClient() {
       {activeTab === 'roles' ? (
         <RoleTemplatesEditor
           roleTemplates={roleTemplates}
+          safes={safesList}
           canEdit={canEditRoleTemplates}
           onSaved={async ({ roleTemplates: nextTemplates, message }) => {
             setRoleTemplates(nextTemplates);
@@ -2102,6 +2206,18 @@ export default function UsersRolesClient() {
                   </tbody>
                 </table>
               </div>
+
+              {/* Per-Safe Permissions */}
+              <SafePermissionsPanel
+                safes={safesList}
+                permissions={draftPermissions}
+                locked={matrixLocked}
+                isSuperAdmin={isSuperAdminDraft}
+                onChange={(nextPermissions) => {
+                  setDraftPermissions(nextPermissions);
+                  setIsDirty(true);
+                }}
+              />
 
               {/* Critical Security Capabilities */}
               <div className="p-5 border-t border-slate-200 bg-slate-50/50 space-y-3">

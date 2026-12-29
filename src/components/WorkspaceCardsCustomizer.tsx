@@ -304,7 +304,7 @@ export default function WorkspaceCardsCustomizer({
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-extrabold text-slate-700">
-                  الأقسام المتاحة ({availableSections.length})
+                  الأقسام المتاحة
                 </span>
                 <span className="text-[11px] text-slate-500">
                   اضغط على القسم لعرض بطاقاته المتاحة للإضافة
@@ -481,7 +481,7 @@ export default function WorkspaceCardsCustomizer({
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-extrabold text-slate-800">
-                  البطاقات المضافة حالياً ({draftIds.length})
+                  البطاقات المضافة حالياً
                 </div>
                 <button
                   type="button"

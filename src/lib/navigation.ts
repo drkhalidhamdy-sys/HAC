@@ -96,7 +96,7 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     children: [
       { id: "quick-actions-patients", label: "إجراءات سريعة", href: "/dashboard/patients/quick-actions", description: "الاختصارات السريعة والعمليات الفورية لهذا القسم", isQuickAction: true },
       { id: "list", label: "المرضى", href: "/dashboard/patients/list", description: "قاعدة بيانات المرضى والبحث السريع" },
-      { id: "medical-file", label: "الملف الطبي (تخصصات، أشعة، تحاليل، روشتات)", href: "/dashboard/patients/medical-file", description: "ملف طبي متكامل لكل تخصص والأشعات والتحاليل والروشتات" },
+      { id: "medical-file", label: "الملف الطبي", href: "/dashboard/patients/medical-file", description: "" },
       { id: "statement", label: "كشف حساب مريض", href: "/dashboard/patients/statement", description: "حركة المدفوعات والفواتير والأرصدة لكل مريض" },
       { id: "loyalty", label: "نقاط الولاء", href: "/dashboard/patients/loyalty", description: "رصيد واستبدال نقاط الولاء للمرضى" },
       { id: "consents", label: "الموافقات والاقرارات", href: "/dashboard/patients/consents", description: "نماذج الموافقة الطبية والإقرارات الموقعة" },
@@ -419,7 +419,7 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     description: "ملف المركز، المظهر والخطوط، المستخدمون والصلاحيات، سجلات الرقابة، والطباعة",
     quickActions: [
       { label: "إدارة الموقع الإلكتروني", href: "/dashboard/settings/website" },
-      { label: "الاستيراد والتصدير والنسخ الاحتياطي", href: "/dashboard/settings/maintenance-tools" },
+      { label: "قاعدة البيانات", href: "/dashboard/settings/maintenance-tools" },
       { label: "إدارة البطاقات الحية", href: "/dashboard/settings/live-cards" },
       { label: "المظهر والألوان والخطوط", href: "/dashboard/settings/appearance" },
       { label: "تطبيق الأندرويد (APK / Google Play)", href: "/dashboard/settings/android-app" },
@@ -440,7 +440,7 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
       { id: "audit-log", label: "سجل التدقيق", href: "/dashboard/settings/audit-log", description: "تتبع جميع التعديلات والعمليات الحساسة" },
       { id: "delete-log", label: "سجل الحذف", href: "/dashboard/settings/delete-log", description: "سجل العناصر المحذوفة ومن قام بحذفها" },
       { id: "monitoring-log", label: "سجل الرقابة", href: "/dashboard/settings/monitoring-log", description: "مراقبة الدخول والنشاط العام على النظام" },
-      { id: "maintenance-tools", label: "الاستيراد والتصدير والنسخ الاحتياطي", href: "/dashboard/settings/maintenance-tools", description: "تصدير واستيراد البيانات بصيغ CSV وJSON، وإنشاء واستعادة النسخ الاحتياطية المؤمّنة" },
+      { id: "maintenance-tools", label: "قاعدة البيانات", href: "/dashboard/settings/maintenance-tools", description: "تصدير واستيراد البيانات بصيغ CSV وJSON، وإنشاء واستعادة النسخ الاحتياطية المؤمّنة" },
       { id: "data-deletion", label: "أداة حذف البيانات", href: "/dashboard/settings/data-deletion", description: "حذف وتنظيف بيانات النظام الانتقائي حسب القسم أو الفترة الزمنية مع المعاينة والتوثيق الكامل" },
       { id: "numbering-tax", label: "الترقيم والضريبة والعملة", href: "/dashboard/settings/numbering-tax", description: "بادئة الفواتير، نسبة الضريبة، والعملة الافتراضية" },
       { id: "print-templates", label: "قوالب واعدادات الطباعة", href: "/dashboard/settings/print-templates", description: "تصميم الروشتة والفاتورة الحرارية و A4" },

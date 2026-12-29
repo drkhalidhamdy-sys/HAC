@@ -179,7 +179,7 @@ export default function PatientEmrClient({
         <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 overflow-hidden">
           <div className="p-4 border-b bg-slate-50 font-bold text-sm text-slate-800 flex items-center gap-2">
             <FileText className="w-4 h-4 text-teal-600" />
-            التاريخ المرضي والكشوفات السابقة ({records.length})
+            التاريخ المرضي والكشوفات السابقة
           </div>
           {records.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-400">
@@ -216,7 +216,7 @@ export default function PatientEmrClient({
           <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
             <h3 className="font-bold text-xs text-slate-700 flex items-center gap-1.5 border-b pb-2">
               <Calendar className="w-4 h-4 text-teal-600" />
-              مواعيد المريض ({appointments.length})
+              مواعيد المريض
             </h3>
             {appointments.length === 0 ? (
               <p className="text-xs text-slate-400">لا توجد مواعيد مسجلة.</p>
@@ -233,7 +233,7 @@ export default function PatientEmrClient({
           <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
             <h3 className="font-bold text-xs text-slate-700 flex items-center gap-1.5 border-b pb-2">
               <Receipt className="w-4 h-4 text-emerald-600" />
-              فواتير المريض ({invoices.length})
+              فواتير المريض
             </h3>
             {invoices.length === 0 ? (
               <p className="text-xs text-slate-400">لا توجد فواتير مسجلة.</p>

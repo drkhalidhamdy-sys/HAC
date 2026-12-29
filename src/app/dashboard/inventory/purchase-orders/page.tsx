@@ -278,22 +278,12 @@ export default function InventoryPurchaseOrdersPage() {
           onChange={(e) => setStatusFilter(e.target.value)}
           className="min-w-[220px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs font-semibold outline-none focus:border-[#0284c7] focus:ring-2 focus:ring-[#0284c7]/15 cursor-pointer"
         >
-          <option value="ALL">الكل ({orders.length})</option>
-          <option value="PENDING">
-            بانتظار الاعتماد ({orders.filter((o) => o.status === 'PENDING').length})
-          </option>
-          <option value="APPROVED">
-            معتمد ({orders.filter((o) => o.status === 'APPROVED').length})
-          </option>
-          <option value="ORDERED">
-            تم الطلب ({orders.filter((o) => o.status === 'ORDERED').length})
-          </option>
-          <option value="RECEIVED">
-            تم الاستلام ({orders.filter((o) => o.status === 'RECEIVED').length})
-          </option>
-          <option value="REJECTED">
-            مرفوض ({orders.filter((o) => o.status === 'REJECTED').length})
-          </option>
+          <option value="ALL">الكل</option>
+          <option value="PENDING">بانتظار الاعتماد</option>
+          <option value="APPROVED">معتمد</option>
+          <option value="ORDERED">تم الطلب</option>
+          <option value="RECEIVED">تم الاستلام</option>
+          <option value="REJECTED">مرفوض</option>
         </select>
       </div>
 

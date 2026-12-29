@@ -417,7 +417,7 @@ export default function ServicesClient({
             onChange={(e) => setSelectedSpecialtyFilter(e.target.value)}
             className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 focus:outline-none focus:border-[#0284c7]"
           >
-            <option value="ALL">جميع التخصصات ({specialtiesList.length})</option>
+            <option value="ALL">جميع التخصصات</option>
             {specialtiesList.map((spec) => (
               <option key={spec.id} value={spec.id}>
                 {spec.name}

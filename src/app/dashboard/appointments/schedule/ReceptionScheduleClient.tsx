@@ -319,7 +319,7 @@ export default function ReceptionScheduleClient() {
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            جميع الموظفين ({staff.length})
+            جميع الموظفين
           </button>
         </div>
       </div>
@@ -329,7 +329,7 @@ export default function ReceptionScheduleClient() {
         <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-black text-slate-900">
-              توزيع الورديات الأسبوعي ({visibleStaff.length} موظف)
+              توزيع الورديات الأسبوعي
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               نسخة للعرض فقط — متزامنة مباشرة مع جدول الاستقبال في الموارد البشرية

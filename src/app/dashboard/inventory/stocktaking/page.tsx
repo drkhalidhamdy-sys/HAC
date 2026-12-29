@@ -325,10 +325,10 @@ export default function InventoryStocktakingPage() {
             }
             className="w-full pr-9 pl-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 outline-none focus:border-[#0284c7] cursor-pointer shadow-2xs"
           >
-            <option value="ALL">جرد كل الأصناف ({items.length})</option>
-            <option value="SHORTAGES">النواقص ({stats.outOfStock + stats.lowStock})</option>
-            <option value="EXPIRING">قريبة الانتهاء ({stats.expiringSoon})</option>
-            <option value="HISTORY">سجل تسويات الجرد ({recentAdjustments.length})</option>
+            <option value="ALL">جرد كل الأصناف</option>
+            <option value="SHORTAGES">النواقص</option>
+            <option value="EXPIRING">قريبة الانتهاء</option>
+            <option value="HISTORY">سجل تسويات الجرد</option>
           </select>
         </div>
 

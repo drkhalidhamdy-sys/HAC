@@ -1946,7 +1946,7 @@ export default function ExpensesClient({
               {/* Tree View */}
               <div className="space-y-3">
                 <h3 className="text-xs font-black text-slate-700">
-                  شجرة البنود الحالية ({mainCategories.length} بند رئيسي)
+                  شجرة البنود الحالية
                 </h3>
 
                 <div className="space-y-3">
@@ -1961,9 +1961,6 @@ export default function ExpensesClient({
                           <div className="flex items-center gap-2">
                             <span className="px-2.5 py-1 rounded-lg bg-[#dff0fc] text-[#0284c7] text-xs font-black">
                               {main.name}
-                            </span>
-                            <span className="text-[11px] font-bold text-slate-400">
-                              ({subs.length} فرعي)
                             </span>
                           </div>
 
@@ -2176,7 +2173,7 @@ export default function ExpensesClient({
               {/* Special Expenses List */}
               <div className="space-y-2.5">
                 <h3 className="text-xs font-black text-slate-700">
-                  المصروفات الخاصة المسجلة ({specialExpenses.length})
+                  المصروفات الخاصة المسجلة
                 </h3>
 
                 <div className="space-y-2.5">

@@ -469,7 +469,7 @@ export default function PatientReportsClient({
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
           <h2 className="text-sm font-bold text-slate-900">
-            كشف المرضى التفصيلي ({patientRows.length})
+            كشف المرضى التفصيلي
           </h2>
           <span className="text-xs text-slate-500">مرتب حسب إجمالي الفواتير</span>
         </div>

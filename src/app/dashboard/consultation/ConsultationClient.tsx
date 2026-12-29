@@ -205,7 +205,7 @@ export default function ConsultationClient({
 
           <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
             <div className="font-bold text-slate-800 text-sm border-b pb-2">
-              سجل الزيارات السابقة ({previousConsultations.length})
+              سجل الزيارات السابقة
             </div>
             {previousConsultations.length === 0 ? (
               <p className="text-xs text-slate-400">لا توجد زيارات سابقة مسجلة لهذا المريض.</p>

@@ -13,7 +13,12 @@ import {
   users,
 } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
-import { hasPermission } from '@/lib/permissions';
+import {
+  hasExplicitSafePermissions,
+  hasPermission,
+  hasSafePermission,
+  resolveEffectivePermissions,
+} from '@/lib/permissions';
 import { fetchSpecialExpensesContext } from '@/lib/special-expenses';
 import { checkDateLockStatus } from '@/lib/period-lock';
 import { logAudit, logDeletion } from '@/lib/security';
@@ -161,11 +166,21 @@ export async function GET(req: Request) {
       fetchSpecialExpensesContext(),
     ]);
     const expenseRows = await fetchExpensesList(categories);
+    const actorEff = resolveEffectivePermissions(
+      auth.dbUser.role,
+      auth.dbUser.permissions
+    );
+    const visibleSafes =
+      auth.dbUser.role === 'SUPER_ADMIN' || !hasExplicitSafePermissions(actorEff)
+        ? safeRows
+        : safeRows.filter((s) =>
+            hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, s.id, 'view')
+          );
 
     return NextResponse.json({
       expenses: expenseRows,
       categories,
-      safes: safeRows,
+      safes: visibleSafes,
       specialExpenses: specialCtx.specialExpenses,
       employees: specialCtx.employees,
       doctors: specialCtx.doctors,
@@ -423,6 +438,24 @@ export async function POST(req: Request) {
         const cat = await findOrCreateCategory(targetName);
         resolvedCategoryId = cat.id;
         resolvedCategoryLabel = cat.name;
+      }
+    }
+
+    if (safeId && auth.dbUser.role !== 'SUPER_ADMIN') {
+      const actorEff = resolveEffectivePermissions(
+        auth.dbUser.role,
+        auth.dbUser.permissions
+      );
+      if (hasExplicitSafePermissions(actorEff)) {
+        const canSpendFromSafe =
+          hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, safeId, 'create') ||
+          hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, safeId, 'edit');
+        if (!canSpendFromSafe) {
+          return NextResponse.json(
+            { error: 'ليس لديك صلاحية الصرف من هذه الخزنة' },
+            { status: 403 }
+          );
+        }
       }
     }
 

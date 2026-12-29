@@ -156,7 +156,7 @@ export default function DeleteLogClient({
           onChange={(e) => setEntityFilter(e.target.value)}
           className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:border-teal-500 focus:outline-none text-xs font-semibold text-slate-700"
         >
-          <option value="ALL">كل الأقسام ({items.length})</option>
+          <option value="ALL">كل الأقسام</option>
           {entities.map((ent) => (
             <option key={ent} value={ent}>
               {ent}

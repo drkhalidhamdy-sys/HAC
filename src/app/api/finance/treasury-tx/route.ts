@@ -9,7 +9,7 @@ import {
   safeTransactions,
 } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
-import { resolveEffectivePermissions } from '@/lib/permissions';
+import { hasSafePermission } from '@/lib/permissions';
 import { getTransferKindLabel, normalizeTransferKind } from '@/lib/safes';
 import { generateNextExpenseVoucherNo } from '@/lib/expense-voucher';
 import { logAudit } from '@/lib/security';
@@ -17,22 +17,6 @@ import { logAudit } from '@/lib/security';
 export async function POST(req: Request) {
   const auth = await requireApiAuth(req);
   if ('errorResponse' in auth && auth.errorResponse) return auth.errorResponse;
-
-  if (auth.dbUser.role !== 'SUPER_ADMIN') {
-    const eff = resolveEffectivePermissions(
-      auth.dbUser.role,
-      auth.dbUser.permissions
-    );
-    const canOperate =
-      Boolean(eff.subModules['invoices:safes']?.create) ||
-      Boolean(eff.subModules['invoices:safes']?.edit);
-    if (!canOperate) {
-      return NextResponse.json(
-        { error: 'ليس لديك صلاحية تسجيل حركات على الخزائن' },
-        { status: 403 }
-      );
-    }
-  }
 
   try {
     const body = await req.json();
@@ -49,6 +33,16 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: 'يرجى تحديد الخزنة وإدخال مبلغ صحيح أكبر من الصفر' },
         { status: 400 }
+      );
+    }
+
+    const canOperateOnSourceSafe =
+      hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, safeId, 'create') ||
+      hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, safeId, 'edit');
+    if (!canOperateOnSourceSafe) {
+      return NextResponse.json(
+        { error: 'ليس لديك صلاحية تنفيذ عمليات على هذه الخزنة' },
+        { status: 403 }
       );
     }
 
@@ -70,6 +64,13 @@ export async function POST(req: Request) {
         return NextResponse.json(
           { error: 'يرجى اختيار خزنة مستلمة مختلفة عن الخزنة المحول منها' },
           { status: 400 }
+        );
+      }
+
+      if (!hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, targetSafeId, 'view')) {
+        return NextResponse.json(
+          { error: 'ليس لديك صلاحية التحويل إلى الخزنة المستلمة المحددة' },
+          { status: 403 }
         );
       }
 
@@ -311,22 +312,6 @@ export async function PATCH(req: Request) {
   const auth = await requireApiAuth(req);
   if ('errorResponse' in auth && auth.errorResponse) return auth.errorResponse;
 
-  if (auth.dbUser.role !== 'SUPER_ADMIN') {
-    const eff = resolveEffectivePermissions(
-      auth.dbUser.role,
-      auth.dbUser.permissions
-    );
-    const canOperate =
-      Boolean(eff.subModules['invoices:safes']?.edit) ||
-      Boolean(eff.subModules['invoices:safes']?.create);
-    if (!canOperate) {
-      return NextResponse.json(
-        { error: 'ليس لديك صلاحية تأكيد تسجيل حركات الخزنة' },
-        { status: 403 }
-      );
-    }
-  }
-
   try {
     const body = await req.json();
     const transactionId =
@@ -358,6 +343,16 @@ export async function PATCH(req: Request) {
       return NextResponse.json(
         { error: 'حركة الخزنة غير موجودة' },
         { status: 404 }
+      );
+    }
+
+    const canEditTargetSafe =
+      hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, existing.safeId, 'edit') ||
+      hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, existing.safeId, 'create');
+    if (!canEditTargetSafe) {
+      return NextResponse.json(
+        { error: 'ليس لديك صلاحية تأكيد تسجيل حركات هذه الخزنة' },
+        { status: 403 }
       );
     }
 

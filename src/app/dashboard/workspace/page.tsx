@@ -714,7 +714,7 @@ export default function WorkspaceHubPage() {
             <div>
               <h2 className="font-black text-amber-950 text-base flex items-center gap-2">
                 <UserCheck className="w-5 h-5 text-amber-700" />
-                مهام بانتظار تأكيدك كمدير مباشر ({pendingManagerConfirmations.length})
+                مهام بانتظار تأكيدك كمدير مباشر
               </h2>
               <p className="text-xs text-amber-800 mt-0.5">
                 مهام تلقائية لتأكيد تنفيذ الموظفين للمهام المسندة إليهم

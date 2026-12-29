@@ -317,7 +317,7 @@ export default function GovernmentLicensesPage() {
                 }`}
               >
                 <Building2 className="w-3.5 h-3.5" />
-                تراخيص المنشأة ({licenses.length})
+                تراخيص المنشأة
               </button>
               <button
                 type="button"
@@ -329,7 +329,7 @@ export default function GovernmentLicensesPage() {
                 }`}
               >
                 <Stethoscope className="w-3.5 h-3.5" />
-                تراخيص الأطباء ({doctorLicenses.length})
+                تراخيص الأطباء
               </button>
             </div>
 

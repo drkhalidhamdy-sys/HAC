@@ -31,10 +31,31 @@ export interface PublicEmployeeOption {
   matchScore: number;
 }
 
+export type LoginMethodMode = 'GOOGLE_ONLY' | 'LOCAL_ONLY' | 'BOTH';
+
+export const VALID_LOGIN_METHODS = new Set<LoginMethodMode>([
+  'GOOGLE_ONLY',
+  'LOCAL_ONLY',
+  'BOTH',
+]);
+
+export function isValidLoginMethod(value: unknown): value is LoginMethodMode {
+  return typeof value === 'string' && VALID_LOGIN_METHODS.has(value as LoginMethodMode);
+}
+
+export function sanitizeLoginMethod(value: unknown): LoginMethodMode {
+  if (isValidLoginMethod(value)) return value;
+  return process.env.NEXT_PUBLIC_LOCAL_ONLY === 'true' ? 'LOCAL_ONLY' : 'BOTH';
+}
+
 interface OnboardingState {
   requireNewUserApproval: boolean;
+  loginMethod: LoginMethodMode;
   pendingRequests: PendingUserAccessRequest[];
 }
+
+const LOGIN_METHOD_CACHE_TTL_MS = 5_000;
+let cachedLoginMethod: { value: LoginMethodMode; expiresAt: number } | null = null;
 
 function asRecord(val: unknown): Record<string, unknown> {
   if (val && typeof val === 'object' && !Array.isArray(val)) {
@@ -130,11 +151,54 @@ export async function getOnboardingState(): Promise<OnboardingState> {
   const { bag } = await readSettingsBag();
   const cfg = asRecord(bag.userOnboardingConfig);
   const requireNewUserApproval = cfg.requireNewUserApproval === true;
+  const loginMethod = sanitizeLoginMethod(cfg.loginMethod);
+  cachedLoginMethod = {
+    value: loginMethod,
+    expiresAt: Date.now() + LOGIN_METHOD_CACHE_TTL_MS,
+  };
   const pendingRequests = sanitizePendingRequests(bag.pendingUserAccessRequests);
   return {
     requireNewUserApproval,
+    loginMethod,
     pendingRequests,
   };
+}
+
+export async function getLoginMethodPolicy(): Promise<LoginMethodMode> {
+  const now = Date.now();
+  if (cachedLoginMethod && cachedLoginMethod.expiresAt > now) {
+    return cachedLoginMethod.value;
+  }
+  const { bag } = await readSettingsBag();
+  const cfg = asRecord(bag.userOnboardingConfig);
+  const loginMethod = sanitizeLoginMethod(cfg.loginMethod);
+  cachedLoginMethod = {
+    value: loginMethod,
+    expiresAt: now + LOGIN_METHOD_CACHE_TTL_MS,
+  };
+  return loginMethod;
+}
+
+export async function setLoginMethodPolicy(
+  mode: LoginMethodMode
+): Promise<LoginMethodMode> {
+  const normalized = sanitizeLoginMethod(mode);
+  const { exists, bag } = await readSettingsBag();
+  const cfg = asRecord(bag.userOnboardingConfig);
+  const nextBag: Record<string, unknown> = {
+    ...bag,
+    userOnboardingConfig: {
+      ...cfg,
+      loginMethod: normalized,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+  await writeSettingsBag(exists, nextBag);
+  cachedLoginMethod = {
+    value: normalized,
+    expiresAt: Date.now() + LOGIN_METHOD_CACHE_TTL_MS,
+  };
+  return normalized;
 }
 
 export async function setRequireNewUserApproval(enabled: boolean): Promise<boolean> {

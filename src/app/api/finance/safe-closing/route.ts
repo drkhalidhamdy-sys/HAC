@@ -4,7 +4,12 @@ import { revalidatePath } from 'next/cache';
 import { db } from '@/db/index.ts';
 import { safeClosings, safes, safeTransactions, users } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
-import { hasPermission } from '@/lib/permissions';
+import {
+  hasExplicitSafePermissions,
+  hasPermission,
+  hasSafePermission,
+  resolveEffectivePermissions,
+} from '@/lib/permissions';
 import { logAudit } from '@/lib/security';
 
 export async function GET(req: Request) {
@@ -29,6 +34,10 @@ export async function GET(req: Request) {
       db.select({ id: users.id, fullName: users.fullName }).from(users),
     ]);
 
+    const allowedSafeRows = safeRows.filter((s) =>
+      hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, s.id, 'view')
+    );
+    const allowedSafeIds = new Set(allowedSafeRows.map((s) => s.id));
     const safeMap = new Map(safeRows.map((s) => [s.id, s.name]));
     const userMap = new Map(userRows.map((u) => [u.id, u.fullName]));
 
@@ -36,6 +45,7 @@ export async function GET(req: Request) {
     const dailyBySafe = new Map<string, { income: number; expense: number; count: number }>();
 
     for (const tx of txRows) {
+      if (!allowedSafeIds.has(tx.safeId)) continue;
       const txDay = tx.createdAt ? new Date(tx.createdAt).toISOString().slice(0, 10) : '';
       if (txDay !== todayStr) continue;
       const entry = dailyBySafe.get(tx.safeId) ?? { income: 0, expense: 0, count: 0 };
@@ -49,14 +59,16 @@ export async function GET(req: Request) {
       dailyBySafe.set(tx.safeId, entry);
     }
 
+    const filteredClosings = closingRows.filter((c) => allowedSafeIds.has(c.safeId));
+
     const closedTodaySafeIds = new Set(
-      closingRows
+      filteredClosings
         .filter((c) => c.closingDate && new Date(c.closingDate).toISOString().slice(0, 10) === todayStr && c.isClosed)
         .map((c) => c.safeId)
     );
 
     return NextResponse.json({
-      safes: safeRows.map((s) => {
+      safes: allowedSafeRows.map((s) => {
         const todayStats = dailyBySafe.get(s.id) ?? { income: 0, expense: 0, count: 0 };
         return {
           ...s,
@@ -66,7 +78,7 @@ export async function GET(req: Request) {
           isClosedToday: closedTodaySafeIds.has(s.id),
         };
       }),
-      closings: closingRows.map((c) => ({
+      closings: filteredClosings.map((c) => ({
         ...c,
         safeName: safeMap.get(c.safeId) || 'خزينة',
         closedByName: userMap.get(c.closedById) || 'مستخدم',
@@ -81,17 +93,6 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const auth = await requireApiAuth(req);
   if ('errorResponse' in auth && auth.errorResponse) return auth.errorResponse;
-
-  const canClose =
-    hasPermission(auth.dbUser.role, auth.dbUser.permissions, 'invoices', 'closing', 'create') ||
-    hasPermission(auth.dbUser.role, auth.dbUser.permissions, 'invoices', 'closing', 'edit') ||
-    hasPermission(auth.dbUser.role, auth.dbUser.permissions, 'invoices', 'safes', 'edit');
-  if (!canClose) {
-    return NextResponse.json(
-      { error: 'ليس لديك صلاحية جرد وإقفال الخزائن' },
-      { status: 403 }
-    );
-  }
 
   try {
     const { safeId, closingDate, actualBalance } = await req.json();
@@ -109,6 +110,26 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: 'بيانات الجرد والإقفال غير صالحة' },
         { status: 400 }
+      );
+    }
+
+    const actorEff = resolveEffectivePermissions(
+      auth.dbUser.role,
+      auth.dbUser.permissions
+    );
+    const hasExplicitSafes = hasExplicitSafePermissions(actorEff);
+    const canCloseThisSafe = hasExplicitSafes
+      ? hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, safeId, 'create') ||
+        hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, safeId, 'edit')
+      : hasPermission(auth.dbUser.role, auth.dbUser.permissions, 'invoices', 'closing', 'create') ||
+        hasPermission(auth.dbUser.role, auth.dbUser.permissions, 'invoices', 'closing', 'edit') ||
+        hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, safeId, 'create') ||
+        hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, safeId, 'edit');
+
+    if (!canCloseThisSafe) {
+      return NextResponse.json(
+        { error: 'ليس لديك صلاحية جرد وإقفال هذه الخزنة' },
+        { status: 403 }
       );
     }
 

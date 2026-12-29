@@ -813,7 +813,7 @@ export default function ClinicWebsiteClient({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  جميع التخصصات ({services.length})
+                  جميع التخصصات
                 </button>
                 {specialties.slice(0, 6).map((spec) => (
                   <button

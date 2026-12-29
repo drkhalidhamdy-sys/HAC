@@ -484,7 +484,7 @@ export default function AppointmentsClient({
               onChange={(e) => setStatusFilter(e.target.value)}
               className="bg-white border border-slate-200/90 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-700 shadow-2xs focus:outline-none focus:border-[#0284c7] min-w-[150px] cursor-pointer"
             >
-              <option value="ALL">كل الحالات ({appointmentsList.length})</option>
+              <option value="ALL">كل الحالات</option>
               {STATUS_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}

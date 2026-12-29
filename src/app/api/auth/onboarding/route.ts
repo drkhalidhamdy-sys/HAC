@@ -19,6 +19,7 @@ import { validateNewUserRegistrationPayload } from '@/lib/registration-validatio
 import { extractSafeAvatarUrl } from '@/lib/user-avatar';
 import { logAudit } from '@/lib/security';
 import {
+  getLoginMethodPolicy,
   getOnboardingState,
   linkGoogleUserToEmployee,
   upsertPendingAccessRequest,
@@ -26,6 +27,19 @@ import {
 
 export async function POST(req: Request) {
   try {
+    const loginMethod = await getLoginMethodPolicy();
+    if (loginMethod === 'LOCAL_ONLY') {
+      return NextResponse.json(
+        {
+          error:
+            'تسجيل الدخول عبر Google معطّل حالياً من إعدادات النظام. يرجى استخدام الحساب المحلي.',
+          loginMethodBlocked: true,
+          loginMethod,
+        },
+        { status: 403 }
+      );
+    }
+
     const verified = await verifyFirebaseTokenOnly(req);
     if ('errorResponse' in verified && verified.errorResponse) {
       return verified.errorResponse;
@@ -154,7 +168,6 @@ export async function POST(req: Request) {
       revalidatePath('/dashboard/settings/users-roles');
       revalidatePath('/dashboard/hr/employees');
 
-      const token = signLocalSessionToken(created.id);
       const res = NextResponse.json(
         {
           user: {
@@ -174,10 +187,13 @@ export async function POST(req: Request) {
         },
         { status: 201 }
       );
-      res.headers.set(
-        'Set-Cookie',
-        buildLocalSessionCookieHeader(token, shouldUseSecureCookie(req))
-      );
+      if (loginMethod !== 'GOOGLE_ONLY') {
+        const token = signLocalSessionToken(created.id);
+        res.headers.set(
+          'Set-Cookie',
+          buildLocalSessionCookieHeader(token, shouldUseSecureCookie(req))
+        );
+      }
       return res;
     }
 

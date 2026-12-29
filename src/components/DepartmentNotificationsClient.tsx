@@ -486,7 +486,7 @@ export default function DepartmentNotificationsClient({
       {/* Notifications Feed */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between text-xs font-bold text-slate-600">
-          <span>قائمة الإشعارات ({filteredItems.length})</span>
+          <span>قائمة الإشعارات</span>
           <span>مرتبة حسب الأولوية والأحدث</span>
         </div>
 

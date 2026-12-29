@@ -687,8 +687,7 @@ export default function DashboardClient() {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className="text-xs font-black text-slate-700">
-                      مربعات التقارير والرسوم البيانية المتاحة لك (
-                      {filteredAvailableWidgets.length})
+                      مربعات التقارير والرسوم البيانية المتاحة لك
                     </h3>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -868,7 +867,7 @@ export default function DashboardClient() {
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-black shadow-sm transition cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                إضافة بطاقات من أقسامي المتاحة ({totalPermittedCount})
+                إضافة بطاقات من أقسامي المتاحة
               </button>
             </div>
           )}

@@ -409,7 +409,7 @@ export default function RoomsClient({
             onChange={(e) => setFloorFilter(e.target.value)}
             className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 focus:outline-none focus:border-[#0284c7]"
           >
-            <option value="ALL">جميع الأدوار ({rooms.length})</option>
+            <option value="ALL">جميع الأدوار</option>
             {floors.map((f) => (
               <option key={f} value={f}>
                 {f}
@@ -476,9 +476,6 @@ export default function RoomsClient({
                 <div className="flex items-center gap-2">
                   <Layers className="w-4 h-4 text-[#0284c7]" />
                   <h2 className="text-sm font-black text-slate-800">{floorName}</h2>
-                  <span className="text-xs font-semibold text-slate-500">
-                    ({floorRooms.length} غرفة)
-                  </span>
                 </div>
               </div>
 

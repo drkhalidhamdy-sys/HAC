@@ -751,10 +751,10 @@ export default function PeriodLockClient() {
             className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-black text-slate-800 focus:outline-none focus:border-[#0284c7]"
           >
             <option value="REQUESTS">
-              طلبات الأثر الرجعي والاعتماد المزدوج ({counts.total})
+              طلبات الأثر الرجعي والاعتماد المزدوج
             </option>
             <option value="AUDIT">
-              التقرير الرقابي لحركات الأثر الرجعي ومحاولات التعديل ({auditTrail.length})
+              التقرير الرقابي لحركات الأثر الرجعي ومحاولات التعديل
             </option>
           </select>
 
@@ -764,10 +764,10 @@ export default function PeriodLockClient() {
               onChange={(e) => setStatusFilter(e.target.value as any)}
               className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 focus:outline-none focus:border-[#0284c7]"
             >
-              <option value="ALL">جميع الحالات ({counts.total})</option>
-              <option value="PENDING">بانتظار الاعتماد ({counts.pending})</option>
-              <option value="APPROVED">معتمدة ومنفذة ({counts.approved})</option>
-              <option value="REJECTED">مرفوضة ({counts.rejected})</option>
+              <option value="ALL">جميع الحالات</option>
+              <option value="PENDING">بانتظار الاعتماد</option>
+              <option value="APPROVED">معتمدة ومنفذة</option>
+              <option value="REJECTED">مرفوضة</option>
             </select>
           )}
         </div>

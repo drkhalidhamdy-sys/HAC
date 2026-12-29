@@ -917,7 +917,7 @@ export default function SmartPricerClient({
           <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
             <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-sm font-black text-slate-900">
-                قائمة الخدمات الحالية ({filteredServices.length})
+                قائمة الخدمات الحالية
               </h3>
               <div className="relative min-w-[220px]">
                 <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />

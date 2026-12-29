@@ -238,9 +238,6 @@ export default function LiveCardsSettingsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2 text-sm font-black text-slate-900">
             <span>البطاقات الحية المفعّلة في مساحتي</span>
-            <span className="text-xs font-mono tabular-nums font-bold text-slate-500">
-              ({selectedCardIds.length})
-            </span>
           </div>
 
           <button

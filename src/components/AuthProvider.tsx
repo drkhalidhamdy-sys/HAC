@@ -127,6 +127,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   // Local LAN Login, Registration & Bootstrap State
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [bootstrapRequired, setBootstrapRequired] = useState(false);
+  const [loginMethod, setLoginMethod] = useState<'GOOGLE_ONLY' | 'LOCAL_ONLY' | 'BOTH'>('BOTH');
   const [localOnlyMode, setLocalOnlyMode] = useState(false);
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -196,7 +197,16 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       const res = await fetch('/api/auth/local', { cache: 'no-store' });
       const data = await res.json().catch(() => ({}));
       setBootstrapRequired(Boolean(data?.bootstrapRequired));
-      setLocalOnlyMode(Boolean(data?.localOnlyMode));
+      const fetchedMethod =
+        data?.loginMethod === 'GOOGLE_ONLY' ||
+        data?.loginMethod === 'LOCAL_ONLY' ||
+        data?.loginMethod === 'BOTH'
+          ? data.loginMethod
+          : data?.localOnlyMode
+            ? 'LOCAL_ONLY'
+            : 'BOTH';
+      setLoginMethod(fetchedMethod);
+      setLocalOnlyMode(fetchedMethod === 'LOCAL_ONLY');
       if (res.ok && data?.authenticated && data?.user) {
         applyLocalUser(data.user as AppDbUser);
         lastSyncAtRef.current = Date.now();
@@ -230,10 +240,28 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       });
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
+        if (errJson?.loginMethodBlocked) {
+          setLoginMethod('LOCAL_ONLY');
+          setLocalOnlyMode(true);
+          await signOut(auth).catch(() => {});
+          clearWorkspaceAccessToken();
+          setIdToken(null);
+          setUser(null);
+          setDbUser(null);
+          setOnboarding(null);
+        }
         setAuthError(errJson.error || 'تعذر مزامنة بيانات الحساب مع قاعدة البيانات');
         return;
       }
       const data = await res.json().catch(() => ({}));
+      if (
+        data?.loginMethod === 'GOOGLE_ONLY' ||
+        data?.loginMethod === 'LOCAL_ONLY' ||
+        data?.loginMethod === 'BOTH'
+      ) {
+        setLoginMethod(data.loginMethod);
+        setLocalOnlyMode(data.loginMethod === 'LOCAL_ONLY');
+      }
       if (data?.user) {
         const nextUserJson = JSON.stringify(data.user);
         setDbUser((prev) =>
@@ -367,6 +395,10 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
 
   const handleLocalLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loginMethod === 'GOOGLE_ONLY') {
+      setAuthError('تسجيل الدخول بالحساب المحلي معطّل حالياً من إعدادات النظام. يرجى تسجيل الدخول عبر Google.');
+      return;
+    }
     setAuthError('');
     setLocalBusy(true);
     try {
@@ -381,6 +413,10 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (data?.loginMethodBlocked && data?.loginMethod === 'GOOGLE_ONLY') {
+          setLoginMethod('GOOGLE_ONLY');
+          setLocalOnlyMode(false);
+        }
         setAuthError(data.error || 'تعذر تسجيل الدخول المحلي');
         return;
       }
@@ -434,6 +470,10 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
 
   const handleLocalRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loginMethod === 'GOOGLE_ONLY') {
+      setAuthError('التسجيل بالحساب المحلي معطّل حالياً من إعدادات النظام. يرجى تسجيل الدخول عبر Google.');
+      return;
+    }
     setAuthError('');
 
     const validation = validateNewUserRegistrationPayload({
@@ -466,6 +506,10 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (data?.loginMethodBlocked && data?.loginMethod === 'GOOGLE_ONLY') {
+          setLoginMethod('GOOGLE_ONLY');
+          setLocalOnlyMode(false);
+        }
         setAuthError(data.error || 'تعذر إنشاء الحساب الجديد');
         return;
       }
@@ -551,6 +595,10 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   };
 
   const signInWithGoogle = useCallback(async () => {
+    if (loginMethod === 'LOCAL_ONLY') {
+      setAuthError('تسجيل الدخول عبر Google معطّل حالياً من إعدادات النظام. يرجى استخدام الحساب المحلي.');
+      return;
+    }
     setAuthError('');
     try {
       const result = await signInWithPopup(auth, googleAuthProvider);
@@ -563,14 +611,23 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       if (code === 'auth/popup-blocked') {
         setAuthError('المتصفح منع نافذة تسجيل الدخول المنبثقة. يرجى السماح بالنوافذ المنبثقة ثم المحاولة مجدداً.');
       } else if (code === 'auth/unauthorized-domain') {
-        setAuthError('هذا النطاق أو عنوان الشبكة الداخلية غير مصرح له في Google Auth — يمكنك استخدام الدخول المحلي أعلاه مباشرة.');
+        setAuthError(
+          loginMethod === 'GOOGLE_ONLY'
+            ? 'هذا النطاق أو عنوان الشبكة الداخلية غير مصرح له في Google Auth.'
+            : 'هذا النطاق أو عنوان الشبكة الداخلية غير مصرح له في Google Auth — يمكنك استخدام الدخول المحلي أعلاه مباشرة.'
+        );
       } else if (code === 'auth/popup-closed-by-user') {
         setAuthError('تم إغلاق نافذة تسجيل الدخول قبل إتمام العملية.');
       } else {
-        setAuthError(err?.message || 'تعذر تسجيل الدخول عبر Google — يمكنك استخدام الدخول المحلي.');
+        setAuthError(
+          err?.message ||
+            (loginMethod === 'GOOGLE_ONLY'
+              ? 'تعذر تسجيل الدخول عبر Google.'
+              : 'تعذر تسجيل الدخول عبر Google — يمكنك استخدام الدخول المحلي.')
+        );
       }
     }
-  }, []);
+  }, [loginMethod]);
 
   const signOutUser = useCallback(async () => {
     try {
@@ -601,7 +658,9 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     setRegPassword('');
     setRegConfirm('');
     lastSyncAtRef.current = 0;
-  }, []);
+    // Refresh login method policy so login screen immediately reflects latest admin settings
+    await checkLocalSession(true);
+  }, [checkLocalSession]);
 
   const handleSelfLinkEmployee = async () => {
     if (!auth.currentUser || !selectedEmployeeId) return;
@@ -731,7 +790,11 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
             <p className="text-xs text-slate-500">
               {bootstrapRequired
                 ? 'إعداد السيرفر المحلي لأول مرة — أنشئ حساب مدير النظام العام'
-                : 'سجّل الدخول بحسابك المحلي على الشبكة الداخلية أو عبر Google'}
+                : loginMethod === 'GOOGLE_ONLY'
+                  ? 'سجّل الدخول باستخدام حساب Google الخاص بك'
+                  : loginMethod === 'LOCAL_ONLY'
+                    ? 'سجّل الدخول بحسابك المحلي على النظام'
+                    : 'سجّل الدخول بحسابك المحلي على الشبكة الداخلية أو عبر Google'}
             </p>
           </div>
 
@@ -819,6 +882,17 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
                 {localBusy ? 'جاري إنشاء الحساب...' : 'إنشاء حساب المدير وبدء التشغيل'}
               </button>
             </form>
+          ) : loginMethod === 'GOOGLE_ONLY' ? (
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={signInWithGoogle}
+                className="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition cursor-pointer"
+              >
+                <LogIn className="w-4 h-4" />
+                تسجيل الدخول باستخدام Google
+              </button>
+            </div>
           ) : (
             <>
               <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
@@ -895,7 +969,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
                     </button>
                   </form>
 
-                  {!localOnlyMode && (
+                  {!localOnlyMode && loginMethod === 'BOTH' && (
                     <>
                       <div className="relative flex items-center py-1">
                         <div className="flex-grow border-t border-slate-200" />

@@ -944,7 +944,7 @@ function TreasuryReportContent() {
               <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-black text-slate-900">
-                    ملخص الخزائن المشمولة بالتقرير ({data.includedSafes.length})
+                    ملخص الخزائن المشمولة بالتقرير
                   </h3>
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     اضغط على أي خزينة لعرض تقريرها التفصيلي المستقل
@@ -1042,7 +1042,7 @@ function TreasuryReportContent() {
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
                   }`}
                 >
-                  كشف الحركات التفصيلي ({visibleTransactions.length})
+                  كشف الحركات التفصيلي
                 </button>
                 <button
                   type="button"
@@ -1054,12 +1054,12 @@ function TreasuryReportContent() {
                   }`}
                 >
                   <Lock className="w-3.5 h-3.5" />
-                  سجل الجرد والإقفال ({data.closings.length})
+                  سجل الجرد والإقفال
                 </button>
               </div>
 
               <h3 className="hidden print:block text-sm font-black text-slate-900">
-                كشف الحركات التفصيلي ({visibleTransactions.length})
+                كشف الحركات التفصيلي
               </h3>
 
               {activeTab === 'LEDGER' && (

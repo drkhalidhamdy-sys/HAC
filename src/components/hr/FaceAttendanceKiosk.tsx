@@ -768,7 +768,7 @@ export default function FaceAttendanceKiosk({
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
               <h3 className="text-xs font-black text-slate-900">
-                آخر حركات بصمة الوجه في هذه الجلسة ({sessionPunches.length})
+                آخر حركات بصمة الوجه في هذه الجلسة
               </h3>
               <span className="text-[11px] text-slate-400">مع لقطة تحقق</span>
             </div>

@@ -9,9 +9,14 @@ import {
   safeClosings,
   safes,
   safeTransactions,
+  users,
 } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
-import { resolveEffectivePermissions } from '@/lib/permissions';
+import {
+  hasExplicitSafePermissions,
+  hasSafePermission,
+  resolveEffectivePermissions,
+} from '@/lib/permissions';
 import { normalizeSafeType } from '@/lib/safes';
 import { logAudit, logDeletion } from '@/lib/security';
 
@@ -29,6 +34,7 @@ function revalidateSafePaths(safeId?: string) {
   if (safeId) {
     revalidatePath(`/dashboard/treasury/${safeId}`);
   }
+  revalidatePath('/dashboard/settings/users-roles');
   revalidatePath('/dashboard/invoices');
   revalidatePath('/dashboard/invoices/list');
   revalidatePath('/dashboard/invoices/expenses');
@@ -54,7 +60,11 @@ export async function GET(req: Request) {
       .from(safes)
       .orderBy(asc(safes.createdAt), asc(safes.name));
 
-    return NextResponse.json({ safes: rows });
+    const visibleRows = rows.filter((s) =>
+      hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, s.id, 'view')
+    );
+
+    return NextResponse.json({ safes: visibleRows });
   } catch (error) {
     console.error('GET /api/finance/safes error:', error);
     return NextResponse.json(
@@ -149,6 +159,27 @@ export async function POST(req: Request) {
       return newSafe;
     });
 
+    // If a non-SUPER_ADMIN creator already uses explicit per-safe permissions, grant them access to the safe they just created
+    if (auth.dbUser.role !== 'SUPER_ADMIN') {
+      const actorEff = resolveEffectivePermissions(
+        auth.dbUser.role,
+        auth.dbUser.permissions
+      );
+      if (hasExplicitSafePermissions(actorEff)) {
+        const nextPermissions = {
+          ...actorEff,
+          safes: {
+            ...(actorEff.safes || {}),
+            [created.id]: { view: true, create: true, edit: true, delete: true },
+          },
+        };
+        await db
+          .update(users)
+          .set({ permissions: nextPermissions, updatedAt: new Date() })
+          .where(eq(users.id, auth.dbUser.id));
+      }
+    }
+
     await logAudit({
       userId: auth.dbUser.id,
       action: 'CREATE_SAFE',
@@ -173,18 +204,18 @@ export async function PATCH(req: Request) {
   const auth = await requireApiAuth(req);
   if ('errorResponse' in auth && auth.errorResponse) return auth.errorResponse;
 
-  if (!checkSafePermission(auth.dbUser, 'edit')) {
-    return NextResponse.json(
-      { error: 'ليس لديك صلاحية تعديل إعدادات الخزائن' },
-      { status: 403 }
-    );
-  }
-
   try {
     const body = await req.json();
     const id = typeof body?.id === 'string' ? body.id.trim() : '';
     if (!id) {
       return NextResponse.json({ error: 'معرف الخزنة مطلوب' }, { status: 400 });
+    }
+
+    if (!hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, id, 'edit')) {
+      return NextResponse.json(
+        { error: 'ليس لديك صلاحية تعديل هذه الخزنة' },
+        { status: 403 }
+      );
     }
 
     const [existing] = await db
@@ -280,18 +311,18 @@ export async function DELETE(req: Request) {
   const auth = await requireApiAuth(req);
   if ('errorResponse' in auth && auth.errorResponse) return auth.errorResponse;
 
-  if (!checkSafePermission(auth.dbUser, 'delete')) {
-    return NextResponse.json(
-      { error: 'ليس لديك صلاحية حذف الخزائن' },
-      { status: 403 }
-    );
-  }
-
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id')?.trim();
     if (!id) {
       return NextResponse.json({ error: 'معرف الخزنة مطلوب' }, { status: 400 });
+    }
+
+    if (!hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, id, 'delete')) {
+      return NextResponse.json(
+        { error: 'ليس لديك صلاحية حذف هذه الخزنة' },
+        { status: 403 }
+      );
     }
 
     const [existing] = await db

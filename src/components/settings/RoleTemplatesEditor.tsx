@@ -31,6 +31,10 @@ import {
   X,
 } from 'lucide-react';
 
+import SafePermissionsPanel, {
+  type SafePermissionOption,
+} from '@/components/settings/SafePermissionsPanel';
+
 export interface RoleTemplateDto {
   role: string;
   permissions: UserPermissions;
@@ -41,6 +45,7 @@ export interface RoleTemplateDto {
 
 interface RoleTemplatesEditorProps {
   roleTemplates: Record<string, RoleTemplateDto>;
+  safes?: SafePermissionOption[];
   canEdit: boolean;
   onSaved: (payload: {
     roleTemplates: Record<string, RoleTemplateDto>;
@@ -98,6 +103,7 @@ function syncParentFromChildren(
 
 export default function RoleTemplatesEditor({
   roleTemplates,
+  safes = [],
   canEdit,
   onSaved,
   onError,
@@ -473,7 +479,7 @@ export default function RoleTemplatesEditor({
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
               <Layers className="w-4 h-4 text-[#0284c7]" />
-              الأدوار الوظيفية ({EDITABLE_ROLES.length})
+              الأدوار الوظيفية
             </h2>
             <span className="text-[11px] font-semibold text-slate-400">اختر دوراً للتعديل</span>
           </div>
@@ -932,6 +938,18 @@ export default function RoleTemplatesEditor({
             </tbody>
           </table>
         </div>
+
+        {/* Per-Safe Permissions for Role */}
+        <SafePermissionsPanel
+          safes={safes}
+          permissions={draft}
+          locked={!canEdit}
+          title="صلاحيات الخزائن للدور (لكل خزنة على حدة)"
+          onChange={(nextPermissions) => {
+            setDraft(nextPermissions);
+            setIsDirty(true);
+          }}
+        />
 
         {/* Critical Capabilities */}
         <div className="p-5 bg-slate-50/70 border-t border-slate-200 space-y-3">

@@ -372,7 +372,7 @@ export default function QuickActionsManagerClient({
           <div className="flex items-center justify-between px-2 py-1">
             <div className="flex items-center gap-2 text-slate-800 font-black text-sm">
               <Layers className="w-4 h-4 text-[#0284c7]" />
-              <span>أقسام النظام ({configurableModules.length})</span>
+              <span>أقسام النظام</span>
             </div>
             {loading && (
               <span className="text-[11px] font-bold text-slate-400">
@@ -621,7 +621,7 @@ export default function QuickActionsManagerClient({
           <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-slate-900">
-                الإجراءات السريعة الحالية ({activeActions.length})
+                الإجراءات السريعة الحالية
               </h3>
               <span className="text-xs text-slate-500 font-medium">
                 تظهر هذه الأزرار في صفحة &quot;إجراءات سريعة&quot; الخاصة بالقسم

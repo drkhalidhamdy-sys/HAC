@@ -364,7 +364,7 @@ export default function AnnouncementsPage() {
       {/* Published Announcements Feed */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
         <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between text-xs font-bold text-slate-600">
-          <span>سجل التعميمات المنشورة ({items.length})</span>
+          <span>سجل التعميمات المنشورة</span>
           <span>متزامن مع نظام الإشعارات</span>
         </div>
 

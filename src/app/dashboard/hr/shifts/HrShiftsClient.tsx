@@ -652,7 +652,7 @@ export default function HrShiftsClient({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                موظفو القسم ({departmentStaffCandidates.length})
+                موظفو القسم
               </button>
               <button
                 type="button"
@@ -663,7 +663,7 @@ export default function HrShiftsClient({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                جميع موظفي المركز ({staff.length})
+                جميع موظفي المركز
               </button>
             </div>
           </div>
@@ -673,7 +673,7 @@ export default function HrShiftsClient({
             <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-black text-slate-900">
-                  توزيع الورديات الأسبوعي — {activeDepartment.name} ({visibleStaff.length} موظف)
+                  توزيع الورديات الأسبوعي — {activeDepartment.name}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5 print:hidden">
                   اضغط على أي خانة في الجدول لتعيين أو تعديل وردية الموظف في ذلك اليوم

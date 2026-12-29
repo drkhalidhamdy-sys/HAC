@@ -407,7 +407,7 @@ export default async function MonitoringLogPage() {
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
         <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-2">
           <span className="font-bold text-slate-800 text-sm">
-            آخر الحركات المسجلة على النظام ({recentAudit.length})
+            آخر الحركات المسجلة على النظام
           </span>
           <Link
             href="/dashboard/settings/audit-log"

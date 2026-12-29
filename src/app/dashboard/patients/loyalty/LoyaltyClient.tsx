@@ -466,7 +466,7 @@ export default function LoyaltyClient({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              أرصدة المرضى ({filteredPatients.length})
+              أرصدة المرضى
             </button>
             <button
               type="button"
@@ -477,7 +477,7 @@ export default function LoyaltyClient({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              سجل الحركات والاستبدال ({filteredTransactions.length})
+              سجل الحركات والاستبدال
             </button>
           </div>
 

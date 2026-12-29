@@ -672,12 +672,9 @@ export default function DataDeletionClient() {
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
-            جميع الأقسام ({DATA_DELETION_CATEGORIES.length})
+            جميع الأقسام
           </button>
           {DELETION_GROUPS.map((group) => {
-            const groupCount = DATA_DELETION_CATEGORIES.filter(
-              (c) => c.group === group.id
-            ).reduce((sum, c) => sum + (data.categories[c.id]?.count || 0), 0);
             const selectedInGroup = DATA_DELETION_CATEGORIES.filter(
               (c) => c.group === group.id && selectedSet.has(c.id)
             ).length;
@@ -693,9 +690,6 @@ export default function DataDeletionClient() {
                 }`}
               >
                 <span>{group.label}</span>
-                <span className="opacity-80 tabular-nums">
-                  ({groupCount.toLocaleString('en-US')})
-                </span>
                 {selectedInGroup > 0 && (
                   <span className="px-1.5 py-0.5 rounded-md bg-rose-500 text-white text-[10px]">
                     {selectedInGroup}

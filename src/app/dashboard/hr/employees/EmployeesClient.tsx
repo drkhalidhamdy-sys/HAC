@@ -688,7 +688,7 @@ export default function EmployeesClient({
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-[#0284c7] shrink-0" />
             <span className="font-black text-sm text-slate-900">
-              قائمة الموظفين المسجلين ({filteredEmployees.length})
+              قائمة الموظفين المسجلين
             </span>
           </div>
 

@@ -641,7 +641,7 @@ export default function InvoiceTrackingModal({
                 <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200/80 flex items-center gap-1.5">
                   <Wallet className="w-3.5 h-3.5 text-[#6d5ce7]" />
                   <h3 className="text-xs font-bold text-slate-800">
-                    سجل الدفعات المسجلة ({invoice.payments?.length ?? 0})
+                    سجل الدفعات المسجلة
                   </h3>
                 </div>
                 {Array.isArray(invoice.payments) && invoice.payments.length > 0 ? (

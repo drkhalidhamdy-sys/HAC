@@ -4,6 +4,7 @@ import { findOrAutoLinkExistingUser } from '@/db/users.ts';
 import { resolveEffectivePermissions } from '@/lib/permissions';
 import { extractSafeAvatarUrl } from '@/lib/user-avatar';
 import {
+  getLoginMethodPolicy,
   getOnboardingState,
   listUnlinkedEmployees,
   rankEmployeesForApplicant,
@@ -12,6 +13,19 @@ import {
 
 export async function POST(req: Request) {
   try {
+    const loginMethod = await getLoginMethodPolicy();
+    if (loginMethod === 'LOCAL_ONLY') {
+      return NextResponse.json(
+        {
+          error:
+            'تسجيل الدخول عبر Google معطّل حالياً من إعدادات النظام. يرجى استخدام الحساب المحلي.',
+          loginMethodBlocked: true,
+          loginMethod,
+        },
+        { status: 403 }
+      );
+    }
+
     const verified = await verifyFirebaseTokenOnly(req);
     if ('errorResponse' in verified && verified.errorResponse) {
       return verified.errorResponse;
@@ -43,6 +57,7 @@ export async function POST(req: Request) {
           permissions: resolveEffectivePermissions(u.role, u.permissions),
         },
         onboarding: null,
+        loginMethod,
       });
     }
 

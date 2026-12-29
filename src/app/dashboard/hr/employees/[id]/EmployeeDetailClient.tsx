@@ -1009,7 +1009,7 @@ export default function EmployeeDetailClient({
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
                   <Award className="w-4 h-4 text-[#0284c7]" />
-                  الحوافز والبدلات والخصومات ({incentives.length})
+                  الحوافز والبدلات والخصومات
                 </h2>
                 <Link
                   href="/dashboard/hr/incentives"
@@ -1079,7 +1079,7 @@ export default function EmployeeDetailClient({
             <div className="space-y-3">
               <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-amber-500" />
-                سجل النقاط ({points.length})
+                سجل النقاط
               </h2>
 
               {points.length === 0 ? (
@@ -1133,7 +1133,7 @@ export default function EmployeeDetailClient({
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
                   <ClipboardCheck className="w-4 h-4 text-[#0284c7]" />
-                  المهام اليومية المسندة ({tasks.length})
+                  المهام اليومية المسندة
                 </h2>
                 <Link
                   href="/dashboard/hr/daily-tasks"
@@ -1196,7 +1196,7 @@ export default function EmployeeDetailClient({
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
                   <TrendingUp className="w-4 h-4 text-[#0284c7]" />
-                  تقييمات الأداء ({performances.length})
+                  تقييمات الأداء
                 </h2>
                 <Link
                   href="/dashboard/hr/performance"
@@ -1269,7 +1269,7 @@ export default function EmployeeDetailClient({
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
                   <GraduationCap className="w-4 h-4 text-[#0284c7]" />
-                  الدورات والتدريب ({trainings.length})
+                  الدورات والتدريب
                 </h2>
                 <Link
                   href="/dashboard/hr/training"

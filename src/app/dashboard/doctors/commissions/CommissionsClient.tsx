@@ -530,7 +530,7 @@ export default function CommissionsClient({
           onChange={(e) => setDoctorFilter(e.target.value)}
           className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 focus:outline-none focus:border-[#0284c7]"
         >
-          <option value="ALL">جميع الأطباء ({doctorsList.length})</option>
+          <option value="ALL">جميع الأطباء</option>
           {doctorsList.map((doc) => (
             <option key={doc.id} value={doc.id}>
               د. {doc.fullName} ({doc.specialtyName})
@@ -543,7 +543,7 @@ export default function CommissionsClient({
           onChange={(e) => setSpecialtyFilter(e.target.value)}
           className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 focus:outline-none focus:border-[#0284c7]"
         >
-          <option value="ALL">جميع التخصصات ({specialtyOptions.length})</option>
+          <option value="ALL">جميع التخصصات</option>
           {specialtyOptions.map((spec) => (
             <option key={spec.id} value={spec.id}>
               {spec.name}

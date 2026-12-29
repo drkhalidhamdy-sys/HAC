@@ -50,7 +50,7 @@ export default function CleanInvoicesView({ invoices = [], initialInvoices = [] 
         <div className="p-5 border-b border-slate-100 flex flex-wrap justify-between items-center gap-3">
           <div className="flex items-center gap-2">
             <Receipt className="w-5 h-5 text-[#0284c7]" />
-            <h2 className="text-sm font-black text-slate-800">سجل الفواتير الصادرة ({filtered.length})</h2>
+            <h2 className="text-sm font-black text-slate-800">سجل الفواتير الصادرة</h2>
           </div>
           <div className="relative min-w-[220px]">
             <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />

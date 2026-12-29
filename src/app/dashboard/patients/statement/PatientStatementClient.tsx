@@ -479,7 +479,7 @@ export default function PatientStatementClient({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              ملخص حسابات المرضى ({patientSummaries.length})
+              ملخص حسابات المرضى
             </button>
             <button
               type="button"
@@ -490,7 +490,7 @@ export default function PatientStatementClient({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              كشف الحركة التفصيلي ({ledgerEntries.length})
+              كشف الحركة التفصيلي
             </button>
           </div>
 
@@ -526,7 +526,7 @@ export default function PatientStatementClient({
             }}
             className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:border-sky-500 focus:outline-none"
           >
-            <option value="ALL">كل المرضى ({patients.length})</option>
+            <option value="ALL">كل المرضى</option>
             {patients.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.fullName} ({p.fileNumber})

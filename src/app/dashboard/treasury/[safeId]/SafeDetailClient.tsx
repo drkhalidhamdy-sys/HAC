@@ -25,6 +25,8 @@ import {
   X,
 } from "lucide-react";
 import { getAuthHeaders } from "@/lib/firebase";
+import { useAuth } from "@/components/AuthProvider";
+import { hasSafePermission } from "@/lib/permissions";
 import {
   formatEGP,
   getSafeTxMeta,
@@ -127,6 +129,7 @@ export default function SafeDetailClient({
   expenseCategories: ExpenseCategoryRow[];
 }) {
   const router = useRouter();
+  const { dbUser, loading: authLoading } = useAuth();
   const [safe, setSafe] = useState<SafeRecord>(initialSafe);
   const [activeTab, setActiveTab] = useState<"LEDGER" | "EXPENSES" | "PAYMENTS" | "CLOSINGS">(
     "LEDGER"
@@ -168,9 +171,28 @@ export default function SafeDetailClient({
   const [expDate, setExpDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [expDescription, setExpDescription] = useState("");
 
+  const canViewSafe = dbUser
+    ? hasSafePermission(dbUser.role, dbUser.permissions, safe.id, "view")
+    : false;
+  const canOperateSafe = dbUser
+    ? hasSafePermission(dbUser.role, dbUser.permissions, safe.id, "create") ||
+      hasSafePermission(dbUser.role, dbUser.permissions, safe.id, "edit")
+    : false;
+  const canEditSafe = dbUser
+    ? hasSafePermission(dbUser.role, dbUser.permissions, safe.id, "edit")
+    : false;
+
   const otherActiveSafes = useMemo(
-    () => allSafes.filter((s) => s.id !== safe.id && s.isActive),
-    [allSafes, safe.id]
+    () =>
+      allSafes.filter(
+        (s) =>
+          s.id !== safe.id &&
+          s.isActive &&
+          (dbUser
+            ? hasSafePermission(dbUser.role, dbUser.permissions, s.id, "view")
+            : false)
+      ),
+    [allSafes, safe.id, dbUser]
   );
   const [targetSafeId, setTargetSafeId] = useState(otherActiveSafes[0]?.id || "");
   const [transferKind, setTransferKind] = useState<TransferKind>("DEBT");
@@ -641,6 +663,38 @@ export default function SafeDetailClient({
     setTimeout(() => setCopiedSummary(false), 2000);
   };
 
+  if (authLoading) {
+    return (
+      <div className="p-6 md:p-8 w-full min-h-screen bg-[#f8fafc] flex items-center justify-center">
+        <div className="text-xs font-bold text-slate-500">جاري التحقق من صلاحية الخزنة...</div>
+      </div>
+    );
+  }
+
+  if (dbUser && !canViewSafe) {
+    return (
+      <div className="p-6 md:p-8 w-full min-h-screen bg-[#f8fafc] flex items-center justify-center" dir="rtl">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 max-w-md w-full text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6" />
+          </div>
+          <h1 className="text-base font-black text-slate-900">
+            ليس لديك صلاحية الوصول إلى هذه الخزنة
+          </h1>
+          <p className="text-xs text-slate-500 leading-relaxed">
+            يمكن لمدير النظام منحك صلاحية عرض أو استخدام هذه الخزنة من شاشة المستخدمين والصلاحيات.
+          </p>
+          <Link
+            href="/dashboard/treasury"
+            className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold transition"
+          >
+            العودة إلى قائمة الخزائن
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="p-6 md:p-8 w-full space-y-6 bg-[#f8fafc] min-h-screen">
       {/* Safe Header & Contextual Breadcrumb */}
@@ -691,56 +745,62 @@ export default function SafeDetailClient({
               تقرير الخزينة
             </Link>
 
-            <button
-              type="button"
-              disabled={!safe.isActive}
-              onClick={() => openModal("DEPOSIT")}
-              className="bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-45 text-white px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Banknote className="w-4 h-4" />
-              إيداع خارجي
-            </button>
+            {canOperateSafe && (
+              <>
+                <button
+                  type="button"
+                  disabled={!safe.isActive}
+                  onClick={() => openModal("DEPOSIT")}
+                  className="bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-45 text-white px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Banknote className="w-4 h-4" />
+                  إيداع خارجي
+                </button>
 
-            <button
-              type="button"
-              disabled={!safe.isActive}
-              onClick={() => openModal("EXPENSE")}
-              className="px-3.5 py-2 rounded-xl bg-[#f1f3f9] hover:bg-[#e5e9f5] disabled:opacity-45 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <ReceiptText className="w-4 h-4 text-slate-600" />
-              تسجيل مصروف
-            </button>
+                <button
+                  type="button"
+                  disabled={!safe.isActive}
+                  onClick={() => openModal("EXPENSE")}
+                  className="px-3.5 py-2 rounded-xl bg-[#f1f3f9] hover:bg-[#e5e9f5] disabled:opacity-45 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <ReceiptText className="w-4 h-4 text-slate-600" />
+                  تسجيل مصروف
+                </button>
 
-            {otherActiveSafes.length > 0 && (
-              <button
-                type="button"
-                disabled={!safe.isActive}
-                onClick={() => openModal("TRANSFER")}
-                className="px-3.5 py-2 rounded-xl bg-[#f1f3f9] hover:bg-[#e5e9f5] disabled:opacity-45 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <ArrowLeftRight className="w-4 h-4 text-slate-600" />
-                تحويل لخزنة
-              </button>
+                {otherActiveSafes.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={!safe.isActive}
+                    onClick={() => openModal("TRANSFER")}
+                    className="px-3.5 py-2 rounded-xl bg-[#f1f3f9] hover:bg-[#e5e9f5] disabled:opacity-45 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <ArrowLeftRight className="w-4 h-4 text-slate-600" />
+                    تحويل لخزنة
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => openModal("CLOSING")}
+                  className="px-3.5 py-2 rounded-xl bg-[#f1f3f9] hover:bg-[#e5e9f5] text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Lock className="w-4 h-4 text-slate-600" />
+                  جرد وإقفال
+                </button>
+              </>
             )}
 
-            <button
-              type="button"
-              onClick={() => openModal("CLOSING")}
-              className="px-3.5 py-2 rounded-xl bg-[#f1f3f9] hover:bg-[#e5e9f5] text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Lock className="w-4 h-4 text-slate-600" />
-              جرد وإقفال
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openModal("EDIT")}
-              title="تعديل إعدادات الخزنة"
-              className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer"
-              aria-label="تعديل الخزنة"
-            >
-              <Pencil className="w-4 h-4" />
-            </button>
+            {canEditSafe && (
+              <button
+                type="button"
+                onClick={() => openModal("EDIT")}
+                title="تعديل إعدادات الخزنة"
+                className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer"
+                aria-label="تعديل الخزنة"
+              >
+                <Pencil className="w-4 h-4" />
+              </button>
+            )}
 
             <button
               type="button"
@@ -756,53 +816,61 @@ export default function SafeDetailClient({
 
         {/* Inline Live Switches Strip */}
         <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4 print:hidden">
-          <div className="flex flex-wrap items-center gap-6">
-            <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
-              <button
-                type="button"
-                dir="ltr"
-                role="switch"
-                aria-checked={safe.isLinkedToAccounts}
-                disabled={togglingKey === "isLinkedToAccounts"}
-                onClick={() => handleToggleField("isLinkedToAccounts")}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                  safe.isLinkedToAccounts ? "bg-[#0284c7]" : "bg-slate-200"
-                }`}
-              >
-                <span
-                  className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
-                    safe.isLinkedToAccounts ? "translate-x-5.5" : "translate-x-1"
+          {canEditSafe ? (
+            <div className="flex flex-wrap items-center gap-6">
+              <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                <button
+                  type="button"
+                  dir="ltr"
+                  role="switch"
+                  aria-checked={safe.isLinkedToAccounts}
+                  disabled={togglingKey === "isLinkedToAccounts"}
+                  onClick={() => handleToggleField("isLinkedToAccounts")}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    safe.isLinkedToAccounts ? "bg-[#0284c7]" : "bg-slate-200"
                   }`}
-                />
-              </button>
-              <span className="text-xs font-bold text-slate-700">
-                {safe.isLinkedToAccounts ? "مرتبطة بالحسابات" : "غير مرتبطة بالحسابات"}
-              </span>
-            </label>
+                >
+                  <span
+                    className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                      safe.isLinkedToAccounts ? "translate-x-5.5" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+                <span className="text-xs font-bold text-slate-700">
+                  {safe.isLinkedToAccounts ? "مرتبطة بالحسابات" : "غير مرتبطة بالحسابات"}
+                </span>
+              </label>
 
-            <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
-              <button
-                type="button"
-                dir="ltr"
-                role="switch"
-                aria-checked={safe.isActive}
-                disabled={togglingKey === "isActive"}
-                onClick={() => handleToggleField("isActive")}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                  safe.isActive ? "bg-[#0284c7]" : "bg-slate-200"
-                }`}
-              >
-                <span
-                  className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
-                    safe.isActive ? "translate-x-5.5" : "translate-x-1"
+              <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                <button
+                  type="button"
+                  dir="ltr"
+                  role="switch"
+                  aria-checked={safe.isActive}
+                  disabled={togglingKey === "isActive"}
+                  onClick={() => handleToggleField("isActive")}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    safe.isActive ? "bg-[#0284c7]" : "bg-slate-200"
                   }`}
-                />
-              </button>
-              <span className="text-xs font-bold text-slate-700">
-                {safe.isActive ? "نشطة" : "غير نشطة"}
-              </span>
-            </label>
-          </div>
+                >
+                  <span
+                    className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                      safe.isActive ? "translate-x-5.5" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+                <span className="text-xs font-bold text-slate-700">
+                  {safe.isActive ? "نشطة" : "غير نشطة"}
+                </span>
+              </label>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-slate-500">
+              <span>{safe.isLinkedToAccounts ? "مرتبطة بالحسابات" : "غير مرتبطة بالحسابات"}</span>
+              <span aria-hidden="true">·</span>
+              <span>{safe.isActive ? "نشطة" : "غير نشطة"}</span>
+            </div>
+          )}
 
           <button
             type="button"
@@ -918,10 +986,10 @@ export default function SafeDetailClient({
             }
             className="w-full pr-9 pl-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 outline-none focus:border-[#0284c7] cursor-pointer shadow-2xs"
           >
-            <option value="LEDGER">كشف الحركات ({transactions.length})</option>
-            <option value="EXPENSES">المصروفات ({expenses.length})</option>
-            <option value="PAYMENTS">تحصيلات الفواتير ({payments.length})</option>
-            <option value="CLOSINGS">الجرد والإقفال ({closings.length})</option>
+            <option value="LEDGER">كشف الحركات</option>
+            <option value="EXPENSES">المصروفات</option>
+            <option value="PAYMENTS">تحصيلات الفواتير</option>
+            <option value="CLOSINGS">الجرد والإقفال</option>
           </select>
         </div>
       </div>
@@ -1040,7 +1108,9 @@ export default function SafeDetailClient({
                             ? ` في ${new Date(regAt).toLocaleString("ar-EG")}`
                             : ""
                         } — لا يمكن إلغاء العلامة`
-                      : "تحديد كـ «تم التسجيل» (نهائي ولا يمكن إلغاؤه بعد التحديد)";
+                      : canOperateSafe
+                        ? "تحديد كـ «تم التسجيل» (نهائي ولا يمكن إلغاؤه بعد التحديد)"
+                        : "لا تملك صلاحية تعديل حالة التسجيل لهذه الخزنة";
 
                     return (
                       <tr
@@ -1055,17 +1125,19 @@ export default function SafeDetailClient({
                             className={`inline-flex items-center justify-center gap-1.5 select-none ${
                               isRegistered
                                 ? "cursor-not-allowed text-emerald-700"
-                                : isBusy
-                                  ? "cursor-wait text-slate-400"
-                                  : "cursor-pointer text-slate-600"
+                                : !canOperateSafe
+                                  ? "cursor-not-allowed opacity-60 text-slate-400"
+                                  : isBusy
+                                    ? "cursor-wait text-slate-400"
+                                    : "cursor-pointer text-slate-600"
                             }`}
                           >
                             <input
                               type="checkbox"
                               checked={isRegistered}
-                              disabled={isRegistered || isBusy}
+                              disabled={isRegistered || isBusy || !canOperateSafe}
                               onChange={() => {
-                                if (!isRegistered) {
+                                if (!isRegistered && canOperateSafe) {
                                   handleMarkRegistered(tx);
                                 }
                               }}
@@ -1075,7 +1147,7 @@ export default function SafeDetailClient({
                                   : "وضع علامة تم التسجيل"
                               }
                               className={`w-4 h-4 rounded border-slate-300 ${
-                                isRegistered
+                                isRegistered || !canOperateSafe
                                   ? "accent-emerald-600 cursor-not-allowed"
                                   : "accent-[#0284c7] cursor-pointer"
                               }`}

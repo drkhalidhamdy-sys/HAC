@@ -372,7 +372,7 @@ export default function DepartmentsClient({
               onChange={(e) => setSelectedDeptFilter(e.target.value)}
               className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 focus:outline-none focus:border-[#0284c7]"
             >
-              <option value="ALL">جميع الأقسام ({departmentsList.length})</option>
+              <option value="ALL">جميع الأقسام</option>
               {departmentsList.map((dept) => (
                 <option key={dept.id} value={dept.name}>
                   {dept.name}

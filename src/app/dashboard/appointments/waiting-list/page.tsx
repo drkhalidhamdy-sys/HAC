@@ -158,7 +158,7 @@ export default async function WaitingListPage() {
 
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         <div className="p-4 border-b bg-slate-50 font-bold text-sm text-slate-800">
-          المرضى بالقائمة ({displayList.length})
+          المرضى بالقائمة
         </div>
 
         {displayList.length === 0 ? (

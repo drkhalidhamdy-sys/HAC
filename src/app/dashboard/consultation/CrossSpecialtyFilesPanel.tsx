@@ -155,7 +155,7 @@ export default function CrossSpecialtyFilesPanel({
                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
             }`}
           >
-            كل التخصصات الأخرى ({totalOtherRecords})
+            كل التخصصات الأخرى
           </button>
 
           {otherSpecialties.map((s) => {
@@ -172,7 +172,7 @@ export default function CrossSpecialtyFilesPanel({
                     : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
-                {s.specialtyName} ({s.consultationsCount + s.entriesCount})
+                {s.specialtyName}
               </button>
             );
           })}
@@ -211,7 +211,7 @@ export default function CrossSpecialtyFilesPanel({
             <div className="space-y-3">
               <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
                 <Stethoscope className="w-4 h-4 text-teal-600" />
-                كشوفات وملفات العيادات الأخرى ({filteredConsultations.length})
+                كشوفات وملفات العيادات الأخرى
               </h3>
               <div className="space-y-3">
                 {filteredConsultations.map((c) => {
@@ -350,7 +350,7 @@ export default function CrossSpecialtyFilesPanel({
             <div className="space-y-3">
               <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
                 <FlaskConical className="w-4 h-4 text-indigo-600" />
-                التحاليل والأشعات والتقارير المسجلة ({filteredEntries.length})
+                التحاليل والأشعات والتقارير المسجلة
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {filteredEntries.map((entry) => {

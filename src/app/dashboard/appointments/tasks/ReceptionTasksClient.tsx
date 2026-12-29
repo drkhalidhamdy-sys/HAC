@@ -457,7 +457,7 @@ export default function ReceptionTasksClient({
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
           <span className="text-sm font-bold text-slate-800">
-            المهام المسجلة ({tasks.length})
+            المهام المسجلة
           </span>
         </div>
 

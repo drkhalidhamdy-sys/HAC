@@ -308,7 +308,7 @@ export default function MedicalWastePage() {
               }`}
             >
               <Truck className="w-3.5 h-3.5" />
-              سجلات الاستلام الدورية ({manifests.length})
+              سجلات الاستلام الدورية
             </button>
             <button
               type="button"
@@ -320,7 +320,7 @@ export default function MedicalWastePage() {
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              عقود المحرقة والتخلص ({contracts.length})
+              عقود المحرقة والتخلص
             </button>
           </div>
 

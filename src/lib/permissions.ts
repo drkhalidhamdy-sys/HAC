@@ -21,6 +21,7 @@ export interface UserPermissions {
   modules: Record<string, ModulePermission>;
   subModules: Record<string, ModulePermission>;
   critical: CriticalCapabilities;
+  safes?: Record<string, ModulePermission>;
 }
 
 export interface RoleDefinition {
@@ -637,7 +638,69 @@ export function sanitizePermissions(raw: unknown, fallbackRole: string): UserPer
     exportReports: rawCritical ? Boolean(rawCritical.exportReports) : defaults.critical.exportReports,
   };
 
-  return { modules, subModules, critical };
+  const rawSafes =
+    obj.safes && typeof obj.safes === 'object' && !Array.isArray(obj.safes)
+      ? (obj.safes as Record<string, unknown>)
+      : null;
+
+  const safes: Record<string, ModulePermission> = {};
+  if (rawSafes) {
+    for (const [safeId, entry] of Object.entries(rawSafes)) {
+      if (
+        !safeId ||
+        safeId.length > 80 ||
+        safeId === '__proto__' ||
+        safeId === 'constructor' ||
+        safeId === 'prototype'
+      ) {
+        continue;
+      }
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        safes[safeId] = normalizeFlagObj(entry as Record<string, unknown>);
+      }
+    }
+  }
+
+  return { modules, subModules, critical, safes };
+}
+
+export function hasExplicitSafePermissions(eff: UserPermissions): boolean {
+  return Boolean(eff.safes && Object.keys(eff.safes).length > 0);
+}
+
+export function getEffectiveSafePermission(
+  role: string,
+  rawPermissions: unknown,
+  safeId: string
+): ModulePermission {
+  if (role === 'SUPER_ADMIN') return fullModule();
+  if (!safeId) return emptyModule();
+
+  const eff = resolveEffectivePermissions(role, rawPermissions);
+  const safesMap = eff.safes || {};
+  const hasExplicit = Object.keys(safesMap).length > 0;
+
+  if (hasExplicit) {
+    if (Object.prototype.hasOwnProperty.call(safesMap, safeId)) {
+      return clonePerm(safesMap[safeId]);
+    }
+    // Newly added or unlisted safes are denied by default once per-safe permissions are configured
+    return emptyModule();
+  }
+
+  // Legacy / default behavior when no per-safe overrides exist yet: inherit from invoices:safes
+  return clonePerm(eff.subModules['invoices:safes'] || emptyModule());
+}
+
+export function hasSafePermission(
+  role: string,
+  rawPermissions: unknown,
+  safeId: string,
+  action: keyof ModulePermission = 'view'
+): boolean {
+  if (role === 'SUPER_ADMIN') return true;
+  if (!safeId) return false;
+  return Boolean(getEffectiveSafePermission(role, rawPermissions, safeId)[action]);
 }
 
 export function resolveEffectivePermissions(

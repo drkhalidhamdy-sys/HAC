@@ -185,7 +185,7 @@ export default function PayablesPage() {
         </div>
         <div className="bg-white px-5 py-4 rounded-2xl border border-rose-200/80">
           <div className="text-xs text-rose-600 font-semibold">
-            مديونيات متأخرة الاستحقاق ({overdueSummary.count})
+            مديونيات متأخرة الاستحقاق
           </div>
           <div
             className="text-lg font-bold text-rose-700 mt-1 font-mono tabular-nums"

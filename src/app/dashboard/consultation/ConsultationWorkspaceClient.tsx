@@ -791,7 +791,7 @@ export default function ConsultationWorkspaceClient({
                 {completedQueue.length > 0 && (
                   <div className="space-y-2">
                     <div className="text-xs font-bold text-slate-500">
-                      مواعيد مكتملة مؤخراً ({completedQueue.length})
+                      مواعيد مكتملة مؤخراً
                     </div>
                     <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden max-h-52 overflow-y-auto">
                       {completedQueue.slice(0, 10).map((apt) => (
@@ -978,7 +978,7 @@ export default function ConsultationWorkspaceClient({
                 }}
                 className="border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-slate-50 text-slate-700 font-medium outline-none focus:border-teal-500"
               >
-                <option value="">قائمة الانتظار ({(payload?.queue || []).filter((a) => a.status !== 'COMPLETED').length})</option>
+                <option value="">قائمة الانتظار</option>
                 {(payload?.queue || [])
                   .filter((a) => a.status !== 'COMPLETED')
                   .map((a) => (
@@ -1080,7 +1080,7 @@ export default function ConsultationWorkspaceClient({
               }`}
             >
               <FolderOpen className="w-3.5 h-3.5 text-sky-600" />
-              ملفات التخصصات الأخرى ({otherSpecialtiesCount})
+              ملفات التخصصات الأخرى
             </button>
           </div>
 
@@ -1840,7 +1840,7 @@ export default function ConsultationWorkspaceClient({
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
                 <div className="font-bold text-slate-800 text-sm flex items-center gap-1.5 min-w-0">
                   <Clock className="w-4 h-4 text-[var(--hercules-sky,#0f766e)] shrink-0" />
-                  <span>زيارات {activeSpecialtyName} السابقة ({sameSpecialtyConsultations.length})</span>
+                  <span>زيارات {activeSpecialtyName} السابقة</span>
                 </div>
               </div>
               {sameSpecialtyConsultations.length === 0 ? (
@@ -1892,7 +1892,7 @@ export default function ConsultationWorkspaceClient({
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
                 <div className="font-bold text-slate-800 text-sm flex items-center gap-1.5 min-w-0">
                   <FolderOpen className="w-4 h-4 text-sky-600 shrink-0" />
-                  <span>ملفات التخصصات الأخرى ({otherSpecialtiesCount})</span>
+                  <span>ملفات التخصصات الأخرى</span>
                 </div>
                 <button
                   type="button"
