@@ -17,6 +17,7 @@ import {
   FileUp,
   Fingerprint,
   Link2,
+  MapPin,
   Play,
   Plus,
   RefreshCw,
@@ -36,6 +37,7 @@ import {
 } from '@/lib/excel-import';
 import FaceAttendanceKiosk from '@/components/hr/FaceAttendanceKiosk';
 import FaceEnrollmentModal from '@/components/hr/FaceEnrollmentModal';
+import GeoAttendancePanel from '@/components/hr/GeoAttendancePanel';
 
 interface DailyAttendanceRow {
   employeeId: string;
@@ -127,6 +129,7 @@ const MODE_LABELS: Record<string, string> = {
 const VERIFY_LABELS: Record<string, string> = {
   FINGERPRINT: 'بصمة إصبع',
   FACE: 'بصمة وجه',
+  GPS: 'الموقع الجغرافي (GPS)',
   CARD: 'كارت RFID',
   PASSWORD: 'رقم سري',
   MANUAL: 'يدوي',
@@ -169,7 +172,7 @@ function formatMinutesHm(min: number): string {
 }
 
 export default function AttendanceClient() {
-  const [activeTab, setActiveTab] = useState<'DAILY' | 'FACE' | 'DEVICES' | 'IMPORT' | 'LOGS'>('DAILY');
+  const [activeTab, setActiveTab] = useState<'DAILY' | 'GEO' | 'FACE' | 'DEVICES' | 'IMPORT' | 'LOGS'>('DAILY');
   const [workDate, setWorkDate] = useState<string>('');
   const [origin, setOrigin] = useState<string>('');
 
@@ -573,6 +576,14 @@ export default function AttendanceClient() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('GEO')}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <MapPin className="w-4 h-4" />
+            الحضور بالموقع الجغرافي
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('FACE')}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-xs cursor-pointer whitespace-nowrap shrink-0"
           >
@@ -649,6 +660,7 @@ export default function AttendanceClient() {
         {(
           [
             { id: 'DAILY', label: 'سجل الحضور اليومي', icon: Clock },
+            { id: 'GEO', label: 'الموقع الجغرافي (GPS)', icon: MapPin },
             { id: 'FACE', label: 'بصمة الوجه (كاميرا الويب)', icon: ScanFace },
             { id: 'DEVICES', label: `أجهزة البصمة (${devices.length})`, icon: Cpu },
             { id: 'IMPORT', label: 'استيراد ملف البصمة (USB)', icon: FileUp },
@@ -680,6 +692,11 @@ export default function AttendanceClient() {
           );
         })}
       </div>
+
+      {/* TAB: GEOLOCATION GPS ATTENDANCE & GEOFENCE SETUP */}
+      {activeTab === 'GEO' && (
+        <GeoAttendancePanel onPunchRecorded={() => loadAll(workDate)} />
+      )}
 
       {/* TAB: WEBCAM FACE ATTENDANCE KIOSK */}
       {activeTab === 'FACE' && (
@@ -829,7 +846,12 @@ export default function AttendanceClient() {
                           )}
                         </td>
                         <td className="p-3.5">
-                          {row.source === 'BIOMETRIC' ? (
+                          {row.source === 'GPS' ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 font-semibold">
+                              <MapPin className="w-3 h-3" />
+                              {row.deviceName || 'الموقع الجغرافي (GPS)'}
+                            </span>
+                          ) : row.source === 'BIOMETRIC' ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-teal-50 text-teal-700 border border-teal-200 font-semibold">
                               <Fingerprint className="w-3 h-3" />
                               {row.deviceName || 'جهاز البصمة'}

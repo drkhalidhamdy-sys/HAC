@@ -49,6 +49,7 @@ import {
   WORKSPACE_CARD_MAP,
   type WorkspaceCardRuntimeData,
 } from "@/lib/workspace-cards";
+import GeoAttendanceCheckInCard from "@/components/hr/GeoAttendanceCheckInCard";
 
 async function resizeImageToAvatarDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -706,6 +707,14 @@ export default function WorkspaceHubPage() {
           </div>
         )}
       </section>
+
+      {/* Geolocation GPS Attendance Self Check-In/Out */}
+      <GeoAttendanceCheckInCard
+        compact
+        onPunchSuccess={() => {
+          fetchWorkspaceCards();
+        }}
+      />
 
       {/* Auto-Created Direct Manager Confirmation Tasks */}
       {pendingManagerConfirmations.length > 0 && (

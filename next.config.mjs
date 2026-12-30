@@ -7,6 +7,12 @@ const extraServerActionOrigins = (process.env.SERVER_ACTION_ALLOWED_ORIGINS || '
 const nextConfig = {
   output: 'standalone',
   poweredByHeader: false,
+  env: {
+    NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:
+      process.env.VITE_GOOGLE_MAPS_API_KEY ||
+      process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ||
+      '',
+  },
   allowedDevOrigins: [
     '**.run.app',
     '**.aistudio.google.com',

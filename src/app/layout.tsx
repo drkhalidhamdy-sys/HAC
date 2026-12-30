@@ -13,6 +13,7 @@ import {
 } from "next/font/google";
 import AppearanceProvider from "@/components/AppearanceProvider";
 import PWABootstrap from "@/components/PWABootstrap";
+import GoogleMapsQuotaGuard from "@/components/GoogleMapsQuotaGuard";
 import { resolveServerThemeColors } from "@/lib/default-appearance";
 import { getServerAppBranding } from "@/lib/app-branding";
 import "./globals.css";
@@ -150,6 +151,7 @@ export default function RootLayout({
       className={`${inter.variable} ${notoSansArabic.variable} ${notoSans.variable} ${cairo.variable} ${tajawal.variable} ${almarai.variable} ${ibmPlexArabic.variable} ${readexPro.variable} ${montserrat.variable} ${jetbrainsMono.variable}`}
     >
       <body suppressHydrationWarning className="bg-slate-50 text-slate-900 antialiased">
+        <GoogleMapsQuotaGuard />
         {children}
         <AppearanceProvider />
         <PWABootstrap />

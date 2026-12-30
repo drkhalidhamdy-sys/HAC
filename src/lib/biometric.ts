@@ -11,8 +11,19 @@ import {
 export type BiometricBrand = 'ZKTECO' | 'HIKVISION' | 'ANVIZ' | 'GENERIC';
 export type BiometricConnectionMode = 'CLOUD_PUSH' | 'USB_IMPORT' | 'LOCAL_AGENT';
 export type BiometricPunchType = 'CHECK_IN' | 'CHECK_OUT' | 'AUTO';
-export type BiometricVerifyMode = 'FINGERPRINT' | 'FACE' | 'CARD' | 'PASSWORD' | 'MANUAL';
-export type BiometricSource = 'DEVICE_PUSH' | 'USB_IMPORT' | 'LOCAL_AGENT' | 'MANUAL';
+export type BiometricVerifyMode =
+  | 'FINGERPRINT'
+  | 'FACE'
+  | 'CARD'
+  | 'PASSWORD'
+  | 'MANUAL'
+  | 'GPS';
+export type BiometricSource =
+  | 'DEVICE_PUSH'
+  | 'USB_IMPORT'
+  | 'LOCAL_AGENT'
+  | 'MANUAL'
+  | 'GEO_LOCATION';
 
 export interface ParsedPunchInput {
   biometricUserId: string;
@@ -350,6 +361,10 @@ export async function recomputeAttendanceForEmployeeDate(
 
   const status = lateMinutes > 0 ? 'LATE' : checkOutAt ? 'PRESENT' : 'PRESENT';
   const latestDeviceName = lastPunch.deviceName || firstPunch.deviceName || 'جهاز البصمة';
+  const recordSource =
+    lastPunch.source === 'GEO_LOCATION' || firstPunch.source === 'GEO_LOCATION'
+      ? 'GPS'
+      : 'BIOMETRIC';
 
   const existing = await db
     .select({ id: hrAttendanceRecords.id })
@@ -372,7 +387,7 @@ export async function recomputeAttendanceForEmployeeDate(
         lateMinutes,
         overtimeMinutes,
         status,
-        source: 'BIOMETRIC',
+        source: recordSource,
         deviceName: latestDeviceName,
         updatedAt: new Date(),
       })
@@ -387,7 +402,7 @@ export async function recomputeAttendanceForEmployeeDate(
       lateMinutes,
       overtimeMinutes,
       status,
-      source: 'BIOMETRIC',
+      source: recordSource,
       deviceName: latestDeviceName,
     });
   }
