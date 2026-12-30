@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { getAuthHeaders, onAnyAuthStateChanged } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
@@ -19,7 +19,6 @@ import {
   type HrTaskTargetType,
 } from "@/lib/hr-daily-tasks";
 import {
-  Briefcase,
   CheckSquare,
   Megaphone,
   FilePlus2,
@@ -30,9 +29,6 @@ import {
   RotateCcw,
   AlertCircle,
   X,
-  Camera,
-  Trash2,
-  Loader2,
   User as UserIcon,
   Plus,
   ListTodo,
@@ -50,37 +46,6 @@ import {
   type WorkspaceCardRuntimeData,
 } from "@/lib/workspace-cards";
 import GeoAttendanceCheckInCard from "@/components/hr/GeoAttendanceCheckInCard";
-
-async function resizeImageToAvatarDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("تعذر قراءة ملف الصورة"));
-    reader.onload = () => {
-      const img = new window.Image();
-      img.onerror = () => reject(new Error("الملف المختار ليس صورة صالحة"));
-      img.onload = () => {
-        const size = 256;
-        const canvas = document.createElement("canvas");
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          reject(new Error("تعذر معالجة الصورة"));
-          return;
-        }
-        const minSide = Math.min(img.width, img.height);
-        const sx = (img.width - minSide) / 2;
-        const sy = (img.height - minSide) / 2;
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, size, size);
-        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-        resolve(canvas.toDataURL("image/jpeg", 0.86));
-      };
-      img.src = String(reader.result || "");
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 interface AssignedDutyItem {
   periodKey: string;
@@ -120,12 +85,10 @@ interface ManagerConfirmationTaskItem {
 }
 
 export default function WorkspaceHubPage() {
-  const { dbUser, refreshDbUser } = useAuth();
+  const { dbUser } = useAuth();
   const [avatarUrl, setAvatarUrl] = useState<string | null>(
     dbUser?.avatarUrl || null
   );
-  const [savingAvatar, setSavingAvatar] = useState<boolean>(false);
-  const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
   const [employeeInfo, setEmployeeInfo] = useState<{
     fullName: string;
@@ -299,103 +262,6 @@ export default function WorkspaceHubPage() {
     };
   }, [fetchWorkspaceDuties, fetchWorkspaceCards]);
 
-  const handleAvatarFileChange = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      setFeedback({
-        type: "error",
-        text: "يرجى اختيار ملف صورة صالح (JPG أو PNG أو WEBP)",
-      });
-      return;
-    }
-
-    if (file.size > 10 * 1024 * 1024) {
-      setFeedback({
-        type: "error",
-        text: "حجم الصورة كبير جداً (الحد الأقصى 10 ميجابايت)",
-      });
-      return;
-    }
-
-    setSavingAvatar(true);
-    setFeedback(null);
-    try {
-      const dataUrl = await resizeImageToAvatarDataUrl(file);
-      const headers = await getAuthHeaders();
-      const res = await fetch("/api/workspace/avatar", {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          ...headers,
-        },
-        body: JSON.stringify({ avatarUrl: dataUrl }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback({
-          type: "error",
-          text: data?.error || "تعذر حفظ الصورة الشخصية",
-        });
-        return;
-      }
-      setAvatarUrl(data.avatarUrl || dataUrl);
-      await refreshDbUser();
-      setFeedback({
-        type: "success",
-        text: "تم تحديث الصورة الشخصية بنجاح",
-      });
-    } catch (err: any) {
-      setFeedback({
-        type: "error",
-        text: err?.message || "حدث خطأ أثناء رفع الصورة الشخصية",
-      });
-    } finally {
-      setSavingAvatar(false);
-    }
-  };
-
-  const handleRemoveAvatar = async () => {
-    setSavingAvatar(true);
-    setFeedback(null);
-    try {
-      const headers = await getAuthHeaders();
-      const res = await fetch("/api/workspace/avatar", {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          ...headers,
-        },
-        body: JSON.stringify({ avatarUrl: null }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setFeedback({
-          type: "error",
-          text: data?.error || "تعذر إزالة الصورة الشخصية",
-        });
-        return;
-      }
-      setAvatarUrl(null);
-      await refreshDbUser();
-      setFeedback({
-        type: "success",
-        text: "تمت إزالة الصورة الشخصية",
-      });
-    } catch {
-      setFeedback({
-        type: "error",
-        text: "حدث خطأ أثناء إزالة الصورة الشخصية",
-      });
-    } finally {
-      setSavingAvatar(false);
-    }
-  };
-
   const submitDutyCompletion = async (
     duty: AssignedDutyItem,
     done: boolean
@@ -492,106 +358,27 @@ export default function WorkspaceHubPage() {
       <div className="bg-white p-6 rounded-2xl border border-slate-200 flex flex-wrap justify-between items-center gap-4">
         <div className="flex items-center gap-4 min-w-0">
           {/* User Profile Picture */}
-          <div className="relative shrink-0">
-            <input
-              ref={avatarInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              onChange={handleAvatarFileChange}
-              className="hidden"
-            />
-            <button
-              type="button"
-              disabled={savingAvatar}
-              onClick={() => avatarInputRef.current?.click()}
-              title={avatarUrl ? "تغيير الصورة الشخصية" : "إضافة صورة شخصية"}
-              className="group relative w-20 h-20 rounded-full overflow-hidden border-2 border-teal-200 bg-teal-50 flex items-center justify-center shadow-xs hover:border-teal-500 transition cursor-pointer disabled:opacity-60"
-            >
-              {avatarUrl ? (
-                <img
-                  src={avatarUrl}
-                  alt={employeeInfo?.fullName || dbUser?.fullName || "الصورة الشخصية"}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <UserIcon className="w-9 h-9 text-teal-600/70" />
-              )}
-
-              <div className="absolute inset-0 bg-slate-900/45 opacity-0 group-hover:opacity-100 transition flex items-center justify-center">
-                {savingAvatar ? (
-                  <Loader2 className="w-5 h-5 text-white animate-spin" />
-                ) : (
-                  <Camera className="w-5 h-5 text-white" />
-                )}
-              </div>
-            </button>
-
-            <button
-              type="button"
-              disabled={savingAvatar}
-              onClick={() => avatarInputRef.current?.click()}
-              title="تغيير الصورة الشخصية"
-              className="absolute -bottom-0.5 -left-0.5 w-7 h-7 rounded-full bg-teal-600 hover:bg-teal-700 text-white border-2 border-white flex items-center justify-center shadow-sm transition cursor-pointer disabled:opacity-60"
-            >
-              {savingAvatar ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Camera className="w-3.5 h-3.5" />
-              )}
-            </button>
+          <div className="relative shrink-0 w-20 h-20 rounded-full overflow-hidden border-2 border-teal-200 bg-teal-50 flex items-center justify-center shadow-xs">
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt={employeeInfo?.fullName || dbUser?.fullName || "الصورة الشخصية"}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <UserIcon className="w-9 h-9 text-teal-600/70" />
+            )}
           </div>
 
-          <div className="space-y-1.5 min-w-0">
-            <h1 className="text-2xl font-black text-slate-900 flex items-center gap-2">
-              <Briefcase className="w-6 h-6 text-[#0284c7] shrink-0" />
-              <span>مساحتي الشخصية</span>
+          <div className="space-y-1 min-w-0">
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 truncate">
+              {employeeInfo?.fullName || dbUser?.fullName || "الموظف"}
             </h1>
-            <div className="text-xs text-slate-500 flex flex-wrap items-center gap-2">
-              {(employeeInfo?.fullName || dbUser?.fullName) && (
-                <>
-                  <span className="font-bold text-slate-700">
-                    {employeeInfo?.fullName || dbUser?.fullName}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                </>
-              )}
-              <span>
-                {employeeInfo?.department ||
-                  jobDescriptions[0]?.departmentName ||
-                  "بوابتك اليومية لمتابعة مهامك الوظيفية"}
-              </span>
-              {(employeeInfo?.jobTitle || jobDescriptions[0]?.jobTitle) && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-bold text-[#0284c7]">
-                    {employeeInfo?.jobTitle || jobDescriptions[0]?.jobTitle}
-                  </span>
-                </>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 pt-0.5">
-              <button
-                type="button"
-                disabled={savingAvatar}
-                onClick={() => avatarInputRef.current?.click()}
-                className="text-[11px] font-bold text-teal-700 hover:text-teal-800 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <Camera className="w-3.5 h-3.5" />
-                {avatarUrl ? "تغيير الصورة الشخصية" : "إضافة صورة شخصية"}
-              </button>
-              {avatarUrl && (
-                <button
-                  type="button"
-                  disabled={savingAvatar}
-                  onClick={handleRemoveAvatar}
-                  className="text-[11px] font-bold text-rose-600 hover:text-rose-700 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  إزالة الصورة
-                </button>
-              )}
-            </div>
+            {(employeeInfo?.jobTitle || jobDescriptions[0]?.jobTitle) && (
+              <p className="text-sm font-bold text-[#0284c7] truncate">
+                {employeeInfo?.jobTitle || jobDescriptions[0]?.jobTitle}
+              </p>
+            )}
           </div>
         </div>
 
