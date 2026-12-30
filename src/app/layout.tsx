@@ -20,28 +20,28 @@ import "./globals.css";
 
 const inter = Inter({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+  weight: "variable",
   variable: "--font-inter",
   display: "swap",
 });
 
 const notoSansArabic = Noto_Sans_Arabic({
   subsets: ["arabic"],
-  weight: ["400", "500", "600", "700", "800"],
+  weight: "variable",
   variable: "--font-noto-arabic",
   display: "swap",
 });
 
 const notoSans = Noto_Sans({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+  weight: "variable",
   variable: "--font-noto-sans",
   display: "swap",
 });
 
 const cairo = Cairo({
   subsets: ["arabic", "latin"],
-  weight: ["400", "500", "600", "700", "800"],
+  weight: "variable",
   variable: "--font-cairo",
   display: "swap",
   preload: false,
@@ -68,12 +68,11 @@ const ibmPlexArabic = IBM_Plex_Sans_Arabic({
   weight: ["400", "500", "600", "700"],
   variable: "--font-ibm-arabic",
   display: "swap",
-  preload: false,
 });
 
 const readexPro = Readex_Pro({
   subsets: ["arabic", "latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: "variable",
   variable: "--font-readex",
   display: "swap",
   preload: false,
@@ -81,14 +80,15 @@ const readexPro = Readex_Pro({
 
 const montserrat = Montserrat({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+  weight: "variable",
   variable: "--font-montserrat",
   display: "swap",
+  preload: false,
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: "variable",
   variable: "--font-jetbrains-mono",
   display: "swap",
   preload: false,

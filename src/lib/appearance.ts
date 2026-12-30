@@ -355,8 +355,8 @@ export const FONT_SIZE_OPTIONS: FontSizeOption[] = [
     id: 'lg',
     label: 'كبير',
     description: 'أكبر بنسبة مريحة لتسهيل القراءة السريعة',
-    rootPx: '17.5px',
-    sampleLabel: '17.5 بكسل',
+    rootPx: '18px',
+    sampleLabel: '18 بكسل',
   },
   {
     id: 'xl',
@@ -856,37 +856,59 @@ export function resolveBackgroundPreset(
   );
 }
 
+export function detectWindowsOs(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const platform = navigator.platform || '';
+  return /Windows|Win32|Win64|WOW64/i.test(ua) || /Win/i.test(platform);
+}
+
+export function isWindowsStandardDpi(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (!detectWindowsOs()) return false;
+  return (window.devicePixelRatio || 1) < 1.75;
+}
+
 export function resolveEffectiveFontStacks(
   fontFamily: FontFamilyId,
-  numeralStyle: NumeralStyleId
+  numeralStyle: NumeralStyleId,
+  options?: { windowsSharpMode?: boolean }
 ) {
   const fontOpt =
     FONT_FAMILY_OPTIONS.find((f) => f.id === fontFamily) || FONT_FAMILY_OPTIONS[0];
 
+  // On Windows standard-DPI (100%–150% ClearType monitors), Google's unhinted Noto Sans Arabic
+  // variable WOFF2 renders with jagged strokes. Use static, ClearType-crisp IBM Plex Sans Arabic
+  // as the primary Arabic face while keeping Noto Sans Arabic on Android, iOS, macOS, and HiDPI.
+  const baseFontCss =
+    options?.windowsSharpMode && fontFamily === 'noto'
+      ? "var(--font-ibm-arabic), var(--font-noto-arabic), 'Segoe UI', Tahoma, sans-serif"
+      : fontOpt.cssValue;
+
   if (numeralStyle === 'inter') {
     return {
-      effectiveBodyFont: `var(--font-inter), ${fontOpt.cssValue}`,
-      monoFont: `var(--font-inter), ${fontOpt.cssValue}`,
+      effectiveBodyFont: `var(--font-inter), ${baseFontCss}`,
+      monoFont: `var(--font-inter), ${baseFontCss}`,
     };
   }
 
   if (numeralStyle === 'geometric') {
     return {
-      effectiveBodyFont: `var(--font-montserrat), ${fontOpt.cssValue}`,
-      monoFont: `var(--font-montserrat), ${fontOpt.cssValue}`,
+      effectiveBodyFont: `var(--font-montserrat), ${baseFontCss}`,
+      monoFont: `var(--font-montserrat), ${baseFontCss}`,
     };
   }
 
   if (numeralStyle === 'mono') {
     return {
-      effectiveBodyFont: `var(--font-jetbrains-mono), ${fontOpt.cssValue}`,
-      monoFont: `var(--font-jetbrains-mono), ${fontOpt.cssValue}`,
+      effectiveBodyFont: `var(--font-jetbrains-mono), ${baseFontCss}`,
+      monoFont: `var(--font-jetbrains-mono), ${baseFontCss}`,
     };
   }
 
   return {
-    effectiveBodyFont: fontOpt.cssValue,
-    monoFont: fontOpt.cssValue,
+    effectiveBodyFont: baseFontCss,
+    monoFont: baseFontCss,
   };
 }
 
@@ -900,6 +922,9 @@ export function applyAppearanceToDocument(
 
   const clean = sanitizeAppearance(prefs);
   const serialized = JSON.stringify(clean);
+  const isWindows = detectWindowsOs();
+  const windowsSharpMode = isWindowsStandardDpi();
+  const cacheKey = `${serialized}|win:${isWindows ? 1 : 0}|sharp:${windowsSharpMode ? 1 : 0}`;
 
   if (persistLocal && typeof window !== 'undefined') {
     try {
@@ -911,10 +936,10 @@ export function applyAppearanceToDocument(
     }
   }
 
-  if (lastAppliedAppearanceJson === serialized) {
+  if (lastAppliedAppearanceJson === cacheKey) {
     return;
   }
-  lastAppliedAppearanceJson = serialized;
+  lastAppliedAppearanceJson = cacheKey;
 
   const colors = resolveColorTokens(clean);
   const bgPreset = resolveBackgroundPreset(clean);
@@ -935,10 +960,12 @@ export function applyAppearanceToDocument(
     FONT_FAMILY_OPTIONS[0];
   const { effectiveBodyFont, monoFont } = resolveEffectiveFontStacks(
     clean.fontFamily,
-    clean.numeralStyle
+    clean.numeralStyle,
+    { windowsSharpMode }
   );
 
   const root = document.documentElement;
+  root.dataset.os = isWindows ? 'windows' : 'other';
   root.style.setProperty('--hercules-sky', colors.primary);
   root.style.setProperty('--hercules-sky-hover', colors.hover);
   root.style.setProperty('--hercules-sky-soft', colors.soft);
@@ -956,7 +983,12 @@ export function applyAppearanceToDocument(
   root.style.setProperty('--sidebar-main-font-size', sidebarMainSizeOpt.px);
   root.style.setProperty('--submenu-font-size', submenuSizeOpt.px);
   root.style.setProperty('--numeral-font-scale', String(numeralSizeOpt.scale));
-  root.style.setProperty('--app-font-family', fontOpt.cssValue);
+  root.style.setProperty(
+    '--app-font-family',
+    windowsSharpMode && clean.fontFamily === 'noto'
+      ? "var(--font-ibm-arabic), var(--font-noto-arabic), 'Segoe UI', Tahoma, sans-serif"
+      : fontOpt.cssValue
+  );
   root.style.setProperty('--app-effective-font-family', effectiveBodyFont);
   root.style.setProperty('--app-mono-font', monoFont);
   root.dataset.numeralStyle = clean.numeralStyle;
