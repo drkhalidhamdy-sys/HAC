@@ -820,6 +820,11 @@ export function canAccessRoute(
     return canAccessModule(role, rawPermissions, 'dashboard');
   }
 
+  // Every authenticated user can always access their own personal profile page
+  if (path === '/dashboard/workspace/profile') {
+    return true;
+  }
+
   // Personal notes, Google Tasks & Microsoft To Do inside workspace inherit workspace module visibility
   if (
     path === '/dashboard/workspace/notes' ||

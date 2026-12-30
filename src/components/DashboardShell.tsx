@@ -708,9 +708,9 @@ export default function DashboardShell({
             }`}
           >
             <Link
-              href="/dashboard/workspace"
+              href="/dashboard/workspace/profile"
               onClick={() => setMobileOpen(false)}
-              title="مساحتي الشخصية"
+              title="الملف الشخصي"
               className={`flex items-center gap-2.5 min-w-0 group ${
                 isNarrow ? 'justify-center' : 'flex-1'
               }`}

@@ -167,8 +167,9 @@ export default function Navbar({
     user ? (
       <div className="p-3 border-t border-slate-100 flex items-center justify-between gap-2 bg-slate-50/70">
         <Link
-          href="/dashboard/workspace"
+          href="/dashboard/workspace/profile"
           onClick={() => setMobileOpen(false)}
+          title="الملف الشخصي"
           className="flex items-center gap-2.5 min-w-0 flex-1 group"
         >
           <div className="w-9 h-9 rounded-full overflow-hidden border border-slate-200 bg-teal-50 text-teal-700 flex items-center justify-center shrink-0 text-xs font-black">

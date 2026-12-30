@@ -13,6 +13,7 @@ import {
   Menu,
   MessageCircle,
   Phone,
+  Search,
   Stethoscope,
   X,
 } from 'lucide-react';
@@ -183,6 +184,7 @@ export default function ClinicWebsiteClient({
   const [mounted, setMounted] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [selectedServiceSpec, setSelectedServiceSpec] = useState<string>('ALL');
+  const [serviceSearch, setServiceSearch] = useState('');
 
   // Booking form state
   const [fullName, setFullName] = useState('');
@@ -241,13 +243,27 @@ export default function ClinicWebsiteClient({
     return doctors.filter((d) => d.specialtyId === specialtyId);
   }, [doctors, specialtyId]);
 
+  const serviceCountBySpec = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const svc of services) {
+      counts.set(svc.specialtyId, (counts.get(svc.specialtyId) || 0) + 1);
+    }
+    return counts;
+  }, [services]);
+
   const displayedServices = useMemo(() => {
-    const list =
+    const bySpec =
       selectedServiceSpec === 'ALL'
         ? services
         : services.filter((s) => s.specialtyId === selectedServiceSpec);
-    return list.slice(0, 12);
-  }, [services, selectedServiceSpec]);
+    const q = serviceSearch.trim().toLowerCase();
+    if (!q) return bySpec;
+    return bySpec.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        s.specialtyName.toLowerCase().includes(q)
+    );
+  }, [services, selectedServiceSpec, serviceSearch]);
 
   const jumpToBooking = (opts?: {
     specId?: string;
@@ -801,21 +817,53 @@ export default function ClinicWebsiteClient({
                 </h2>
               </div>
 
-              {/* Interactive Filter Tabs (Segmented Button Controls) */}
-              <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-xl w-fit">
-                <button
-                  type="button"
-                  suppressHydrationWarning
-                  onClick={() => setSelectedServiceSpec('ALL')}
-                  className={`px-3.5 py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                    selectedServiceSpec === 'ALL'
-                      ? 'bg-white text-slate-950 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  جميع التخصصات
-                </button>
-                {specialties.slice(0, 6).map((spec) => (
+              {/* Search & Count */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full lg:w-auto">
+                <div className="relative w-full sm:w-72">
+                  <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    suppressHydrationWarning
+                    value={serviceSearch}
+                    onChange={(e) => setServiceSearch(e.target.value)}
+                    placeholder="ابحث عن خدمة طبية..."
+                    className="w-full pr-9 pl-8 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-slate-400 outline-none text-slate-800 placeholder:text-slate-400 transition-colors"
+                  />
+                  {serviceSearch && (
+                    <button
+                      type="button"
+                      suppressHydrationWarning
+                      onClick={() => setServiceSearch('')}
+                      aria-label="مسح البحث"
+                      className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <span className="text-xs font-semibold text-slate-500 whitespace-nowrap tabular-nums">
+                  {displayedServices.length} من أصل {services.length} خدمة
+                </span>
+              </div>
+            </div>
+
+            {/* Interactive Filter Tabs (All Specialties) */}
+            <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-100 rounded-xl w-full">
+              <button
+                type="button"
+                suppressHydrationWarning
+                onClick={() => setSelectedServiceSpec('ALL')}
+                className={`px-3.5 py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  selectedServiceSpec === 'ALL'
+                    ? 'bg-white text-slate-950 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                جميع التخصصات ({services.length})
+              </button>
+              {specialties.map((spec) => {
+                const count = serviceCountBySpec.get(spec.id) || 0;
+                return (
                   <button
                     key={spec.id}
                     type="button"
@@ -827,15 +875,17 @@ export default function ClinicWebsiteClient({
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {spec.name}
+                    {spec.name} ({count})
                   </button>
-                ))}
-              </div>
+                );
+              })}
             </div>
 
             {displayedServices.length === 0 ? (
               <div className="py-10 text-center text-sm text-slate-500 border border-slate-200 rounded-xl">
-                لا توجد خدمات مسجلة لهذا التخصص حالياً.
+                {serviceSearch.trim()
+                  ? 'لا توجد خدمات مطابقة لعبارة البحث.'
+                  : 'لا توجد خدمات مسجلة لهذا التخصص حالياً.'}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
