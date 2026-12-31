@@ -6,6 +6,7 @@ import {
   AlertCircle,
   CalendarClock,
   CheckCircle2,
+  Download,
   ExternalLink,
   FileSpreadsheet,
   FileText,
@@ -22,12 +23,13 @@ import {
 } from 'lucide-react';
 import { getAuthHeaders } from '@/lib/firebase';
 import {
-  gridToCsvText,
   isExcelFileName,
   readSpreadsheetToGrid,
 } from '@/lib/excel-import';
 import {
+  buildDoctorScheduleTemplateCsv,
   formatScheduleTime12Ar,
+  parseCsvToMatrix,
   SCHEDULE_DAY_LABELS,
   type DbDoctorOption,
   type DbSpecialtyOption,
@@ -54,6 +56,7 @@ export default function DoctorScheduleImporter({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dbDoctors, setDbDoctors] = useState<DbDoctorOption[]>([]);
   const [dbSpecialties, setDbSpecialties] = useState<DbSpecialtyOption[]>([]);
+  const [aiPdfSupported, setAiPdfSupported] = useState<boolean>(true);
   const [loadingContext, setLoadingContext] = useState(true);
 
   const [selectedFileName, setSelectedFileName] = useState('');
@@ -90,6 +93,9 @@ export default function DoctorScheduleImporter({
       const data = await res.json();
       if (Array.isArray(data?.doctors)) setDbDoctors(data.doctors);
       if (Array.isArray(data?.specialties)) setDbSpecialties(data.specialties);
+      if (typeof data?.aiPdfSupported === 'boolean') {
+        setAiPdfSupported(data.aiPdfSupported);
+      }
     } catch {
       // silent fallback
     } finally {
@@ -114,12 +120,13 @@ export default function DoctorScheduleImporter({
       let res: Response;
 
       if (isExcelFileName(file.name) || lower.endsWith('.csv')) {
-        let textContent = '';
+        let grid: string[][] = [];
         if (isExcelFileName(file.name)) {
           const { rows: sheetRows } = await readSpreadsheetToGrid(file);
-          textContent = gridToCsvText(sheetRows);
+          grid = sheetRows;
         } else {
-          textContent = await file.text();
+          const csvText = await file.text();
+          grid = parseCsvToMatrix(csvText);
         }
         res = await fetch(
           '/api/settings/data-management/doctor-schedule-import',
@@ -130,8 +137,29 @@ export default function DoctorScheduleImporter({
               ...headers,
             },
             body: JSON.stringify({
-              mode: 'parse_text',
-              textContent,
+              mode: 'parse_grid',
+              grid,
+            }),
+          }
+        );
+      } else if (lower.endsWith('.json')) {
+        const rawJson = JSON.parse(await file.text());
+        const doctorsPayload = Array.isArray(rawJson)
+          ? rawJson
+          : Array.isArray(rawJson?.doctors)
+            ? rawJson.doctors
+            : [];
+        res = await fetch(
+          '/api/settings/data-management/doctor-schedule-import',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...headers,
+            },
+            body: JSON.stringify({
+              mode: 'parse_json',
+              doctors: doctorsPayload,
             }),
           }
         );
@@ -485,16 +513,27 @@ export default function DoctorScheduleImporter({
             ليس لديك صلاحية استيراد البيانات في قاعدة البيانات حالياً.
           </div>
         ) : (
-          <div className="rounded-2xl border-2 border-dashed border-slate-300 hover:border-[#0284c7] bg-slate-50/60 p-6 text-center transition-colors">
+          <div className="rounded-2xl border-2 border-dashed border-slate-300 hover:border-[#0284c7] bg-slate-50/60 p-6 text-center transition-colors space-y-4">
             <input
               ref={fileInputRef}
               type="file"
-              accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.xls,.csv,application/pdf,image/png,image/jpeg,image/webp,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+              accept=".xlsx,.xls,.csv,.json,.pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,application/json"
               className="hidden"
               onChange={(e) =>
                 void handleFileSelect(e.target.files?.[0] || null)
               }
             />
+
+            {!loadingContext && !aiPdfSupported && (
+              <div className="max-w-2xl mx-auto rounded-xl bg-sky-50 border border-sky-200 px-4 py-2.5 text-xs font-bold text-sky-900 text-right">
+                يعمل استيراد ملفات <strong>Excel (.xlsx)</strong> و{' '}
+                <strong>CSV</strong> و <strong>JSON</strong> مباشرة على هذا
+                الخادم بدون الحاجة لمفتاح ذكاء اصطناعي. (لقراءة ملفات{' '}
+                <strong>PDF والصور</strong> تلقائياً، أضف{' '}
+                <span className="font-mono">GEMINI_API_KEY</span> في ملف{' '}
+                <span className="font-mono">.env</span> على الخادم).
+              </div>
+            )}
 
             {parsing ? (
               <div className="py-4 flex flex-col items-center gap-3">
@@ -509,27 +548,50 @@ export default function DoctorScheduleImporter({
             ) : (
               <div className="space-y-3">
                 <div className="flex items-center justify-center gap-2 text-slate-400">
+                  <FileSpreadsheet className="w-6 h-6 text-emerald-600" />
                   <FileText className="w-6 h-6 text-rose-500" />
                   <ImageIcon className="w-6 h-6 text-sky-500" />
-                  <FileSpreadsheet className="w-6 h-6 text-emerald-600" />
                 </div>
                 <div className="space-y-1">
                   <div className="text-sm font-black text-slate-900">
-                    اختر ملف جدول الأطباء (PDF / صورة / Excel / CSV)
+                    اختر ملف جدول الأطباء (Excel / CSV / PDF / صورة / JSON)
                   </div>
                   <p className="text-xs text-slate-500">
                     لن يتم تعديل قاعدة البيانات إلا بعد مراجعة جدول المطابقة
                     والضغط على «اعتماد وحفظ الجدول»
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-extrabold shadow-xs transition cursor-pointer"
-                >
-                  <Upload className="w-4 h-4" />
-                  رفع ملف الجدول للتحليل والمطابقة
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-extrabold shadow-xs transition cursor-pointer"
+                  >
+                    <Upload className="w-4 h-4" />
+                    رفع ملف الجدول للتحليل والمطابقة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const csv = buildDoctorScheduleTemplateCsv();
+                      const blob = new Blob([csv], {
+                        type: 'text/csv;charset=utf-8',
+                      });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = 'doctors-schedule-template.csv';
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                      setTimeout(() => URL.revokeObjectURL(url), 1500);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
+                  >
+                    <Download className="w-4 h-4 text-emerald-600" />
+                    تحميل نموذج جدول Excel / CSV
+                  </button>
+                </div>
               </div>
             )}
           </div>

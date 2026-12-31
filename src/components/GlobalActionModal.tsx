@@ -13,6 +13,10 @@ import type {
   SpecialExpenseTypeItem,
 } from "@/lib/special-expenses";
 import EmployeeSearchSelect from "@/components/EmployeeSearchSelect";
+import PatientFormFields, {
+  EMPTY_PATIENT_FORM,
+  type PatientFormValues,
+} from "@/components/PatientFormFields";
 import { filterAndRankByName } from "@/lib/name-search";
 
 export type { ModalActionType };
@@ -45,11 +49,8 @@ export default function GlobalActionModal({
   const [expEmployees, setExpEmployees] = useState<EmployeePayrollSummary[]>([]);
   const [expDoctors, setExpDoctors] = useState<DoctorFinanceSummary[]>([]);
 
-  // حقول المريض
-  const [patientName, setPatientName] = useState("");
-  const [patientPhone, setPatientPhone] = useState("");
-  const [patientAge, setPatientAge] = useState("");
-  const [patientGender, setPatientGender] = useState("ذكر");
+  // حقول المريض (مطابقة تماماً لشاشة المرضى)
+  const [patientForm, setPatientForm] = useState<PatientFormValues>(EMPTY_PATIENT_FORM);
 
   // حقول الموظف
   const [empName, setEmpName] = useState("");
@@ -366,9 +367,7 @@ export default function GlobalActionModal({
   };
 
   const resetFormState = () => {
-    setPatientName("");
-    setPatientPhone("");
-    setPatientAge("");
+    setPatientForm(EMPTY_PATIENT_FORM);
     setEmpName("");
     setEmpPhone("");
     setEmpSalary("");
@@ -402,11 +401,16 @@ export default function GlobalActionModal({
       if (actionType === "patient") {
         endpoint = "/api/patients";
         payload = {
-          name: patientName,
-          fullName: patientName,
-          phone: patientPhone,
-          age: patientAge ? Number(patientAge) : undefined,
-          gender: patientGender,
+          name: patientForm.fullName,
+          fullName: patientForm.fullName,
+          phone: patientForm.phone,
+          gender: patientForm.gender,
+          birthDate: patientForm.birthDate || undefined,
+          nationalId: patientForm.nationalId || undefined,
+          address: patientForm.address || undefined,
+          leadSource: patientForm.leadSource || undefined,
+          allergies: patientForm.allergies || undefined,
+          medicalHistory: patientForm.medicalHistory || undefined,
         };
       } else if (actionType === "employee") {
         if (!empDepartmentId && departments.length > 0) {
@@ -585,7 +589,7 @@ export default function GlobalActionModal({
           ) : (
             <h2 className="text-base font-black text-slate-800">
               {actionType === "invoice" && "فاتورة جديدة"}
-              {actionType === "patient" && "تسجيل مريض جديد"}
+              {actionType === "patient" && "تسجيل ملف مريض جديد"}
               {actionType === "employee" && "إضافة موظف جديد"}
               {actionType === "appointment" && "حجز كشف / موعد جديد"}
             </h2>
@@ -906,53 +910,7 @@ export default function GlobalActionModal({
           )}
 
           {actionType === "patient" && (
-            <>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">اسم المريض بالكامل *</label>
-                <input
-                  type="text"
-                  required
-                  value={patientName}
-                  onChange={(e) => setPatientName(e.target.value)}
-                  placeholder="الاسم الثلاثي أو الرباعي"
-                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#0284c7]"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">رقم الهاتف *</label>
-                  <input
-                    type="tel"
-                    required
-                    dir="ltr"
-                    value={patientPhone}
-                    onChange={(e) => setPatientPhone(e.target.value)}
-                    placeholder="01xxxxxxxxx"
-                    className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs font-mono text-left outline-none focus:border-[#0284c7]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">السن</label>
-                  <input
-                    type="number"
-                    value={patientAge}
-                    onChange={(e) => setPatientAge(e.target.value)}
-                    className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#0284c7]"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">النوع</label>
-                <select
-                  value={patientGender}
-                  onChange={(e) => setPatientGender(e.target.value)}
-                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs font-bold bg-white outline-none focus:border-[#0284c7]"
-                >
-                  <option value="ذكر">ذكر</option>
-                  <option value="أنثى">أنثى</option>
-                </select>
-              </div>
-            </>
+            <PatientFormFields form={patientForm} onChange={setPatientForm} />
           )}
 
           {actionType === "employee" && (
@@ -1579,13 +1537,19 @@ export default function GlobalActionModal({
               <button
                 type="submit"
                 disabled={loading}
-                className="px-6 py-2.5 rounded-xl text-xs font-black bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-60 text-white flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+                className={`px-6 py-2.5 rounded-xl text-xs font-black disabled:opacity-60 text-white flex items-center gap-1.5 shadow-xs transition cursor-pointer ${
+                  actionType === "patient"
+                    ? "bg-emerald-600 hover:bg-emerald-700"
+                    : "bg-[#0284c7] hover:bg-[#0369a1]"
+                }`}
               >
                 {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
                 {actionType === "invoice"
                   ? "إنشاء الفاتورة"
                   : actionType === "appointment"
                   ? "تأكيد حجز الكشف"
+                  : actionType === "patient"
+                  ? "حفظ ملف المريض"
                   : "حفظ البيانات"}
               </button>
               <button

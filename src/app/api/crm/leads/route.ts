@@ -15,6 +15,7 @@ import {
   LEAD_SOURCES,
   LEAD_SOURCE_LABELS,
   LEAD_STATUSES,
+  normalizeSourceKey,
 } from '@/lib/crm';
 
 const VALID_SOURCES = new Set<string>(LEAD_SOURCES.map((s) => s.id));
@@ -204,8 +205,27 @@ export async function PATCH(req: Request) {
           .where(eq(patients.phone, existing.phone))
           .limit(1);
 
+        const normalizedLeadSource =
+          normalizeSourceKey(existing.source, { emptyAsUnspecified: true }) !==
+          'UNSPECIFIED'
+            ? normalizeSourceKey(existing.source)
+            : null;
+
         if (existingPatient) {
           patientId = existingPatient.id;
+          if (normalizedLeadSource) {
+            const [fullExisting] = await db
+              .select({ leadSource: patients.leadSource })
+              .from(patients)
+              .where(eq(patients.id, existingPatient.id))
+              .limit(1);
+            if (!fullExisting?.leadSource) {
+              await db
+                .update(patients)
+                .set({ leadSource: normalizedLeadSource })
+                .where(eq(patients.id, existingPatient.id));
+            }
+          }
         } else {
           const suffix = Math.floor(100000 + Math.random() * 900000);
           const [newPatient] = await db
@@ -214,7 +234,7 @@ export async function PATCH(req: Request) {
               fileNumber: `P-${new Date().getFullYear()}-${suffix}`,
               fullName: existing.fullName,
               phone: existing.phone,
-              leadSource: LEAD_SOURCE_LABELS[existing.source] || existing.source,
+              leadSource: normalizedLeadSource,
             })
             .returning();
           patientId = newPatient.id;

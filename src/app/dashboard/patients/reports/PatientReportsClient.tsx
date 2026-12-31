@@ -15,6 +15,13 @@ import {
 } from 'lucide-react';
 import { formatEGP } from '@/lib/safes';
 import { PastelKpiCard } from '@/components/PastelReportKit';
+import {
+  getLeadSourceLabel,
+  LEAD_SOURCES,
+  normalizeSourceKey,
+  UNSPECIFIED_LEAD_SOURCE_ID,
+  UNSPECIFIED_LEAD_SOURCE_LABEL,
+} from '@/lib/crm';
 
 export interface ReportPatient {
   id: string;
@@ -64,11 +71,22 @@ export default function PatientReportsClient({
   const [dateTo, setDateTo] = useState('');
 
   const leadSources = useMemo(() => {
-    const set = new Set<string>();
-    patients.forEach((p) => {
-      if (p.leadSource) set.add(p.leadSource);
-    });
-    return Array.from(set);
+    const hasUnspecified = patients.some(
+      (p) =>
+        normalizeSourceKey(p.leadSource, { emptyAsUnspecified: true }) ===
+        UNSPECIFIED_LEAD_SOURCE_ID
+    );
+    const list: { id: string; label: string }[] = LEAD_SOURCES.map((s) => ({
+      id: s.id,
+      label: s.label,
+    }));
+    if (hasUnspecified) {
+      list.push({
+        id: UNSPECIFIED_LEAD_SOURCE_ID,
+        label: UNSPECIFIED_LEAD_SOURCE_LABEL,
+      });
+    }
+    return list;
   }, [patients]);
 
   const filteredAppointments = useMemo(() => {
@@ -98,14 +116,24 @@ export default function PatientReportsClient({
     const q = searchQuery.trim().toLowerCase();
     return patients
       .filter((p) => {
-        if (sourceFilter !== 'ALL' && (p.leadSource || 'غير محدد') !== sourceFilter) {
+        const normalizedSource = normalizeSourceKey(p.leadSource, {
+          emptyAsUnspecified: true,
+        });
+        const sourceLabel = getLeadSourceLabel(p.leadSource);
+        if (sourceFilter !== 'ALL' && normalizedSource !== sourceFilter) {
           return false;
         }
         if (genderFilter !== 'ALL' && (p.gender || 'غير محدد') !== genderFilter) {
           return false;
         }
         if (q) {
-          const hay = [p.fullName, p.fileNumber, p.phone, p.leadSource]
+          const hay = [
+            p.fullName,
+            p.fileNumber,
+            p.phone,
+            p.leadSource,
+            sourceLabel,
+          ]
             .join(' ')
             .toLowerCase();
           if (!hay.includes(q)) return false;
@@ -174,8 +202,8 @@ export default function PatientReportsClient({
   const sourceBreakdown = useMemo(() => {
     const map = new Map<string, number>();
     for (const r of patientRows) {
-      const key = r.leadSource || 'مباشر / غير محدد';
-      map.set(key, (map.get(key) || 0) + 1);
+      const label = getLeadSourceLabel(r.leadSource);
+      map.set(label, (map.get(label) || 0) + 1);
     }
     const max = Math.max(1, ...Array.from(map.values()));
     return Array.from(map.entries())
@@ -245,7 +273,7 @@ export default function PatientReportsClient({
       r.fileNumber,
       `"${r.fullName.replace(/"/g, '""')}"`,
       r.phone,
-      `"${(r.leadSource || 'غير محدد').replace(/"/g, '""')}"`,
+      `"${getLeadSourceLabel(r.leadSource).replace(/"/g, '""')}"`,
       r.visitsCount,
       r.totalBilled.toFixed(2),
       r.totalPaid.toFixed(2),
@@ -382,8 +410,8 @@ export default function PatientReportsClient({
           >
             <option value="ALL">كل مصادر الوصول</option>
             {leadSources.map((src) => (
-              <option key={src} value={src}>
-                {src}
+              <option key={src.id} value={src.id}>
+                {src.label}
               </option>
             ))}
           </select>
@@ -519,7 +547,7 @@ export default function PatientReportsClient({
                       </div>
                     </td>
                     <td className="py-3.5 px-4 text-xs text-slate-600">
-                      {row.leadSource || 'مباشر'}
+                      {getLeadSourceLabel(row.leadSource)}
                     </td>
                     <td className="py-3.5 px-4 font-mono text-xs text-slate-600">
                       {row.createdDate}

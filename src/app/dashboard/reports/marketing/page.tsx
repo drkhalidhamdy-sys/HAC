@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   AlertTriangle,
   Download,
@@ -24,8 +25,11 @@ interface MarketingPayload {
     loyaltyRedeemed: number;
   };
   channels: {
+    sourceId?: string;
     source: string;
     newPatients: number;
+    leadsCount?: number;
+    convertedLeadsCount?: number;
     totalAppointments: number;
     completedAppointments: number;
     cancelledAppointments: number;
@@ -78,6 +82,7 @@ export default function ReportsMarketingPage() {
     const headers = [
       'مصدر المريض / القناة',
       'مرضى جدد',
+      'العملاء المحتملون',
       'إجمالي المواعيد',
       'مكتملة',
       'نسبة التحويل %',
@@ -88,6 +93,7 @@ export default function ReportsMarketingPage() {
     const rows = data.channels.map((c) => [
       c.source,
       c.newPatients,
+      c.leadsCount ?? 0,
       c.totalAppointments,
       c.completedAppointments,
       c.conversionRate,
@@ -107,6 +113,8 @@ export default function ReportsMarketingPage() {
   };
 
   const summary = data?.summary;
+  const revenueChartItems = (data?.channels || []).filter((c) => c.revenue > 0);
+  const patientsChartItems = (data?.channels || []).filter((c) => c.newPatients > 0);
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
@@ -117,11 +125,17 @@ export default function ReportsMarketingPage() {
             تقارير التسويق ومصادر المرضى
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            تحليل قنوات استقطاب المرضى، معدلات تحويل الحجوزات، العائد المالي لكل قناة، ونمو المركز شهرياً
+            تحليل قنوات استقطاب المرضى المرتبطة مباشرة بشاشة تسجيل المرضى وقسم التسويق، ومعدلات التحويل والعائد المالي
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/dashboard/crm/sources"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold"
+          >
+            مصادر المرضى (التسويق)
+          </Link>
           <button
             type="button"
             onClick={loadReport}
@@ -214,10 +228,10 @@ export default function ReportsMarketingPage() {
         </div>
       )}
 
-      {data && data.channels.length > 0 && (
+      {data && revenueChartItems.length > 0 ? (
         <PastelDonutChart
           title="توزيع العائد حسب القناة التسويقية"
-          items={data.channels.map((c) => ({
+          items={revenueChartItems.map((c) => ({
             name: c.source,
             value: c.revenue,
             count: c.invoicesCount,
@@ -226,7 +240,19 @@ export default function ReportsMarketingPage() {
           totalTone="sky"
           formatValue={(v) => `${formatCurrency(v)} ج.م`}
         />
-      )}
+      ) : data && patientsChartItems.length > 0 ? (
+        <PastelDonutChart
+          title="توزيع المرضى المسجلين حسب مصدر الوصول"
+          items={patientsChartItems.map((c) => ({
+            name: c.source,
+            value: c.newPatients,
+            count: c.newPatients,
+          }))}
+          totalLabel="إجمالي المرضى"
+          totalTone="sky"
+          formatValue={(v) => `${v} مريض`}
+        />
+      ) : null}
 
       {/* Channels Table */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
@@ -239,6 +265,7 @@ export default function ReportsMarketingPage() {
               <tr>
                 <th className="p-3.5 font-bold">القناة / مصدر المعرفة</th>
                 <th className="p-3.5 font-bold">مرضى جدد</th>
+                <th className="p-3.5 font-bold">العملاء المحتملون</th>
                 <th className="p-3.5 font-bold">المواعيد (مكتمل / الكل)</th>
                 <th className="p-3.5 font-bold">نسبة التحويل</th>
                 <th className="p-3.5 font-bold">عدد الفواتير</th>
@@ -249,21 +276,22 @@ export default function ReportsMarketingPage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-400">
+                  <td colSpan={8} className="p-8 text-center text-slate-400">
                     جاري تحليل قنوات التسويق...
                   </td>
                 </tr>
               ) : !data || data.channels.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-400">
+                  <td colSpan={8} className="p-8 text-center text-slate-400">
                     لا توجد بيانات قنوات تسويقية في الفترة المحددة.
                   </td>
                 </tr>
               ) : (
                 data.channels.map((ch) => (
-                  <tr key={ch.source} className="hover:bg-slate-50/80">
+                  <tr key={ch.sourceId || ch.source} className="hover:bg-slate-50/80">
                     <td className="p-3.5 font-bold text-slate-900">{ch.source}</td>
                     <td className="p-3.5 font-mono font-bold text-[#0284c7]">{ch.newPatients}</td>
+                    <td className="p-3.5 font-mono text-slate-700">{ch.leadsCount ?? 0}</td>
                     <td className="p-3.5 font-mono">
                       {ch.completedAppointments} / {ch.totalAppointments}
                     </td>

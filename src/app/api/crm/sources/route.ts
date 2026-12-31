@@ -8,6 +8,8 @@ import {
   LEAD_SOURCES,
   LEAD_SOURCE_LABELS,
   normalizeSourceKey,
+  UNSPECIFIED_LEAD_SOURCE_ID,
+  UNSPECIFIED_LEAD_SOURCE_LABEL,
 } from '@/lib/crm';
 
 export async function GET(req: Request) {
@@ -87,13 +89,16 @@ export async function GET(req: Request) {
     for (const pat of patientRows) {
       const rev = revenueByPatient.get(pat.id) || 0;
       totalPatientRevenue += rev;
-      if (pat.leadSource && pat.leadSource.trim()) {
+      const key = normalizeSourceKey(pat.leadSource, { emptyAsUnspecified: true });
+      if (key !== UNSPECIFIED_LEAD_SOURCE_ID) {
         patientsWithSource += 1;
       }
-      const key = normalizeSourceKey(pat.leadSource);
       const entry = bucketMap.get(key) || {
         sourceId: key,
-        label: LEAD_SOURCE_LABELS[key] || key,
+        label:
+          key === UNSPECIFIED_LEAD_SOURCE_ID
+            ? UNSPECIFIED_LEAD_SOURCE_LABEL
+            : LEAD_SOURCE_LABELS[key] || key,
         patientsCount: 0,
         leadsCount: 0,
         convertedLeadsCount: 0,

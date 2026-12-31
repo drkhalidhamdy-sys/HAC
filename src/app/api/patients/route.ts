@@ -7,6 +7,7 @@ import { requireApiAuth } from '@/lib/api-auth';
 import { resolveEffectivePermissions } from '@/lib/permissions';
 import { logAudit } from '@/lib/security';
 import { generateNextPatientFileNumber } from '@/lib/numbering';
+import { normalizeLeadSourceForStorage } from '@/lib/crm';
 
 export async function GET(req: Request) {
   const auth = await requireApiAuth(req);
@@ -57,8 +58,23 @@ export async function POST(req: Request) {
 
     const fileNumber = await generateNextPatientFileNumber(db);
 
-    const rawGender = String(body.gender || 'MALE').trim();
+    const rawGender = String(body.gender || 'MALE').trim().toUpperCase();
     const gender = rawGender === 'أنثى' || rawGender === 'FEMALE' ? 'FEMALE' : 'MALE';
+
+    let birthDate: Date | null = null;
+    if (body.birthDate) {
+      const parsed = new Date(String(body.birthDate).trim());
+      if (Number.isNaN(parsed.getTime())) {
+        return NextResponse.json(
+          { error: 'تاريخ الميلاد المدخل غير صالح' },
+          { status: 400 }
+        );
+      }
+      birthDate = parsed;
+    }
+
+    const rawMedical =
+      body.chronicDiseases !== undefined ? body.chronicDiseases : body.medicalHistory;
 
     const [created] = await db
       .insert(patients)
@@ -67,13 +83,29 @@ export async function POST(req: Request) {
         fullName,
         phone,
         gender,
-        nationalId: body.nationalId ? String(body.nationalId).trim() : null,
-        address: body.address ? String(body.address).trim() : null,
-        allergies: body.allergies ? String(body.allergies).trim() : null,
-        chronicDiseases: body.medicalHistory ? String(body.medicalHistory).trim() : null,
-        leadSource: body.leadSource ? String(body.leadSource).trim() : null,
+        birthDate,
+        nationalId: body.nationalId ? String(body.nationalId).trim().slice(0, 60) : null,
+        address: body.address ? String(body.address).trim().slice(0, 300) : null,
+        allergies: body.allergies ? String(body.allergies).trim().slice(0, 500) : null,
+        chronicDiseases: rawMedical ? String(rawMedical).trim().slice(0, 1000) : null,
+        leadSource: normalizeLeadSourceForStorage(body.leadSource),
       })
       .returning();
+
+    await logAudit({
+      userId: auth.dbUser.id,
+      action: 'CREATE_PATIENT',
+      entity: 'Patient',
+      entityId: created.id,
+      newData: created,
+    });
+
+    revalidatePath('/dashboard/patients');
+    revalidatePath('/dashboard/patients/list');
+    revalidatePath('/dashboard/patients/reports');
+    revalidatePath('/dashboard/crm/sources');
+    revalidatePath('/dashboard/reports/marketing');
+    revalidatePath('/dashboard');
 
     return NextResponse.json({
       success: true,
@@ -193,7 +225,7 @@ export async function PATCH(req: Request) {
         : existing.chronicDiseases;
     const leadSource =
       body?.leadSource !== undefined
-        ? String(body.leadSource ?? '').trim().slice(0, 120) || null
+        ? normalizeLeadSourceForStorage(body.leadSource)
         : existing.leadSource;
 
     const [updated] = await db
@@ -223,8 +255,11 @@ export async function PATCH(req: Request) {
 
     revalidatePath('/dashboard/patients');
     revalidatePath('/dashboard/patients/list');
+    revalidatePath('/dashboard/patients/reports');
     revalidatePath('/dashboard/patients/medical-file');
     revalidatePath('/dashboard/patients/statement');
+    revalidatePath('/dashboard/crm/sources');
+    revalidatePath('/dashboard/reports/marketing');
     revalidatePath('/dashboard/appointments');
     revalidatePath('/dashboard/appointments/booking');
     revalidatePath('/dashboard/invoices');

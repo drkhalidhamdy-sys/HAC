@@ -6,6 +6,7 @@ import { appointments, invoices, patients } from '@/db/schema.ts';
 import { logAudit } from '@/lib/security';
 import { generateNextPatientFileNumber } from '@/lib/numbering';
 import { filterAndRankByName } from '@/lib/name-search';
+import { normalizeLeadSourceForStorage } from '@/lib/crm';
 import { revalidatePath } from 'next/cache';
 
 export async function getPatients(search?: string) {
@@ -125,7 +126,7 @@ export async function createPatient(data: {
         birthDate: data.birthDate ? new Date(data.birthDate) : null,
         nationalId: data.nationalId?.trim() || null,
         address: data.address?.trim() || null,
-        leadSource: data.leadSource?.trim() || null,
+        leadSource: normalizeLeadSourceForStorage(data.leadSource),
         chronicDiseases: data.medicalHistory?.trim() || null,
         allergies: data.allergies?.trim() || null,
       })
@@ -143,6 +144,9 @@ export async function createPatient(data: {
 
     revalidatePath('/dashboard/patients');
     revalidatePath('/dashboard/patients/list');
+    revalidatePath('/dashboard/patients/reports');
+    revalidatePath('/dashboard/crm/sources');
+    revalidatePath('/dashboard/reports/marketing');
     revalidatePath('/dashboard');
     return patient;
   } catch (error) {

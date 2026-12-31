@@ -14,6 +14,7 @@ import {
   users,
 } from '@/db/schema.ts';
 import { parseDateRange, requireReportsAuth } from '@/lib/reports-auth';
+import { getLeadSourceLabel } from '@/lib/crm';
 
 export type CustomDatasetId =
   | 'invoices'
@@ -241,7 +242,8 @@ export async function GET(req: Request) {
           r.fullName.toLowerCase().includes(search) ||
           r.fileNumber.toLowerCase().includes(search) ||
           r.phone.toLowerCase().includes(search) ||
-          (r.leadSource || '').toLowerCase().includes(search)
+          (r.leadSource || '').toLowerCase().includes(search) ||
+          getLeadSourceLabel(r.leadSource).toLowerCase().includes(search)
         );
       });
 
@@ -269,7 +271,7 @@ export async function GET(req: Request) {
           fullName: r.fullName,
           phone: r.phone,
           gender: r.gender || '—',
-          leadSource: r.leadSource || 'غير محدد',
+          leadSource: getLeadSourceLabel(r.leadSource),
           loyaltyPoints: String(r.loyaltyPoints || 0),
           createdAt: r.createdAt ? r.createdAt.toISOString().slice(0, 10) : '—',
         })),

@@ -5,6 +5,11 @@ import { useRouter } from 'next/navigation';
 import { createPatient } from '@/actions/patients';
 import { getAuthHeaders } from '@/lib/firebase';
 import { filterAndRankByName } from '@/lib/name-search';
+import { resolveLeadSourceFormValue } from '@/lib/crm';
+import PatientFormFields, {
+  EMPTY_PATIENT_FORM,
+  type PatientFormValues,
+} from '@/components/PatientFormFields';
 import {
   Users,
   UserPlus,
@@ -30,17 +35,7 @@ interface PatientItem {
   _count: { appointments: number; invoices: number };
 }
 
-const EMPTY_FORM = {
-  fullName: '',
-  phone: '',
-  gender: 'MALE',
-  birthDate: '',
-  nationalId: '',
-  address: '',
-  leadSource: '',
-  allergies: '',
-  medicalHistory: '',
-};
+
 
 export default function PatientsClient({
   initialPatients,
@@ -56,7 +51,7 @@ export default function PatientsClient({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [form, setForm] = useState<PatientFormValues>(EMPTY_PATIENT_FORM);
 
   const filteredPatients = filterAndRankByName(
     initialPatients,
@@ -68,7 +63,7 @@ export default function PatientsClient({
   function openCreateModal() {
     setEditingPatient(null);
     setError('');
-    setForm(EMPTY_FORM);
+    setForm(EMPTY_PATIENT_FORM);
     setShowModal(true);
   }
 
@@ -85,7 +80,7 @@ export default function PatientsClient({
       birthDate: patient.birthDate ? patient.birthDate.slice(0, 10) : '',
       nationalId: patient.nationalId || '',
       address: patient.address || '',
-      leadSource: patient.leadSource || '',
+      leadSource: resolveLeadSourceFormValue(patient.leadSource),
       allergies: patient.allergies || '',
       medicalHistory: patient.medicalHistory || '',
     });
@@ -116,7 +111,7 @@ export default function PatientsClient({
       }
       setShowModal(false);
       setEditingPatient(null);
-      setForm(EMPTY_FORM);
+      setForm(EMPTY_PATIENT_FORM);
       router.refresh();
     } catch (err: unknown) {
       setError(
@@ -250,108 +245,7 @@ export default function PatientsClient({
               <div className="bg-rose-50 text-rose-700 p-3 rounded-lg text-sm">{error}</div>
             )}
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">
-                    الاسم الرباعي للمريض *
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    value={form.fullName}
-                    onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">
-                    رقم الهاتف *
-                  </label>
-                  <input
-                    required
-                    type="tel"
-                    value={form.phone}
-                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">النوع</label>
-                  <select
-                    value={form.gender}
-                    onChange={(e) => setForm({ ...form, gender: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
-                  >
-                    <option value="MALE">ذكر</option>
-                    <option value="FEMALE">أنثى</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">
-                    تاريخ الميلاد
-                  </label>
-                  <input
-                    type="date"
-                    value={form.birthDate}
-                    onChange={(e) => setForm({ ...form, birthDate: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">
-                    الرقم القومي
-                  </label>
-                  <input
-                    type="text"
-                    value={form.nationalId}
-                    onChange={(e) => setForm({ ...form, nationalId: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">
-                    العنوان
-                  </label>
-                  <input
-                    type="text"
-                    value={form.address}
-                    onChange={(e) => setForm({ ...form, address: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  حساسية من أدوية أو أطعمة (تنبيه طبي)
-                </label>
-                <input
-                  type="text"
-                  placeholder="مثال: حساسية البنسلين..."
-                  value={form.allergies}
-                  onChange={(e) => setForm({ ...form, allergies: e.target.value })}
-                  className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  التاريخ المرضي المزمن
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="ضغط، سكري، عمليات سابقة..."
-                  value={form.medicalHistory}
-                  onChange={(e) => setForm({ ...form, medicalHistory: e.target.value })}
-                  className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
-                />
-              </div>
+              <PatientFormFields form={form} onChange={setForm} />
 
               <div className="flex justify-end gap-3 pt-2">
                 <button

@@ -6,6 +6,11 @@ import { useRouter } from 'next/navigation';
 import { createPatient } from '@/actions/patients';
 import { getAuthHeaders } from '@/lib/firebase';
 import { filterAndRankByName } from '@/lib/name-search';
+import { getLeadSourceLabel, resolveLeadSourceFormValue } from '@/lib/crm';
+import PatientFormFields, {
+  EMPTY_PATIENT_FORM,
+  type PatientFormValues,
+} from '@/components/PatientFormFields';
 import {
   UserPlus,
   Search,
@@ -40,18 +45,6 @@ interface PatientItem {
 type ViewMode = 'progress' | 'table';
 type SortMode = 'amount' | 'recent';
 
-const EMPTY_FORM = {
-  fullName: '',
-  phone: '',
-  gender: 'MALE',
-  birthDate: '',
-  nationalId: '',
-  address: '',
-  leadSource: '',
-  allergies: '',
-  medicalHistory: '',
-};
-
 function formatMoney(amount: number) {
   return amount.toLocaleString('en-US', {
     minimumFractionDigits: 2,
@@ -77,7 +70,7 @@ export default function PatientsClient({
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [form, setForm] = useState<PatientFormValues>(EMPTY_PATIENT_FORM);
 
   useEffect(() => {
     setPatientsList(initialPatients);
@@ -119,7 +112,7 @@ export default function PatientsClient({
   function openCreateModal() {
     setEditingPatient(null);
     setError('');
-    setForm(EMPTY_FORM);
+    setForm(EMPTY_PATIENT_FORM);
     setShowModal(true);
   }
 
@@ -136,7 +129,7 @@ export default function PatientsClient({
       birthDate: patient.birthDate ? patient.birthDate.slice(0, 10) : '',
       nationalId: patient.nationalId || '',
       address: patient.address || '',
-      leadSource: patient.leadSource || '',
+      leadSource: resolveLeadSourceFormValue(patient.leadSource),
       allergies: patient.allergies || '',
       medicalHistory: patient.medicalHistory || '',
     });
@@ -205,7 +198,7 @@ export default function PatientsClient({
       }
       setShowModal(false);
       setEditingPatient(null);
-      setForm(EMPTY_FORM);
+      setForm(EMPTY_PATIENT_FORM);
       router.refresh();
     } catch (err: unknown) {
       setError(
@@ -376,6 +369,14 @@ export default function PatientsClient({
                             <span>{patient._count.appointments} زيارة</span>
                             <span>·</span>
                             <span>{patient._count.invoices} فاتورة</span>
+                            {patient.leadSource && (
+                              <>
+                                <span>·</span>
+                                <span className="text-sky-700 font-medium">
+                                  المصدر: {getLeadSourceLabel(patient.leadSource)}
+                                </span>
+                              </>
+                            )}
                             {balance > 0 && (
                               <>
                                 <span>·</span>
@@ -452,13 +453,14 @@ export default function PatientsClient({
                   <th className="px-5 py-3.5">رقم الملف</th>
                   <th className="px-5 py-3.5">اسم المريض</th>
                   <th className="px-5 py-3.5">رقم الهاتف</th>
+                  <th className="px-5 py-3.5">مصدر الوصول</th>
                   <th className="px-5 py-3.5">إجراءات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredPatients.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="p-12 text-center text-slate-400">
+                    <td colSpan={5} className="p-12 text-center text-slate-400">
                       لا يوجد مرضى مطابقون للبحث حالياً.
                     </td>
                   </tr>
@@ -473,6 +475,11 @@ export default function PatientsClient({
                       </td>
                       <td className="px-5 py-3.5 text-slate-600 font-mono" dir="ltr">
                         {patient.phone}
+                      </td>
+                      <td className="px-5 py-3.5 text-slate-600">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                          {getLeadSourceLabel(patient.leadSource)}
+                        </span>
                       </td>
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-2">
@@ -540,129 +547,7 @@ export default function PatientsClient({
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    الاسم الرباعي للمريض *
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    value={form.fullName}
-                    onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl p-2.5 text-xs outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    رقم الهاتف *
-                  </label>
-                  <input
-                    required
-                    type="tel"
-                    dir="ltr"
-                    value={form.phone}
-                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl p-2.5 text-xs outline-none focus:border-emerald-500 text-right font-mono"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    النوع
-                  </label>
-                  <select
-                    value={form.gender}
-                    onChange={(e) => setForm({ ...form, gender: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl p-2.5 text-xs outline-none focus:border-emerald-500"
-                  >
-                    <option value="MALE">ذكر</option>
-                    <option value="FEMALE">أنثى</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    تاريخ الميلاد
-                  </label>
-                  <input
-                    type="date"
-                    value={form.birthDate}
-                    onChange={(e) => setForm({ ...form, birthDate: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl p-2.5 text-xs outline-none focus:border-emerald-500"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    الرقم القومي / الهوية
-                  </label>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    placeholder="اختياري"
-                    value={form.nationalId}
-                    onChange={(e) => setForm({ ...form, nationalId: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl p-2.5 text-xs outline-none focus:border-emerald-500 text-right font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    مصدر المعرفة بالمركز
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="مثال: ترشيح، فيسبوك، إعلان..."
-                    value={form.leadSource}
-                    onChange={(e) => setForm({ ...form, leadSource: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl p-2.5 text-xs outline-none focus:border-emerald-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  العنوان
-                </label>
-                <input
-                  type="text"
-                  placeholder="المدينة / المنطقة / العنوان التفصيلي..."
-                  value={form.address}
-                  onChange={(e) => setForm({ ...form, address: e.target.value })}
-                  className="w-full border border-slate-300 rounded-xl p-2.5 text-xs outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  حساسية من أدوية أو أطعمة (تنبيه طبي)
-                </label>
-                <input
-                  type="text"
-                  placeholder="مثال: حساسية البنسلين..."
-                  value={form.allergies}
-                  onChange={(e) => setForm({ ...form, allergies: e.target.value })}
-                  className="w-full border border-slate-300 rounded-xl p-2.5 text-xs outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  التاريخ المرضي المزمن
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="ضغط، سكري، عمليات سابقة..."
-                  value={form.medicalHistory}
-                  onChange={(e) =>
-                    setForm({ ...form, medicalHistory: e.target.value })
-                  }
-                  className="w-full border border-slate-300 rounded-xl p-2.5 text-xs outline-none focus:border-emerald-500"
-                />
-              </div>
+              <PatientFormFields form={form} onChange={setForm} />
 
               <div className="flex justify-end gap-2 pt-2">
                 <button

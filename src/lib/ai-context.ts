@@ -12,6 +12,7 @@ import {
   services,
   specialties,
 } from "@/db/schema.ts";
+import { getLeadSourceLabel } from "@/lib/crm";
 
 export interface PricerServiceRow {
   id: string;
@@ -357,7 +358,7 @@ export async function fetchMarketingManagerContext(): Promise<MarketingManagerCo
     if (p.createdAt && new Date(p.createdAt) >= thirtyDaysAgo) {
       newPatients30d += 1;
     }
-    const src = (p.leadSource || "").trim() || "غير محدد / زيارة مباشرة";
+    const src = getLeadSourceLabel(p.leadSource);
     leadSourceMap.set(src, (leadSourceMap.get(src) || 0) + 1);
   }
 

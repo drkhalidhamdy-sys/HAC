@@ -2,11 +2,19 @@ import { NextResponse } from 'next/server';
 import { db } from '@/db/index.ts';
 import {
   appointments,
+  crmLeads,
   invoices,
   patientLoyaltyTransactions,
   patients,
 } from '@/db/schema.ts';
 import { parseDateRange, requireReportsAuth } from '@/lib/reports-auth';
+import {
+  LEAD_SOURCES,
+  LEAD_SOURCE_LABELS,
+  normalizeSourceKey,
+  UNSPECIFIED_LEAD_SOURCE_ID,
+  UNSPECIFIED_LEAD_SOURCE_LABEL,
+} from '@/lib/crm';
 
 export async function GET(req: Request) {
   const auth = await requireReportsAuth(req, 'marketing', ['crm']);
@@ -17,11 +25,12 @@ export async function GET(req: Request) {
     const { isInRange, fromParam, toParam } = parseDateRange(searchParams);
     const hasRange = Boolean(fromParam || toParam);
 
-    const [patientRows, apptRows, invoiceRows, loyaltyRows] = await Promise.all([
+    const [patientRows, apptRows, invoiceRows, loyaltyRows, leadRows] = await Promise.all([
       db.select().from(patients),
       db.select().from(appointments),
       db.select().from(invoices),
       db.select().from(patientLoyaltyTransactions),
+      db.select().from(crmLeads),
     ]);
 
     const patientMap = new Map(patientRows.map((p) => [p.id, p]));
@@ -41,13 +50,19 @@ export async function GET(req: Request) {
     const periodLoyalty = hasRange
       ? loyaltyRows.filter((l) => isInRange(l.createdAt))
       : loyaltyRows;
+    const periodLeads = hasRange
+      ? leadRows.filter((l) => isInRange(l.createdAt))
+      : leadRows;
 
-    // Channel aggregation by patient leadSource
+    // Unified channel aggregation linked to LEAD_SOURCES (same as Marketing & New Patient screen)
     const channelMap = new Map<
       string,
       {
+        sourceId: string;
         source: string;
         newPatients: number;
+        leadsCount: number;
+        convertedLeadsCount: number;
         totalAppointments: number;
         completedAppointments: number;
         cancelledAppointments: number;
@@ -56,12 +71,34 @@ export async function GET(req: Request) {
       }
     >();
 
+    for (const src of LEAD_SOURCES) {
+      channelMap.set(src.id, {
+        sourceId: src.id,
+        source: src.label,
+        newPatients: 0,
+        leadsCount: 0,
+        convertedLeadsCount: 0,
+        totalAppointments: 0,
+        completedAppointments: 0,
+        cancelledAppointments: 0,
+        invoicesCount: 0,
+        revenue: 0,
+      });
+    }
+
     const ensureChannel = (rawSource: string | null | undefined) => {
-      const label = (rawSource || '').trim() || 'غير محدد / زيارة مباشرة';
-      if (!channelMap.has(label)) {
-        channelMap.set(label, {
+      const key = normalizeSourceKey(rawSource, { emptyAsUnspecified: true });
+      const label =
+        key === UNSPECIFIED_LEAD_SOURCE_ID
+          ? UNSPECIFIED_LEAD_SOURCE_LABEL
+          : LEAD_SOURCE_LABELS[key] || key;
+      if (!channelMap.has(key)) {
+        channelMap.set(key, {
+          sourceId: key,
           source: label,
           newPatients: 0,
+          leadsCount: 0,
+          convertedLeadsCount: 0,
           totalAppointments: 0,
           completedAppointments: 0,
           cancelledAppointments: 0,
@@ -69,11 +106,19 @@ export async function GET(req: Request) {
           revenue: 0,
         });
       }
-      return channelMap.get(label)!;
+      return channelMap.get(key)!;
     };
 
     for (const p of periodPatients) {
       ensureChannel(p.leadSource).newPatients += 1;
+    }
+
+    for (const l of periodLeads) {
+      const ch = ensureChannel(l.source);
+      ch.leadsCount += 1;
+      if (l.status === 'CONVERTED' || l.status === 'BOOKED') {
+        ch.convertedLeadsCount += 1;
+      }
     }
 
     const patientVisitCounter = new Map<string, number>();
@@ -100,11 +145,18 @@ export async function GET(req: Request) {
         conversionRate:
           c.totalAppointments > 0
             ? Math.round((c.completedAppointments / c.totalAppointments) * 100)
-            : 0,
+            : c.leadsCount > 0
+              ? Math.round((c.convertedLeadsCount / c.leadsCount) * 100)
+              : 0,
         avgRevenuePerPatient:
           c.newPatients > 0 ? Number((c.revenue / c.newPatients).toFixed(2)) : 0,
       }))
-      .sort((a, b) => b.revenue - a.revenue || b.newPatients - a.newPatients);
+      .sort(
+        (a, b) =>
+          b.revenue - a.revenue ||
+          b.newPatients - a.newPatients ||
+          b.leadsCount - a.leadsCount
+      );
 
     // Monthly acquisition trend (YYYY-MM)
     const monthMap = new Map<

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { and, eq, gte, like } from 'drizzle-orm';
 import { db } from '@/db/index.ts';
+import { getLeadSourceLabel } from '@/lib/crm';
 import {
   appointments,
   auditLogs,
@@ -868,7 +869,7 @@ export async function GET(req: Request) {
       );
       const sourceCounts = new Map<string, number>();
       for (const p of monthPats) {
-        const src = (p.leadSource || '').trim() || 'غير محدد';
+        const src = getLeadSourceLabel(p.leadSource);
         sourceCounts.set(src, (sourceCounts.get(src) || 0) + 1);
       }
       let topSource = 'لا يوجد مصدر مسجل';

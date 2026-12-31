@@ -136,20 +136,73 @@ export const SEVERITY_OPTIONS = [
   { id: 'LOW', label: 'بسيطة', tone: 'bg-slate-100 text-slate-600 border-slate-200' },
 ] as const;
 
-export function normalizeSourceKey(raw: string | null | undefined): string {
+export const UNSPECIFIED_LEAD_SOURCE_ID = 'UNSPECIFIED';
+export const UNSPECIFIED_LEAD_SOURCE_LABEL = 'غير محدد';
+
+export type LeadSourceId = (typeof LEAD_SOURCES)[number]['id'];
+
+export function normalizeSourceKey(
+  raw: string | null | undefined,
+  options?: { emptyAsUnspecified?: boolean }
+): string {
   const val = String(raw || '').trim();
-  if (!val) return 'OTHER';
+  const isEmpty =
+    !val ||
+    val === UNSPECIFIED_LEAD_SOURCE_LABEL ||
+    val === 'غير محدد / زيارة مباشرة' ||
+    val === 'مباشر / غير محدد' ||
+    val.toUpperCase() === UNSPECIFIED_LEAD_SOURCE_ID;
+
+  if (isEmpty) {
+    return options?.emptyAsUnspecified ? UNSPECIFIED_LEAD_SOURCE_ID : 'OTHER';
+  }
+
   const upper = val.toUpperCase();
   if (LEAD_SOURCE_LABELS[upper]) return upper;
-  if (val.includes('فيس') || upper.includes('FACE')) return 'FACEBOOK';
-  if (val.includes('انست') || val.includes('إنست') || upper.includes('INSTA')) return 'INSTAGRAM';
-  if (val.includes('جوجل') || upper.includes('GOOG')) return 'GOOGLE';
-  if (val.includes('واتس') || upper.includes('WHATS')) return 'WHATSAPP';
+  if (val.includes('فيس') || val.includes('فسبوك') || upper.includes('FACE') || upper === 'FB') return 'FACEBOOK';
+  if (val.includes('انست') || val.includes('إنست') || upper.includes('INSTA') || upper === 'IG') return 'INSTAGRAM';
+  if (val.includes('جوجل') || val.includes('قوقل') || val.includes('خرائط') || upper.includes('GOOG') || upper.includes('MAPS')) return 'GOOGLE';
+  if (val.includes('واتس') || upper.includes('WHATS') || upper === 'WA') return 'WHATSAPP';
   if (val.includes('تيك') || upper.includes('TIK')) return 'TIKTOK';
-  if (val.includes('موقع') || upper.includes('WEB')) return 'WEBSITE';
-  if (val.includes('ترشيح') || val.includes('صديق') || val.includes('إحال') || upper.includes('REF')) return 'REFERRAL';
-  if (val.includes('مباشر') || val.includes('زيار') || upper.includes('WALK')) return 'WALK_IN';
+  if (val.includes('موقع') || val.includes('الموقع') || upper.includes('WEB') || upper.includes('SITE')) return 'WEBSITE';
+  if (
+    val.includes('ترشيح') ||
+    val.includes('صديق') ||
+    val.includes('إحال') ||
+    val.includes('احال') ||
+    val.includes('أقارب') ||
+    val.includes('اقارب') ||
+    val.includes('معارف') ||
+    upper.includes('REF')
+  ) {
+    return 'REFERRAL';
+  }
+  if (val.includes('مباشر') || val.includes('زيار') || val.includes('مرور') || upper.includes('WALK')) return 'WALK_IN';
   return 'OTHER';
+}
+
+export function normalizeLeadSourceForStorage(
+  raw: string | null | undefined
+): string | null {
+  const key = normalizeSourceKey(raw, { emptyAsUnspecified: true });
+  if (key === UNSPECIFIED_LEAD_SOURCE_ID) return null;
+  return key;
+}
+
+export function resolveLeadSourceFormValue(
+  raw: string | null | undefined
+): string {
+  const key = normalizeSourceKey(raw, { emptyAsUnspecified: true });
+  return key === UNSPECIFIED_LEAD_SOURCE_ID ? '' : key;
+}
+
+export function getLeadSourceLabel(
+  raw: string | null | undefined,
+  emptyLabel: string = UNSPECIFIED_LEAD_SOURCE_LABEL
+): string {
+  const key = normalizeSourceKey(raw, { emptyAsUnspecified: true });
+  if (key === UNSPECIFIED_LEAD_SOURCE_ID) return emptyLabel;
+  return LEAD_SOURCE_LABELS[key] || String(raw || '').trim() || emptyLabel;
 }
 
 export function buildWhatsappHref(phone: string | null | undefined, text?: string): string {

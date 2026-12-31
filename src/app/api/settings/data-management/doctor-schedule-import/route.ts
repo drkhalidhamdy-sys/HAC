@@ -12,6 +12,7 @@ import { logAudit } from '@/lib/security';
 import {
   matchDoctorInDatabase,
   matchSpecialtyInDatabase,
+  parseScheduleGridDeterministic,
   sanitizeExtractedShifts,
   type DbDoctorOption,
   type DbSpecialtyOption,
@@ -169,6 +170,7 @@ export async function GET(req: Request) {
       doctors: dbDoctors,
       specialties: dbSpecialties,
       canImport: checkDataManagementPermission(auth.dbUser, 'import'),
+      aiPdfSupported: Boolean(process.env.GEMINI_API_KEY?.trim()),
     });
   } catch (error) {
     console.error('GET doctor-schedule-import error:', error);
@@ -240,6 +242,16 @@ export async function POST(req: Request) {
         );
       }
 
+      if (!process.env.GEMINI_API_KEY?.trim()) {
+        return NextResponse.json(
+          {
+            error:
+              'قراءة ملفات PDF والصور تتطلب إضافة GEMINI_API_KEY في ملف إعدادات الخادم (.env). يمكنك حالياً رفع الجدول بصيغة Excel (.xlsx) أو CSV للعمل مباشرة بدون مفتاح ذكاء اصطناعي.',
+          },
+          { status: 503 }
+        );
+      }
+
       const bytes = Buffer.from(await file.arrayBuffer());
       const base64Data = bytes.toString('base64');
       const isPdf = resolvedMime === 'application/pdf';
@@ -282,6 +294,63 @@ export async function POST(req: Request) {
     // ------------------------------------------------------------------------
     const body = await req.json();
     const mode = typeof body?.mode === 'string' ? body.mode.trim() : '';
+
+    if (mode === 'parse_grid') {
+      const rawGrid = Array.isArray(body?.grid) ? body.grid : [];
+      if (rawGrid.length === 0) {
+        return NextResponse.json(
+          { error: 'ملف الجدول فارغ ولا يحتوي على بيانات' },
+          { status: 400 }
+        );
+      }
+      const grid: string[][] = rawGrid
+        .slice(0, 1000)
+        .filter((r: unknown) => Array.isArray(r))
+        .map((r: unknown[]) => r.slice(0, 60).map((c) => String(c ?? '')));
+
+      const deterministic = parseScheduleGridDeterministic(grid);
+      if (deterministic.length > 0) {
+        return await buildMatchedResponseFromList(deterministic);
+      }
+
+      // If table format was non-standard and GEMINI_API_KEY is available, fall back to AI text extraction
+      if (process.env.GEMINI_API_KEY?.trim()) {
+        const textContent = grid.map((r) => r.join('\t')).join('\n');
+        const ai = getGeminiClient();
+        const interaction = await ai.interactions.create({
+          model: 'gemini-helium',
+          system_instruction: EXTRACTION_SYSTEM_INSTRUCTION,
+          input: `استخرج جدول مواعيد جميع الأطباء والتخصصات بدقة كاملة من الجدول التالي بصيغة JSON المطلوبة:\n\n${textContent}`,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: EXTRACTION_RESPONSE_SCHEMA,
+          },
+          store: false,
+        });
+        const rawText = interaction.output_text?.trim() || '{"doctors":[]}';
+        return await buildMatchedParseResponse(rawText);
+      }
+
+      return NextResponse.json(
+        {
+          error:
+            'لم يتم التعرف على أعمدة الأيام أو عمود اسم الطبيب داخل ملف Excel/CSV. يرجى تحميل «نموذج جدول Excel/CSV» ومطابقة العناوين ثم إعادة الرفع.',
+        },
+        { status: 422 }
+      );
+    }
+
+    if (mode === 'parse_json') {
+      const rawList = Array.isArray(body?.doctors) ? body.doctors : [];
+      if (rawList.length === 0) {
+        return NextResponse.json(
+          { error: 'ملف JSON لا يحتوي على قائمة أطباء (doctors)' },
+          { status: 400 }
+        );
+      }
+      return await buildMatchedResponseFromList(rawList);
+    }
 
     if (mode === 'parse_text') {
       const textContent =
@@ -583,6 +652,10 @@ async function buildMatchedParseResponse(rawJsonText: string) {
     );
   }
 
+  return await buildMatchedResponseFromList(rawList);
+}
+
+async function buildMatchedResponseFromList(rawList: unknown[]) {
   const { dbDoctors, dbSpecialties } = await loadDatabaseContext();
 
   const rows: ExtractedDoctorScheduleRow[] = [];
