@@ -1394,6 +1394,119 @@ export const hrJobApplications = pgTable('hr_job_applications', {
 });
 
 // ============================================================================
+// 15. MARKETING & CRM (CAMPAIGNS, LEADS, REVIEWS, SUPPORT, COMPLAINTS)
+// ============================================================================
+
+export const crmCampaigns = pgTable('crm_campaigns', {
+  id: text('id')
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  name: text('name').notNull(),
+  channel: text('channel').notNull().default('FACEBOOK'), // FACEBOOK | INSTAGRAM | GOOGLE_ADS | WHATSAPP | SMS | TIKTOK | INFLUENCER | OFFLINE
+  status: text('status').notNull().default('ACTIVE'), // DRAFT | ACTIVE | PAUSED | COMPLETED
+  budget: doublePrecision('budget').notNull().default(0),
+  spent: doublePrecision('spent').notNull().default(0),
+  targetLeads: integer('target_leads').notNull().default(0),
+  startDate: text('start_date'), // YYYY-MM-DD
+  endDate: text('end_date'), // YYYY-MM-DD
+  specialtyId: text('specialty_id').references(() => specialties.id),
+  targetAudience: text('target_audience'),
+  notes: text('notes'),
+  createdById: text('created_by_id').references(() => users.id),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
+export const crmLeads = pgTable('crm_leads', {
+  id: text('id')
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  fullName: text('full_name').notNull(),
+  phone: text('phone').notNull(),
+  email: text('email'),
+  source: text('source').notNull().default('FACEBOOK'), // FACEBOOK | INSTAGRAM | GOOGLE | WHATSAPP | TIKTOK | WEBSITE | REFERRAL | WALK_IN | OTHER
+  campaignId: text('campaign_id').references(() => crmCampaigns.id),
+  interestedSpecialtyId: text('interested_specialty_id').references(() => specialties.id),
+  status: text('status').notNull().default('NEW'), // NEW | CONTACTED | INTERESTED | BOOKED | CONVERTED | LOST
+  priority: text('priority').notNull().default('MEDIUM'), // HIGH | MEDIUM | LOW
+  assignedToId: text('assigned_to_id').references(() => users.id),
+  followUpDate: text('follow_up_date'), // YYYY-MM-DD
+  estimatedValue: doublePrecision('estimated_value').notNull().default(0),
+  convertedPatientId: text('converted_patient_id').references(() => patients.id),
+  notes: text('notes'),
+  createdById: text('created_by_id').references(() => users.id),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
+export const crmReviews = pgTable('crm_reviews', {
+  id: text('id')
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  patientId: text('patient_id').references(() => patients.id),
+  patientName: text('patient_name').notNull(),
+  patientPhone: text('patient_phone'),
+  doctorId: text('doctor_id').references(() => doctors.id),
+  specialtyId: text('specialty_id').references(() => specialties.id),
+  rating: integer('rating').notNull().default(5), // 1..5
+  channel: text('channel').notNull().default('IN_CLINIC'), // GOOGLE_MAPS | FACEBOOK | WHATSAPP | IN_CLINIC | PHONE
+  comment: text('comment').notNull(),
+  reply: text('reply'),
+  repliedAt: timestamp('replied_at'),
+  repliedById: text('replied_by_id').references(() => users.id),
+  isFeatured: boolean('is_featured').notNull().default(false),
+  status: text('status').notNull().default('PUBLISHED'), // NEW | PUBLISHED | HIDDEN
+  createdById: text('created_by_id').references(() => users.id),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
+export const crmSupportTickets = pgTable('crm_support_tickets', {
+  id: text('id')
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  ticketNumber: text('ticket_number').notNull(),
+  patientId: text('patient_id').references(() => patients.id),
+  customerName: text('customer_name').notNull(),
+  customerPhone: text('customer_phone').notNull(),
+  channel: text('channel').notNull().default('WHATSAPP'), // PHONE | WHATSAPP | SOCIAL | RECEPTION | WEBSITE
+  category: text('category').notNull().default('INQUIRY'), // BOOKING | INQUIRY | FOLLOW_UP | PRICING | MEDICAL_REPORT | OTHER
+  subject: text('subject').notNull(),
+  details: text('details'),
+  priority: text('priority').notNull().default('MEDIUM'), // URGENT | HIGH | MEDIUM | LOW
+  status: text('status').notNull().default('OPEN'), // OPEN | IN_PROGRESS | WAITING_CUSTOMER | RESOLVED | CLOSED
+  assignedToId: text('assigned_to_id').references(() => users.id),
+  lastResponse: text('last_response'),
+  resolvedAt: timestamp('resolved_at'),
+  createdById: text('created_by_id').references(() => users.id),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
+export const crmComplaints = pgTable('crm_complaints', {
+  id: text('id')
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  referenceNumber: text('reference_number').notNull(),
+  type: text('type').notNull().default('COMPLAINT'), // COMPLAINT | SUGGESTION
+  patientId: text('patient_id').references(() => patients.id),
+  submitterName: text('submitter_name').notNull(),
+  submitterPhone: text('submitter_phone'),
+  departmentName: text('department_name'),
+  specialtyId: text('specialty_id').references(() => specialties.id),
+  doctorId: text('doctor_id').references(() => doctors.id),
+  subject: text('subject').notNull(),
+  details: text('details').notNull(),
+  severity: text('severity').notNull().default('MEDIUM'), // CRITICAL | HIGH | MEDIUM | LOW
+  status: text('status').notNull().default('NEW'), // NEW | UNDER_REVIEW | ACTION_TAKEN | RESOLVED | CLOSED
+  assignedToId: text('assigned_to_id').references(() => users.id),
+  resolutionNotes: text('resolution_notes'),
+  resolvedAt: timestamp('resolved_at'),
+  createdById: text('created_by_id').references(() => users.id),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
+// ============================================================================
 // RELATIONS
 // ============================================================================
 

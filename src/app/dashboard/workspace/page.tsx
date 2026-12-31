@@ -127,6 +127,7 @@ export default function WorkspaceHubPage() {
   >({});
   const [cardsMonth, setCardsMonth] = useState<string>("");
   const [cardsLoading, setCardsLoading] = useState<boolean>(true);
+  const [canCustomizeCards, setCanCustomizeCards] = useState<boolean>(true);
   const [customizerOpen, setCustomizerOpen] = useState<boolean>(false);
   const [savingCards, setSavingCards] = useState<boolean>(false);
 
@@ -152,6 +153,13 @@ export default function WorkspaceHubPage() {
         }
         if (typeof data?.month === "string") {
           setCardsMonth(data.month);
+        }
+        if (typeof data?.allowUserSelfCustomization === "boolean") {
+          setCanCustomizeCards(
+            Boolean(
+              data.allowUserSelfCustomization || data.canManageSystemLiveCards
+            )
+          );
         }
       }
     } catch (err) {
@@ -453,16 +461,18 @@ export default function WorkspaceHubPage() {
         ) : selectedCardIds.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center space-y-2.5">
             <div className="text-sm font-bold text-slate-800">
-              لم تقم بتفعيل أي بطاقات في مساحتي حالياً
+              لا توجد بطاقات حية مفعّلة في مساحتي حالياً
             </div>
-            <button
-              type="button"
-              onClick={() => setCustomizerOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold transition cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              إضافة بطاقة
-            </button>
+            {canCustomizeCards && (
+              <button
+                type="button"
+                onClick={() => setCustomizerOpen(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                إضافة بطاقة
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5">

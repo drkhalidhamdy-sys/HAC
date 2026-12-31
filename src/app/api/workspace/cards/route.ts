@@ -65,6 +65,14 @@ import {
   sanitizeDashboardWidgetIds,
   SUPER_ADMIN_DEFAULT_DASHBOARD_WIDGETS,
 } from '@/lib/dashboard-widgets';
+import {
+  canManageSystemLiveCards,
+  extractLiveCardsConfigFromTemplates,
+  resolveAllowedCardIdsForUser,
+  resolveEffectiveRoleDefaultCards,
+  resolveEffectiveSectionCardIds,
+  SYSTEM_LIVE_CARD_SECTIONS,
+} from '@/lib/live-cards-config';
 
 function extractUserWidgets(raw: unknown): Record<string, unknown> {
   return raw && typeof raw === 'object' && !Array.isArray(raw)
@@ -180,9 +188,23 @@ export async function GET(req: Request) {
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
 
-    const { allowedSectionIds, allowedCardIds } = resolveAllowedCardIds(
+    const settingsRows = await db
+      .select({
+        currency: centerSettings.currency,
+        printTemplates: centerSettings.printTemplates,
+      })
+      .from(centerSettings)
+      .where(eq(centerSettings.id, 'default'))
+      .limit(1);
+
+    const liveCardsConfig = extractLiveCardsConfigFromTemplates(
+      settingsRows[0]?.printTemplates
+    );
+
+    const { allowedSectionIds, allowedCardIds } = resolveAllowedCardIdsForUser(
       auth.dbUser.role,
-      auth.dbUser.permissions
+      auth.dbUser.permissions,
+      liveCardsConfig.disabledCardIds
     );
     const allowedSectionSet = new Set(allowedSectionIds);
     const allowedCardSet = new Set(allowedCardIds);
@@ -197,8 +219,17 @@ export async function GET(req: Request) {
     const hasSavedSelection = Array.isArray(widgets.workspaceCards);
     const rawSelected = hasSavedSelection
       ? sanitizeWorkspaceCardIds(widgets.workspaceCards, false)
-      : [...DEFAULT_WORKSPACE_CARD_IDS];
+      : resolveEffectiveRoleDefaultCards(liveCardsConfig, auth.dbUser.role);
     const selectedCardIds = rawSelected.filter((id) => allowedCardSet.has(id));
+
+    const sectionCards: Record<string, string[]> = {};
+    for (const sec of SYSTEM_LIVE_CARD_SECTIONS) {
+      sectionCards[sec.id] = resolveEffectiveSectionCardIds(
+        liveCardsConfig,
+        sec.id,
+        allowedCardSet
+      );
+    }
 
     const hasSavedDashboardHome =
       Array.isArray(widgets.dashboardHomeCards) ||
@@ -220,9 +251,8 @@ export async function GET(req: Request) {
       allowedDashboardWidgetSet.has(id)
     );
 
-    // Fetch core settings & personal HR data (always allowed for signed-in user)
+    // Fetch personal HR data (always allowed for signed-in user)
     const [
-      settingsRows,
       pointsConfig,
       myPointRows,
       myAttendanceRows,
@@ -230,14 +260,6 @@ export async function GET(req: Request) {
       monthExpensesRows,
       allDailyTasksRows,
     ] = await Promise.all([
-      db
-        .select({
-          currency: centerSettings.currency,
-          printTemplates: centerSettings.printTemplates,
-        })
-        .from(centerSettings)
-        .where(eq(centerSettings.id, 'default'))
-        .limit(1),
       loadHrPointsConfig(),
       db
         .select()
@@ -1219,6 +1241,9 @@ export async function GET(req: Request) {
       selectedCardIds,
       allowedSectionIds,
       allowedCardIds,
+      sectionCards,
+      allowUserSelfCustomization: liveCardsConfig.allowUserSelfCustomization,
+      canManageSystemLiveCards: canManageSystemLiveCards(auth.dbUser),
       dashboardHomeCards,
       dashboardHomeWidgets,
       allowedDashboardWidgetIds,
@@ -1242,9 +1267,19 @@ export async function PUT(req: Request) {
     const body = await req.json();
     const scope = typeof body?.scope === 'string' ? body.scope.trim() : 'workspace';
 
-    const { allowedCardIds } = resolveAllowedCardIds(
+    const [settingsRow] = await db
+      .select({ printTemplates: centerSettings.printTemplates })
+      .from(centerSettings)
+      .where(eq(centerSettings.id, 'default'))
+      .limit(1);
+    const liveCardsConfig = extractLiveCardsConfigFromTemplates(
+      settingsRow?.printTemplates
+    );
+
+    const { allowedCardIds } = resolveAllowedCardIdsForUser(
       auth.dbUser.role,
-      auth.dbUser.permissions
+      auth.dbUser.permissions,
+      liveCardsConfig.disabledCardIds
     );
     const allowedSet = new Set(allowedCardIds);
     const prevWidgets = extractUserWidgets(auth.dbUser.dashboardWidgets);
@@ -1303,6 +1338,16 @@ export async function PUT(req: Request) {
         dashboardHomeCards: nextDashboardCards,
         dashboardHomeWidgets: nextDashboardWidgets,
       });
+    }
+
+    if (
+      !liveCardsConfig.allowUserSelfCustomization &&
+      !canManageSystemLiveCards(auth.dbUser)
+    ) {
+      return NextResponse.json(
+        { error: 'تخصيص البطاقات الحية يتم إدارته مركزياً من قِبل مدير النظام' },
+        { status: 403 }
+      );
     }
 
     if (!Array.isArray(body?.cardIds)) {

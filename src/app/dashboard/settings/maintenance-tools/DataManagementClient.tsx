@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
   AlertTriangle,
+  CalendarClock,
   CheckCircle2,
   Clock,
   Database,
@@ -21,6 +22,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import DoctorScheduleImporter from '@/components/DoctorScheduleImporter';
 import { getAuthHeaders, onAnyAuthStateChanged } from '@/lib/firebase';
 import {
   gridToCsvText,
@@ -51,6 +53,7 @@ const ACTION_LABELS: Record<string, string> = {
   DOWNLOAD_BACKUP: 'نسخة احتياطية',
   EXPORT_DATA: 'تصدير بيانات',
   IMPORT_DATA: 'استيراد بيانات',
+  IMPORT_DOCTOR_SCHEDULE: 'استيراد جدول الأطباء',
   RESTORE_BACKUP: 'استعادة نسخة',
   UPDATE_BACKUP_POLICY: 'تحديث السياسة',
 };
@@ -74,7 +77,7 @@ export default function DataManagementClient({
   const router = useRouter();
   const [data, setData] = useState<DataManagementDashboardPayload>(initialData);
   const [activeTab, setActiveTab] = useState<
-    'BACKUP' | 'EXPORT' | 'IMPORT' | 'AUDIT'
+    'BACKUP' | 'EXPORT' | 'IMPORT' | 'DOCTOR_SCHEDULE' | 'AUDIT'
   >('BACKUP');
   const [refreshing, setRefreshing] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -789,6 +792,19 @@ export default function DataManagementClient({
 
         <button
           type="button"
+          onClick={() => setActiveTab('DOCTOR_SCHEDULE')}
+          className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            activeTab === 'DOCTOR_SCHEDULE'
+              ? 'border-[#0284c7] text-[#0284c7]'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <CalendarClock className="w-4 h-4" />
+          استيراد جدول الأطباء (PDF / صورة / Excel)
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('AUDIT')}
           className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'AUDIT'
@@ -1484,6 +1500,16 @@ export default function DataManagementClient({
             </div>
           )}
         </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* TAB 3B: SMART DOCTORS SCHEDULE IMPORTER                             */}
+      {/* =================================================================== */}
+      {activeTab === 'DOCTOR_SCHEDULE' && (
+        <DoctorScheduleImporter
+          canImport={data.canImport}
+          onImported={() => void refreshDashboard()}
+        />
       )}
 
       {/* =================================================================== */}

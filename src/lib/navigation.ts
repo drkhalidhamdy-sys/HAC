@@ -432,7 +432,7 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     children: [
       { id: "website", label: "إدارة الموقع الإلكتروني", href: "/dashboard/settings/website", description: "تعديل نصوص وصور وألوان الموقع العام وروابط واتساب والتواصل الاجتماعي وآراء المرضى" },
       { id: "quick-actions-manage", label: "إدارة الإجراءات السريعة", href: "/dashboard/settings/quick-actions", description: "إضافة وتخصيص أزرار الاختصارات السريعة لكل قسم", isQuickAction: true },
-      { id: "live-cards", label: "إدارة البطاقات الحية", href: "/dashboard/settings/live-cards", description: "إضافة وإزالة وترتيب البطاقات الحية في مساحتي من أقسام النظام" },
+      { id: "live-cards", label: "إدارة البطاقات الحية", href: "/dashboard/settings/live-cards", description: "إدارة البطاقات الحية المعروضة في كل قسم من أقسام النظام ولكل دور وموظف" },
       { id: "appearance", label: "المظهر", href: "/dashboard/settings/appearance", description: "اختيار لون النظام الأساسي، حجم الخط، ونوع الخط العربي" },
       { id: "android-app", label: "تطبيق الأندرويد و Google Play", href: "/dashboard/settings/android-app", description: "تجهيز ملف APK / AAB ورابط سياسة الخصوصية وملف التحقق لمتجر Google Play" },
       { id: "center-profile", label: "ملف المركز", href: "/dashboard/settings/center-profile", description: "اسم المركز، الشعار، العنوان، وبيانات التواصل" },

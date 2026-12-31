@@ -8,10 +8,17 @@ import { useAuth } from "@/components/AuthProvider";
 import { canAccessRoute, hasPermission } from "@/lib/permissions";
 import GlobalActionModal, { ModalActionType } from "@/components/GlobalActionModal";
 import { resolveQuickActionModal } from "@/lib/quick-action-modal";
+import { PastelKpiCard } from "@/components/PastelReportKit";
+import { WORKSPACE_CARD_ICONS } from "@/components/WorkspaceCardsCustomizer";
+import {
+  WORKSPACE_CARD_MAP,
+  type WorkspaceCardRuntimeData,
+} from "@/lib/workspace-cards";
+import { canManageSystemLiveCards } from "@/lib/live-cards-config";
 import {
   PlusCircle, FileText, CalendarPlus, UserPlus,
   Receipt, Stethoscope, PackagePlus, Wrench,
-  Sparkles, SlidersHorizontal, CheckCircle2, X
+  Sparkles, SlidersHorizontal, CheckCircle2, X, LayoutGrid
 } from "lucide-react";
 
 const ACTION_ICONS = [
@@ -50,29 +57,58 @@ export default function QuickActionsGridView({ moduleId }: { moduleId: string })
   const { dbUser } = useAuth();
   const mod = SYSTEM_NAVIGATION.find((m) => m.id === moduleId);
   const [customActions, setCustomActions] = useState<QuickActionItem[] | null>(null);
+  const [sectionCardIds, setSectionCardIds] = useState<string[]>([]);
+  const [cardsData, setCardsData] = useState<Record<string, WorkspaceCardRuntimeData>>({});
+  const [cardsLoaded, setCardsLoaded] = useState(false);
   const [activeModal, setActiveModal] = useState<ModalActionType>(null);
   const [toastText, setToastText] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    const loadCustom = async () => {
+    const loadModuleData = async () => {
       try {
         const headers = await getAuthHeaders();
-        if (!headers.Authorization) return;
-        const res = await fetch("/api/settings/quick-actions", { headers });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (active && data?.quickActions && Array.isArray(data.quickActions[moduleId])) {
-          setCustomActions(data.quickActions[moduleId]);
+        if (!headers.Authorization) {
+          if (active) setCardsLoaded(true);
+          return;
+        }
+        const [qaRes, cardsRes] = await Promise.all([
+          fetch("/api/settings/quick-actions", { headers }),
+          fetch("/api/workspace/cards", { headers }),
+        ]);
+
+        if (qaRes.ok) {
+          const data = await qaRes.json();
+          if (active && data?.quickActions && Array.isArray(data.quickActions[moduleId])) {
+            setCustomActions(data.quickActions[moduleId]);
+          }
+        }
+
+        if (cardsRes.ok) {
+          const cData = await cardsRes.json();
+          if (active) {
+            const list =
+              cData?.sectionCards && Array.isArray(cData.sectionCards[moduleId])
+                ? (cData.sectionCards[moduleId] as string[])
+                : [];
+            setSectionCardIds(list);
+            if (cData?.cardsData && typeof cData.cardsData === "object") {
+              setCardsData(cData.cardsData);
+            }
+          }
         }
       } catch (err) {
-        console.error("Failed to fetch custom quick actions:", err);
+        console.error("Failed to fetch module data:", err);
+      } finally {
+        if (active) setCardsLoaded(true);
       }
     };
 
     const unsub = onAnyAuthStateChanged((user) => {
       if (user) {
-        loadCustom();
+        loadModuleData();
+      } else if (active) {
+        setCardsLoaded(true);
       }
     });
 
@@ -93,6 +129,7 @@ export default function QuickActionsGridView({ moduleId }: { moduleId: string })
         "/dashboard/settings/quick-actions"
       )
   );
+  const canManageLiveCards = Boolean(dbUser && canManageSystemLiveCards(dbUser));
 
   const actions = dbUser
     ? rawActions.filter((act) => {
@@ -115,18 +152,65 @@ export default function QuickActionsGridView({ moduleId }: { moduleId: string })
           <p className="text-sm text-slate-500 mt-1">{mod.description}</p>
         </div>
 
-        {canCustomizeQuickActions && (
+        {(canCustomizeQuickActions || canManageLiveCards) && (
           <div className="flex flex-wrap items-center gap-2.5">
-            <Link
-              href={`/dashboard/settings/quick-actions?module=${encodeURIComponent(moduleId)}`}
-              className="bg-[#0284c7] hover:bg-[#0369a1] text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-              تخصيص وإضافة إجراءات سريعة
-            </Link>
+            {canManageLiveCards && (
+              <Link
+                href={`/dashboard/settings/live-cards?tab=sections&section=${encodeURIComponent(moduleId)}`}
+                className="bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-xs"
+              >
+                <LayoutGrid className="w-4 h-4 text-[#0284c7]" />
+                إدارة بطاقات القسم
+              </Link>
+            )}
+            {canCustomizeQuickActions && (
+              <Link
+                href={`/dashboard/settings/quick-actions?module=${encodeURIComponent(moduleId)}`}
+                className="bg-[#0284c7] hover:bg-[#0369a1] text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+                تخصيص وإضافة إجراءات سريعة
+              </Link>
+            )}
           </div>
         )}
       </div>
+
+      {/* Section Live Cards */}
+      {cardsLoaded && sectionCardIds.length > 0 && (
+        <section className="space-y-2.5 max-w-5xl" aria-label={`البطاقات الحية لقسم ${mod.label}`}>
+          <div className="flex items-center justify-between px-1">
+            <span className="text-xs font-extrabold text-slate-600">
+              المؤشرات والبطاقات الحية للقسم
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+            {sectionCardIds.map((cardId) => {
+              const def = WORKSPACE_CARD_MAP.get(cardId);
+              if (!def) return null;
+              const live = cardsData[cardId];
+              const Icon = WORKSPACE_CARD_ICONS[def.icon];
+              return (
+                <Link
+                  key={cardId}
+                  href={def.href}
+                  className="block group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284c7] rounded-2xl"
+                >
+                  <PastelKpiCard
+                    label={def.title}
+                    value={live?.value ?? "—"}
+                    tone={def.tone}
+                    icon={Icon}
+                    dir={live?.dir || "rtl"}
+                    compact
+                    className="h-full group-hover:-translate-y-0.5 transition-transform duration-150"
+                  />
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {toastText && (
         <div className="max-w-5xl flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">

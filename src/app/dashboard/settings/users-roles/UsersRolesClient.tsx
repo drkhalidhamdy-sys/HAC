@@ -1153,7 +1153,7 @@ export default function UsersRolesClient() {
           </div>
           <h1 className="text-2xl font-black text-slate-900 flex items-center gap-2.5">
             <ShieldCheck className="w-6 h-6 text-[#0284c7]" />
-            <span>المستخدمون والصلاحيات التفصيلية (RBAC)</span>
+            <span>المستخدمون والصلاحيات التفصيلية</span>
           </h1>
           <p className="text-sm text-slate-500">
             إدارة حسابات الموظفين وتحديد صلاحيات الوصول بدقة على مستوى كل قسم رئيسي وكل قسم فرعي
