@@ -87,7 +87,10 @@ export async function GET(req: Request) {
     }
 
     const ensureChannel = (rawSource: string | null | undefined) => {
-      const key = normalizeSourceKey(rawSource, { emptyAsUnspecified: true });
+      const key = normalizeSourceKey(rawSource, {
+        emptyAsUnspecified: true,
+        preserveCustom: true,
+      });
       const label =
         key === UNSPECIFIED_LEAD_SOURCE_ID
           ? UNSPECIFIED_LEAD_SOURCE_LABEL

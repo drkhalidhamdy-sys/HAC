@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { desc } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { db } from '@/db/index.ts';
-import { crmCampaigns, crmLeads, invoices, patients } from '@/db/schema.ts';
+import { centerSettings, crmCampaigns, crmLeads, invoices, patients } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
 import {
   canAccessCrm,
@@ -24,7 +24,7 @@ export async function GET(req: Request) {
   }
 
   try {
-    const [patientRows, leadRows, invoiceRows, campaignRows] = await Promise.all([
+    const [patientRows, leadRows, invoiceRows, campaignRows, settingsRow] = await Promise.all([
       db
         .select({
           id: patients.id,
@@ -50,6 +50,12 @@ export async function GET(req: Request) {
         })
         .from(invoices),
       db.select().from(crmCampaigns).orderBy(desc(crmCampaigns.createdAt)),
+      db
+        .select({ printTemplates: centerSettings.printTemplates })
+        .from(centerSettings)
+        .where(eq(centerSettings.id, 'default'))
+        .limit(1)
+        .then((rows) => rows[0]),
     ]);
 
     const revenueByPatient = new Map<string, number>();
@@ -84,12 +90,50 @@ export async function GET(req: Request) {
       });
     }
 
+    // Also include saved custom patient lead sources so they appear immediately in Marketing
+    const rawTemplates =
+      settingsRow?.printTemplates &&
+      typeof settingsRow.printTemplates === 'object' &&
+      !Array.isArray(settingsRow.printTemplates)
+        ? (settingsRow.printTemplates as Record<string, unknown>)
+        : {};
+    const dropdownOpts =
+      rawTemplates.patientDropdownOptions &&
+      typeof rawTemplates.patientDropdownOptions === 'object' &&
+      !Array.isArray(rawTemplates.patientDropdownOptions)
+        ? (rawTemplates.patientDropdownOptions as Record<string, unknown>)
+        : {};
+    const customSources = Array.isArray(dropdownOpts.customLeadSources)
+      ? dropdownOpts.customLeadSources
+      : [];
+    for (const item of customSources) {
+      const label = String(item || '').trim().slice(0, 120);
+      if (!label) continue;
+      const key = normalizeSourceKey(label, {
+        emptyAsUnspecified: true,
+        preserveCustom: true,
+      });
+      if (key !== UNSPECIFIED_LEAD_SOURCE_ID && !bucketMap.has(key)) {
+        bucketMap.set(key, {
+          sourceId: key,
+          label: LEAD_SOURCE_LABELS[key] || label,
+          patientsCount: 0,
+          leadsCount: 0,
+          convertedLeadsCount: 0,
+          revenue: 0,
+        });
+      }
+    }
+
     let patientsWithSource = 0;
     let totalPatientRevenue = 0;
     for (const pat of patientRows) {
       const rev = revenueByPatient.get(pat.id) || 0;
       totalPatientRevenue += rev;
-      const key = normalizeSourceKey(pat.leadSource, { emptyAsUnspecified: true });
+      const key = normalizeSourceKey(pat.leadSource, {
+        emptyAsUnspecified: true,
+        preserveCustom: true,
+      });
       if (key !== UNSPECIFIED_LEAD_SOURCE_ID) {
         patientsWithSource += 1;
       }
@@ -112,7 +156,7 @@ export async function GET(req: Request) {
     let convertedLeadsTotal = 0;
     const leadsByCampaign = new Map<string, { total: number; converted: number }>();
     for (const lead of leadRows) {
-      const key = normalizeSourceKey(lead.source);
+      const key = normalizeSourceKey(lead.source, { preserveCustom: true });
       const entry = bucketMap.get(key) || {
         sourceId: key,
         label: LEAD_SOURCE_LABELS[key] || key,

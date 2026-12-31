@@ -141,24 +141,15 @@ export const UNSPECIFIED_LEAD_SOURCE_LABEL = 'غير محدد';
 
 export type LeadSourceId = (typeof LEAD_SOURCES)[number]['id'];
 
-export function normalizeSourceKey(
-  raw: string | null | undefined,
-  options?: { emptyAsUnspecified?: boolean }
-): string {
+export function matchBuiltInSourceId(
+  raw: string | null | undefined
+): string | null {
   const val = String(raw || '').trim();
-  const isEmpty =
-    !val ||
-    val === UNSPECIFIED_LEAD_SOURCE_LABEL ||
-    val === 'غير محدد / زيارة مباشرة' ||
-    val === 'مباشر / غير محدد' ||
-    val.toUpperCase() === UNSPECIFIED_LEAD_SOURCE_ID;
-
-  if (isEmpty) {
-    return options?.emptyAsUnspecified ? UNSPECIFIED_LEAD_SOURCE_ID : 'OTHER';
-  }
+  if (!val) return null;
 
   const upper = val.toUpperCase();
   if (LEAD_SOURCE_LABELS[upper]) return upper;
+  if (val === 'مصدر آخر' || val === 'أخرى') return 'OTHER';
   if (val.includes('فيس') || val.includes('فسبوك') || upper.includes('FACE') || upper === 'FB') return 'FACEBOOK';
   if (val.includes('انست') || val.includes('إنست') || upper.includes('INSTA') || upper === 'IG') return 'INSTAGRAM';
   if (val.includes('جوجل') || val.includes('قوقل') || val.includes('خرائط') || upper.includes('GOOG') || upper.includes('MAPS')) return 'GOOGLE';
@@ -178,13 +169,38 @@ export function normalizeSourceKey(
     return 'REFERRAL';
   }
   if (val.includes('مباشر') || val.includes('زيار') || val.includes('مرور') || upper.includes('WALK')) return 'WALK_IN';
+  return null;
+}
+
+export function normalizeSourceKey(
+  raw: string | null | undefined,
+  options?: { emptyAsUnspecified?: boolean; preserveCustom?: boolean }
+): string {
+  const val = String(raw || '').trim();
+  const isEmpty =
+    !val ||
+    val === UNSPECIFIED_LEAD_SOURCE_LABEL ||
+    val === 'غير محدد / زيارة مباشرة' ||
+    val === 'مباشر / غير محدد' ||
+    val.toUpperCase() === UNSPECIFIED_LEAD_SOURCE_ID;
+
+  if (isEmpty) {
+    return options?.emptyAsUnspecified ? UNSPECIFIED_LEAD_SOURCE_ID : 'OTHER';
+  }
+
+  const matched = matchBuiltInSourceId(val);
+  if (matched) return matched;
+  if (options?.preserveCustom) return val.slice(0, 120);
   return 'OTHER';
 }
 
 export function normalizeLeadSourceForStorage(
   raw: string | null | undefined
 ): string | null {
-  const key = normalizeSourceKey(raw, { emptyAsUnspecified: true });
+  const key = normalizeSourceKey(raw, {
+    emptyAsUnspecified: true,
+    preserveCustom: true,
+  });
   if (key === UNSPECIFIED_LEAD_SOURCE_ID) return null;
   return key;
 }
@@ -192,7 +208,10 @@ export function normalizeLeadSourceForStorage(
 export function resolveLeadSourceFormValue(
   raw: string | null | undefined
 ): string {
-  const key = normalizeSourceKey(raw, { emptyAsUnspecified: true });
+  const key = normalizeSourceKey(raw, {
+    emptyAsUnspecified: true,
+    preserveCustom: true,
+  });
   return key === UNSPECIFIED_LEAD_SOURCE_ID ? '' : key;
 }
 
@@ -200,9 +219,12 @@ export function getLeadSourceLabel(
   raw: string | null | undefined,
   emptyLabel: string = UNSPECIFIED_LEAD_SOURCE_LABEL
 ): string {
-  const key = normalizeSourceKey(raw, { emptyAsUnspecified: true });
+  const key = normalizeSourceKey(raw, {
+    emptyAsUnspecified: true,
+    preserveCustom: true,
+  });
   if (key === UNSPECIFIED_LEAD_SOURCE_ID) return emptyLabel;
-  return LEAD_SOURCE_LABELS[key] || String(raw || '').trim() || emptyLabel;
+  return LEAD_SOURCE_LABELS[key] || key || emptyLabel;
 }
 
 export function buildWhatsappHref(phone: string | null | undefined, text?: string): string {

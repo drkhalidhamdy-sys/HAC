@@ -71,15 +71,27 @@ export default function PatientReportsClient({
   const [dateTo, setDateTo] = useState('');
 
   const leadSources = useMemo(() => {
-    const hasUnspecified = patients.some(
-      (p) =>
-        normalizeSourceKey(p.leadSource, { emptyAsUnspecified: true }) ===
-        UNSPECIFIED_LEAD_SOURCE_ID
-    );
+    const builtInIds = new Set<string>(LEAD_SOURCES.map((s) => s.id));
     const list: { id: string; label: string }[] = LEAD_SOURCES.map((s) => ({
       id: s.id,
       label: s.label,
     }));
+    const customSeen = new Set<string>();
+    let hasUnspecified = false;
+
+    for (const p of patients) {
+      const key = normalizeSourceKey(p.leadSource, {
+        emptyAsUnspecified: true,
+        preserveCustom: true,
+      });
+      if (key === UNSPECIFIED_LEAD_SOURCE_ID) {
+        hasUnspecified = true;
+      } else if (!builtInIds.has(key) && !customSeen.has(key)) {
+        customSeen.add(key);
+        list.push({ id: key, label: key });
+      }
+    }
+
     if (hasUnspecified) {
       list.push({
         id: UNSPECIFIED_LEAD_SOURCE_ID,
@@ -118,6 +130,7 @@ export default function PatientReportsClient({
       .filter((p) => {
         const normalizedSource = normalizeSourceKey(p.leadSource, {
           emptyAsUnspecified: true,
+          preserveCustom: true,
         });
         const sourceLabel = getLeadSourceLabel(p.leadSource);
         if (sourceFilter !== 'ALL' && normalizedSource !== sourceFilter) {
