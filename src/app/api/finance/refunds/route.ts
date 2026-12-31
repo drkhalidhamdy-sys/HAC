@@ -6,6 +6,7 @@ import { invoices, payments, refunds, safes, safeTransactions } from '@/db/schem
 import { requireApiAuth } from '@/lib/api-auth';
 import { revokeInvoicePointsOnRefund } from '@/lib/hr-points-server';
 import { reverseDoctorInvoiceEarnings } from '@/lib/doctor-earnings';
+import { reverseInvoiceServiceSuppliesFromStoreSafe } from '@/lib/service-supplies';
 
 export async function POST(req: Request) {
   const auth = await requireApiAuth(req);
@@ -73,6 +74,11 @@ export async function POST(req: Request) {
         .where(eq(invoices.id, invoice.id));
 
       await reverseDoctorInvoiceEarnings(tx, invoice.id, reason.trim());
+      await reverseInvoiceServiceSuppliesFromStoreSafe(tx, {
+        invoiceId: invoice.id,
+        actorId: auth.dbUser.id,
+        reason: reason.trim(),
+      });
     });
 
     await revokeInvoicePointsOnRefund({
@@ -86,6 +92,9 @@ export async function POST(req: Request) {
     revalidatePath('/dashboard/appointments/reception-log');
     revalidatePath('/dashboard/invoices/list');
     revalidatePath('/dashboard/treasury');
+    revalidatePath('/dashboard/safes');
+    revalidatePath('/dashboard/inventory/safe');
+    revalidatePath('/dashboard/specialties/supplies');
     revalidatePath('/dashboard/doctors/statement');
     revalidatePath('/dashboard/finance/statements');
     revalidatePath('/dashboard/hr/incentives');

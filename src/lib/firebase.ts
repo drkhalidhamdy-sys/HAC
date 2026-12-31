@@ -61,10 +61,107 @@ function notifyWorkspaceTokenListeners() {
   }
 }
 
+export interface DriveSessionState {
+  accessToken: string | null;
+  email: string | null;
+  displayName: string | null;
+  isSeparateAccount: boolean;
+}
+
+// Strict in-memory cache for dedicated Google Drive account (never stored in localStorage/sessionStorage)
+let driveAuthInstance: Auth | null = null;
+let cachedDriveAccessToken: string | null = null;
+let cachedDriveEmail: string | null = null;
+let cachedDriveDisplayName: string | null = null;
+let driveDisconnectedManually = false;
+const driveSessionListeners = new Set<(session: DriveSessionState) => void>();
+
+function getDriveAuth(): Auth {
+  if (driveAuthInstance) return driveAuthInstance;
+  const secondaryAppName = 'google-drive-backup-auth';
+  const existing = getApps().find((a) => a.name === secondaryAppName);
+  const secondaryApp = existing || initializeApp(firebaseConfig, secondaryAppName);
+  if (typeof window === 'undefined') {
+    driveAuthInstance = getAuth(secondaryApp);
+    return driveAuthInstance;
+  }
+  try {
+    driveAuthInstance = initializeAuth(secondaryApp, {
+      persistence: inMemoryPersistence,
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    driveAuthInstance = getAuth(secondaryApp);
+  }
+  return driveAuthInstance;
+}
+
+export function getDriveSession(): DriveSessionState {
+  if (cachedDriveAccessToken) {
+    const primaryEmail = (auth.currentUser?.email || '').trim().toLowerCase();
+    const driveEmail = (cachedDriveEmail || '').trim().toLowerCase();
+    return {
+      accessToken: cachedDriveAccessToken,
+      email: cachedDriveEmail,
+      displayName: cachedDriveDisplayName,
+      isSeparateAccount: Boolean(driveEmail && primaryEmail && driveEmail !== primaryEmail),
+    };
+  }
+  if (!driveDisconnectedManually && cachedWorkspaceAccessToken) {
+    return {
+      accessToken: cachedWorkspaceAccessToken,
+      email: auth.currentUser?.email || null,
+      displayName: auth.currentUser?.displayName || null,
+      isSeparateAccount: false,
+    };
+  }
+  return {
+    accessToken: null,
+    email: null,
+    displayName: null,
+    isSeparateAccount: false,
+  };
+}
+
+function notifyDriveSessionListeners() {
+  const snapshot = getDriveSession();
+  for (const listener of driveSessionListeners) {
+    try {
+      listener(snapshot);
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
+export function onDriveSessionChange(
+  listener: (session: DriveSessionState) => void
+): () => void {
+  driveSessionListeners.add(listener);
+  return () => {
+    driveSessionListeners.delete(listener);
+  };
+}
+
+export function clearDriveSession() {
+  cachedDriveAccessToken = null;
+  cachedDriveEmail = null;
+  cachedDriveDisplayName = null;
+  driveDisconnectedManually = true;
+  if (driveAuthInstance) {
+    driveAuthInstance.signOut().catch(() => {});
+  }
+  notifyDriveSessionListeners();
+}
+
 export function setWorkspaceAccessToken(token: string | null) {
   if (cachedWorkspaceAccessToken === token) return;
   cachedWorkspaceAccessToken = token;
+  if (token) {
+    driveDisconnectedManually = false;
+  }
   notifyWorkspaceTokenListeners();
+  notifyDriveSessionListeners();
 }
 
 export function getWorkspaceAccessToken(): string | null {
@@ -75,6 +172,7 @@ export function clearWorkspaceAccessToken() {
   if (cachedWorkspaceAccessToken === null) return;
   cachedWorkspaceAccessToken = null;
   notifyWorkspaceTokenListeners();
+  notifyDriveSessionListeners();
 }
 
 export function onWorkspaceTokenChange(
@@ -103,6 +201,15 @@ export function initGoogleWorkspaceAuth(
         cachedWorkspaceAccessToken = null;
         notifyWorkspaceTokenListeners();
       }
+      if (cachedDriveAccessToken !== null) {
+        cachedDriveAccessToken = null;
+        cachedDriveEmail = null;
+        cachedDriveDisplayName = null;
+        if (driveAuthInstance) {
+          driveAuthInstance.signOut().catch(() => {});
+        }
+        notifyDriveSessionListeners();
+      }
       onAuthFailure?.();
     }
   });
@@ -126,18 +233,51 @@ export async function connectGoogleTasks(): Promise<{
       throw new Error('تعذر الحصول على رمز الوصول من Google Workspace');
     }
     cachedWorkspaceAccessToken = credential.accessToken;
+    driveDisconnectedManually = false;
     notifyWorkspaceTokenListeners();
+    notifyDriveSessionListeners();
     return { user: result.user, accessToken: credential.accessToken };
   } finally {
     isConnectingWorkspace = false;
   }
 }
 
-export async function connectGoogleDrive(): Promise<{
+/**
+ * Connects ANY chosen Google account for Google Drive backups using an isolated
+ * in-memory Firebase Auth instance so the primary Medical ERP session never changes.
+ */
+export async function connectGoogleDrive(options?: {
+  loginHint?: string;
+}): Promise<{
   user: User;
   accessToken: string;
 }> {
-  return connectGoogleTasks();
+  const provider = new GoogleAuthProvider();
+  for (const scope of GOOGLE_WORKSPACE_SCOPES) {
+    provider.addScope(scope);
+  }
+  const customParams: Record<string, string> = {
+    prompt: 'consent select_account',
+  };
+  if (options?.loginHint?.trim()) {
+    customParams.login_hint = options.loginHint.trim();
+  }
+  provider.setCustomParameters(customParams);
+
+  const secondaryAuth = getDriveAuth();
+  const result = await signInWithPopup(secondaryAuth, provider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (!credential?.accessToken) {
+    throw new Error('تعذر الحصول على صلاحية الوصول إلى Google Drive');
+  }
+
+  cachedDriveAccessToken = credential.accessToken;
+  cachedDriveEmail = result.user.email || null;
+  cachedDriveDisplayName = result.user.displayName || null;
+  driveDisconnectedManually = false;
+  notifyDriveSessionListeners();
+
+  return { user: result.user, accessToken: credential.accessToken };
 }
 
 export interface LocalClientAuthUser {
@@ -212,9 +352,20 @@ export function onAnyAuthStateChanged(callback: AuthListener): () => void {
 
   const unsubFirebase = onAuthStateChanged(auth, (fbUser) => {
     latestFirebaseUser = fbUser;
-    if (!fbUser && cachedWorkspaceAccessToken !== null) {
-      cachedWorkspaceAccessToken = null;
-      notifyWorkspaceTokenListeners();
+    if (!fbUser) {
+      if (cachedWorkspaceAccessToken !== null) {
+        cachedWorkspaceAccessToken = null;
+        notifyWorkspaceTokenListeners();
+      }
+      if (!currentLocalUser && cachedDriveAccessToken !== null) {
+        cachedDriveAccessToken = null;
+        cachedDriveEmail = null;
+        cachedDriveDisplayName = null;
+        if (driveAuthInstance) {
+          driveAuthInstance.signOut().catch(() => {});
+        }
+        notifyDriveSessionListeners();
+      }
     }
     emitIfChanged(latestFirebaseUser || currentLocalUser);
   });

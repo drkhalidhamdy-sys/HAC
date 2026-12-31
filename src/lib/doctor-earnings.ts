@@ -7,6 +7,10 @@ import {
   invoices,
   services,
 } from '@/db/schema.ts';
+import {
+  buildUnitSupplyCostByServiceId,
+  loadServiceSuppliesConfig,
+} from '@/lib/service-supplies';
 
 type DbExecutor = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete'>;
 
@@ -70,8 +74,8 @@ export async function lockDoctorInvoiceEarnings(
     return { locked: false, amount: Number(alreadyEarned.amount || 0) };
   }
 
-  // Load the doctor's current service rates and the invoice's line items
-  const [rates, itemRows] = await Promise.all([
+  // Load the doctor's current service rates, the invoice's line items, and service supply rules
+  const [rates, itemRows, suppliesConfig] = await Promise.all([
     executor
       .select({
         serviceId: doctorServiceRates.serviceId,
@@ -91,7 +95,12 @@ export async function lockDoctorInvoiceEarnings(
       .from(invoiceItems)
       .leftJoin(services, eq(invoiceItems.serviceId, services.id))
       .where(eq(invoiceItems.invoiceId, inv.id)),
+    loadServiceSuppliesConfig(executor),
   ]);
+
+  const unitSupplyCostMap = suppliesConfig.enabled
+    ? buildUnitSupplyCostByServiceId(suppliesConfig)
+    : new Map<string, number>();
 
   const rateByServiceId = new Map(rates.map((r) => [r.serviceId, r]));
   const percentageRates = rates
@@ -115,22 +124,49 @@ export async function lockDoctorInvoiceEarnings(
       : 1;
 
   let doctorShare = 0;
+  let doctorOnlySuppliesDeduction = 0;
   const detailParts: string[] = [];
 
   if (itemRows.length > 0) {
     for (const item of itemRows) {
       const qty = Math.max(1, Number(item.quantity ?? 1));
       const lineNet = round2(Math.max(0, Number(item.totalPrice ?? 0)) * netRatio);
+      const unitSupplyCost = unitSupplyCostMap.get(item.serviceId) || 0;
+      const lineSupplyCost = round2(Math.min(lineNet, unitSupplyCost * qty));
+
+      const commissionBase =
+        suppliesConfig.enabled &&
+        suppliesConfig.allocationMode === 'DEDUCT_BEFORE_COMMISSION' &&
+        lineSupplyCost > 0
+          ? round2(Math.max(0, lineNet - lineSupplyCost))
+          : lineNet;
+
+      if (
+        suppliesConfig.enabled &&
+        suppliesConfig.allocationMode === 'DOCTOR_ONLY' &&
+        lineSupplyCost > 0
+      ) {
+        doctorOnlySuppliesDeduction = round2(
+          doctorOnlySuppliesDeduction + lineSupplyCost
+        );
+      }
+
       const rate = rateByServiceId.get(item.serviceId);
       const label = item.serviceName || 'خدمة طبية';
+      const supplyTag =
+        suppliesConfig.enabled &&
+        suppliesConfig.allocationMode === 'DEDUCT_BEFORE_COMMISSION' &&
+        lineSupplyCost > 0
+          ? ` بعد خصم مستلزمات ${lineSupplyCost.toFixed(2)}`
+          : '';
 
       if (rate) {
         const val = Math.max(0, Number(rate.commissionValue ?? 0));
         if (rate.commissionType === 'PERCENTAGE') {
-          const share = round2((lineNet * val) / 100);
+          const share = round2((commissionBase * val) / 100);
           doctorShare = round2(doctorShare + share);
           if (share > 0) {
-            detailParts.push(`${label}: ${val}% = ${share.toFixed(2)}`);
+            detailParts.push(`${label}${supplyTag}: ${val}% = ${share.toFixed(2)}`);
           }
         } else {
           const share = round2(val * qty);
@@ -139,11 +175,11 @@ export async function lockDoctorInvoiceEarnings(
             detailParts.push(`${label}: ثابت ${val}×${qty} = ${share.toFixed(2)}`);
           }
         }
-      } else if (fallbackPct > 0 && lineNet > 0) {
-        const share = round2((lineNet * fallbackPct) / 100);
+      } else if (fallbackPct > 0 && commissionBase > 0) {
+        const share = round2((commissionBase * fallbackPct) / 100);
         doctorShare = round2(doctorShare + share);
         if (share > 0) {
-          detailParts.push(`${label}: ${fallbackPct}% = ${share.toFixed(2)}`);
+          detailParts.push(`${label}${supplyTag}: ${fallbackPct}% = ${share.toFixed(2)}`);
         }
       }
     }
@@ -169,6 +205,22 @@ export async function lockDoctorInvoiceEarnings(
     notes,
     createdAt: inv.createdAt || new Date(),
   });
+
+  if (doctorOnlySuppliesDeduction > 0) {
+    const alreadyHasSupplyDeduction = existingLedgers.some(
+      (l) => (l.type || '').toUpperCase() === 'DEDUCTION'
+    );
+    if (!alreadyHasSupplyDeduction) {
+      await executor.insert(doctorLedgers).values({
+        doctorId: inv.doctorId,
+        invoiceId: inv.id,
+        type: 'DEDUCTION',
+        amount: doctorOnlySuppliesDeduction,
+        notes: `مستلزمات خدمات فاتورة ${inv.invoiceNumber} (إيداع لخزينة المخزن)`,
+        createdAt: inv.createdAt || new Date(),
+      });
+    }
+  }
 
   return { locked: true, amount: doctorShare };
 }
@@ -217,7 +269,15 @@ export async function reverseDoctorInvoiceEarnings(
       .reduce((sum, l) => sum + Math.abs(Number(l.amount || 0)), 0)
   );
 
-  if (earnedTotal <= 0) {
+  const suppliesDeductedTotal = round2(
+    existingLedgers
+      .filter((l) => (l.type || '').toUpperCase() === 'DEDUCTION')
+      .reduce((sum, l) => sum + Math.abs(Number(l.amount || 0)), 0)
+  );
+
+  const netEarnedToReverse = round2(Math.max(0, earnedTotal - suppliesDeductedTotal));
+
+  if (netEarnedToReverse <= 0) {
     return { reversed: false, amount: 0 };
   }
 
@@ -234,9 +294,9 @@ export async function reverseDoctorInvoiceEarnings(
     doctorId: inv.doctorId,
     invoiceId: inv.id,
     type: 'REFUND_DEDUCTION',
-    amount: earnedTotal,
+    amount: netEarnedToReverse,
     notes: `عكس مستحق فاتورة ${inv.invoiceNumber} (${reason?.trim() || 'مرتجع / إلغاء فاتورة'})`,
   });
 
-  return { reversed: true, amount: earnedTotal };
+  return { reversed: true, amount: netEarnedToReverse };
 }

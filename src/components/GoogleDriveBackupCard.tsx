@@ -13,15 +13,16 @@ import {
   ShieldCheck,
   Trash2,
   AlertTriangle,
+  ArrowLeftRight,
   X,
 } from 'lucide-react';
 import {
-  auth,
-  clearWorkspaceAccessToken,
+  clearDriveSession,
   connectGoogleDrive,
   getAuthHeaders,
-  getWorkspaceAccessToken,
-  onWorkspaceTokenChange,
+  getDriveSession,
+  onDriveSessionChange,
+  type DriveSessionState,
 } from '@/lib/firebase';
 import {
   DEFAULT_GOOGLE_DRIVE_BACKUP_CONFIG,
@@ -69,12 +70,11 @@ export default function GoogleDriveBackupCard({
   canBackup,
   onBackupUploaded,
 }: GoogleDriveBackupCardProps) {
-  const [googleToken, setGoogleToken] = useState<string | null>(() =>
-    getWorkspaceAccessToken()
+  const [driveSession, setDriveSession] = useState<DriveSessionState>(() =>
+    getDriveSession()
   );
-  const [googleEmail, setGoogleEmail] = useState<string | null>(
-    () => auth.currentUser?.email || null
-  );
+  const googleToken = driveSession.accessToken;
+  const googleEmail = driveSession.email;
   const [connectingGoogle, setConnectingGoogle] = useState(false);
 
   const [loading, setLoading] = useState(true);
@@ -107,9 +107,8 @@ export default function GoogleDriveBackupCard({
   } | null>(null);
 
   useEffect(() => {
-    const unsub = onWorkspaceTokenChange((nextToken) => {
-      setGoogleToken(nextToken);
-      setGoogleEmail(nextToken ? auth.currentUser?.email || null : null);
+    const unsub = onDriveSessionChange((nextSession) => {
+      setDriveSession(nextSession);
     });
     return unsub;
   }, []);
@@ -119,7 +118,7 @@ export default function GoogleDriveBackupCard({
     try {
       const authHeaders = await getAuthHeaders();
       const activeToken =
-        tokenOverride !== undefined ? tokenOverride : getWorkspaceAccessToken();
+        tokenOverride !== undefined ? tokenOverride : getDriveSession().accessToken;
       const headers: Record<string, string> = { ...authHeaders };
       if (activeToken) {
         headers['X-Google-Access-Token'] = activeToken;
@@ -135,7 +134,7 @@ export default function GoogleDriveBackupCard({
 
       const data = await res.json();
       if (data?.needsGoogleAuth) {
-        clearWorkspaceAccessToken();
+        clearDriveSession();
       }
       if (data?.config) {
         setConfig(data.config);
@@ -162,11 +161,12 @@ export default function GoogleDriveBackupCard({
     setFeedback(null);
     try {
       const result = await connectGoogleDrive();
-      setGoogleToken(result.accessToken);
-      setGoogleEmail(result.user.email || null);
+      setDriveSession(getDriveSession());
       setFeedback({
         type: 'success',
-        message: 'تم ربط حساب Google Drive بنجاح',
+        message: result.user.email
+          ? `تم ربط حساب Google Drive (${result.user.email}) بنجاح دون تغيير حساب دخولك للنظام`
+          : 'تم ربط حساب Google Drive بنجاح',
       });
     } catch (err: unknown) {
       setFeedback({
@@ -182,7 +182,7 @@ export default function GoogleDriveBackupCard({
   };
 
   const handleDisconnectGoogle = () => {
-    clearWorkspaceAccessToken();
+    clearDriveSession();
     setLiveDriveFiles([]);
     setFeedback({
       type: 'success',
@@ -216,7 +216,7 @@ export default function GoogleDriveBackupCard({
       });
       const data = await res.json();
       if (data?.needsGoogleAuth) {
-        clearWorkspaceAccessToken();
+        clearDriveSession();
       }
       if (!res.ok) {
         throw new Error(data?.error || 'تعذر حفظ إعدادات Google Drive');
@@ -276,7 +276,7 @@ export default function GoogleDriveBackupCard({
       });
       const data = await res.json();
       if (data?.needsGoogleAuth) {
-        clearWorkspaceAccessToken();
+        clearDriveSession();
         activeToken = null;
       }
       if (!res.ok) {
@@ -328,7 +328,7 @@ export default function GoogleDriveBackupCard({
       );
       const data = await res.json();
       if (data?.needsGoogleAuth) {
-        clearWorkspaceAccessToken();
+        clearDriveSession();
       }
       if (!res.ok) {
         throw new Error(data?.error || 'تعذر حذف الملف من Google Drive');
@@ -436,19 +436,40 @@ export default function GoogleDriveBackupCard({
                   />
                 </svg>
               )}
-              <span>Sign in with Google · ربط Google Drive</span>
+              <span>Sign in with Google · اختيار حساب Google Drive</span>
             </button>
           ) : (
             <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <div className="text-xs">
-                <div className="font-bold text-emerald-900">متصل بـ Google Drive</div>
+                <div className="font-bold text-emerald-900 flex items-center gap-1.5">
+                  <span>متصل بـ Google Drive</span>
+                  {driveSession.isSeparateAccount && (
+                    <span className="text-[10px] font-semibold text-sky-700">
+                      (حساب مستقل)
+                    </span>
+                  )}
+                </div>
                 {googleEmail && (
                   <div className="text-[11px] text-emerald-700 font-mono" dir="ltr">
                     {googleEmail}
                   </div>
                 )}
               </div>
+              <button
+                type="button"
+                disabled={connectingGoogle || !canBackup}
+                onClick={handleConnectGoogle}
+                title="تبديل إلى حساب Google آخر للنسخ الاحتياطي"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+              >
+                {connectingGoogle ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <ArrowLeftRight className="w-3 h-3" />
+                )}
+                تبديل الحساب
+              </button>
               <button
                 type="button"
                 onClick={handleDisconnectGoogle}

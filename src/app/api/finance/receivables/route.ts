@@ -13,6 +13,7 @@ import { requireApiAuth } from '@/lib/api-auth';
 import { hasPermission } from '@/lib/permissions';
 import { logAudit } from '@/lib/security';
 import { lockDoctorInvoiceEarnings } from '@/lib/doctor-earnings';
+import { settleInvoiceServiceSuppliesToStoreSafe } from '@/lib/service-supplies';
 import { generateNextReceiptNumber } from '@/lib/numbering';
 
 export async function GET(req: Request) {
@@ -200,6 +201,11 @@ export async function POST(req: Request) {
 
       if (updatedInv.status === 'PAID') {
         await lockDoctorInvoiceEarnings(tx, updatedInv.id);
+        await settleInvoiceServiceSuppliesToStoreSafe(tx, {
+          invoiceId: updatedInv.id,
+          actorId: auth.dbUser.id,
+          preferredSourceSafeId: targetSafe.id,
+        });
       }
 
       return { payment, updatedInv };
@@ -223,6 +229,9 @@ export async function POST(req: Request) {
     revalidatePath('/dashboard/invoices/list');
     revalidatePath('/dashboard/invoices/revenue-expenses');
     revalidatePath('/dashboard/treasury');
+    revalidatePath('/dashboard/safes');
+    revalidatePath('/dashboard/inventory/safe');
+    revalidatePath('/dashboard/specialties/supplies');
     revalidatePath('/dashboard/doctors/statement');
     revalidatePath('/dashboard/finance/statements');
 

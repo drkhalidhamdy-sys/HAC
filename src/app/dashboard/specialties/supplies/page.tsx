@@ -1,16 +1,74 @@
-import { db } from "@/db/index.ts";
-import { services } from "@/db/schema.ts";
-import { asc } from "drizzle-orm";
-import SuppliesLinkClient from "./SuppliesLinkClient";
+import { asc, eq } from 'drizzle-orm';
+import { db } from '@/db/index.ts';
+import { services, specialties } from '@/db/schema.ts';
+import {
+  DEFAULT_SERVICE_SUPPLIES_CONFIG,
+  listRecentServiceSupplyTransfers,
+  loadServiceSuppliesConfig,
+} from '@/lib/service-supplies';
+import SuppliesLinkClient from './SuppliesLinkClient';
 
-export const dynamic = "force-dynamic";
+export const dynamic = 'force-dynamic';
 
 export default async function SuppliesLinkPage() {
-  let serviceRows: any[] = [];
+  let serviceRows: Array<{
+    id: string;
+    name: string;
+    price: number;
+    isActive: boolean;
+    specialty: string;
+  }> = [];
+  let initialConfig = DEFAULT_SERVICE_SUPPLIES_CONFIG;
+  let initialStoreSafe = {
+    id: '',
+    name: 'خزينة المخزن',
+    currentBalance: 0,
+  };
+  let initialTransfers: Array<{
+    id: string;
+    amount: number;
+    referenceId: string;
+    notes: string;
+    createdAt: string;
+  }> = [];
+
   try {
-    serviceRows = await db.select().from(services).orderBy(asc(services.name));
+    const [svcRows, cfg, storeActivity] = await Promise.all([
+      db
+        .select({
+          id: services.id,
+          name: services.name,
+          price: services.price,
+          isActive: services.isActive,
+          specialtyName: specialties.name,
+        })
+        .from(services)
+        .leftJoin(specialties, eq(services.specialtyId, specialties.id))
+        .orderBy(asc(services.name)),
+      loadServiceSuppliesConfig(db),
+      listRecentServiceSupplyTransfers(15),
+    ]);
+
+    serviceRows = svcRows.map((s) => ({
+      id: s.id,
+      name: s.name,
+      price: Number(s.price ?? 0),
+      isActive: Boolean(s.isActive),
+      specialty: s.specialtyName || 'عام',
+    }));
+    initialConfig = cfg;
+    initialStoreSafe = storeActivity.storeSafe;
+    initialTransfers = storeActivity.transfers;
   } catch (error) {
-    console.error("SuppliesLinkPage query error:", error);
+    console.error('SuppliesLinkPage query error:', error);
   }
-  return <SuppliesLinkClient services={JSON.parse(JSON.stringify(serviceRows))} />;
+
+  return (
+    <SuppliesLinkClient
+      initialServices={serviceRows}
+      initialConfig={initialConfig}
+      initialStoreSafe={initialStoreSafe}
+      initialTransfers={initialTransfers}
+    />
+  );
 }

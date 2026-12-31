@@ -3,12 +3,12 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, CloudUpload, HardDrive, Loader2, X } from 'lucide-react';
 import {
-  clearWorkspaceAccessToken,
+  clearDriveSession,
   connectGoogleDrive,
   getAuthHeaders,
-  getWorkspaceAccessToken,
+  getDriveSession,
   onAnyAuthStateChanged,
-  onWorkspaceTokenChange,
+  onDriveSessionChange,
 } from '@/lib/firebase';
 import type { GoogleDriveBackupConfig } from '@/lib/drive-backup';
 
@@ -19,15 +19,17 @@ export default function DailyDriveBackupWatcher() {
     null
   );
   const [todayDate, setTodayDate] = useState('');
-  const [googleToken, setGoogleToken] = useState<string | null>(() =>
-    getWorkspaceAccessToken()
+  const [googleToken, setGoogleToken] = useState<string | null>(
+    () => getDriveSession().accessToken
   );
   const [uploading, setUploading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    const unsubToken = onWorkspaceTokenChange((tok) => setGoogleToken(tok));
+    const unsubToken = onDriveSessionChange((sess) =>
+      setGoogleToken(sess.accessToken)
+    );
     return unsubToken;
   }, []);
 
@@ -100,7 +102,7 @@ export default function DailyDriveBackupWatcher() {
     setErrorMessage(null);
     setUploading(true);
     try {
-      let activeToken = googleToken || getWorkspaceAccessToken();
+      let activeToken = googleToken || getDriveSession().accessToken;
       if (!activeToken) {
         const connected = await connectGoogleDrive();
         activeToken = connected.accessToken;
@@ -120,7 +122,7 @@ export default function DailyDriveBackupWatcher() {
 
       const data = await res.json();
       if (data?.needsGoogleAuth) {
-        clearWorkspaceAccessToken();
+        clearDriveSession();
       }
       if (!res.ok) {
         throw new Error(data?.error || 'تعذر رفع النسخة الاحتياطية اليومية');

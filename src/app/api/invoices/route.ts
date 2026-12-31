@@ -21,6 +21,10 @@ import {
   lockDoctorInvoiceEarnings,
   reverseDoctorInvoiceEarnings,
 } from '@/lib/doctor-earnings';
+import {
+  reverseInvoiceServiceSuppliesFromStoreSafe,
+  settleInvoiceServiceSuppliesToStoreSafe,
+} from '@/lib/service-supplies';
 import { checkDateLockStatus } from '@/lib/period-lock';
 import {
   generateNextInvoiceNumber,
@@ -274,6 +278,11 @@ export async function POST(req: Request) {
 
       if (inv.status === 'PAID') {
         await lockDoctorInvoiceEarnings(tx, inv.id);
+        await settleInvoiceServiceSuppliesToStoreSafe(tx, {
+          invoiceId: inv.id,
+          actorId: auth.dbUser.id,
+          preferredSourceSafeId: body.safeId ? String(body.safeId) : null,
+        });
       }
 
       return inv;
@@ -311,6 +320,10 @@ export async function POST(req: Request) {
     revalidatePath('/dashboard/invoices');
     revalidatePath('/dashboard/doctors/statement');
     revalidatePath('/dashboard/finance/statements');
+    revalidatePath('/dashboard/inventory/safe');
+    revalidatePath('/dashboard/treasury');
+    revalidatePath('/dashboard/safes');
+    revalidatePath('/dashboard/specialties/supplies');
 
     return NextResponse.json({ success: true, invoice: createdInvoice });
   } catch (error: any) {
@@ -421,12 +434,19 @@ export async function PATCH(req: Request) {
 
       if (saved.status === 'PAID') {
         await lockDoctorInvoiceEarnings(db, saved.id);
+        await settleInvoiceServiceSuppliesToStoreSafe(db, {
+          invoiceId: saved.id,
+          actorId: dbUser.id,
+        });
       } else if (saved.status === 'CANCELLED' || saved.status === 'REFUNDED') {
-        await reverseDoctorInvoiceEarnings(
-          db,
-          saved.id,
-          saved.status === 'CANCELLED' ? 'إلغاء فاتورة' : 'مرتجع فاتورة'
-        );
+        const revReason =
+          saved.status === 'CANCELLED' ? 'إلغاء فاتورة' : 'مرتجع فاتورة';
+        await reverseDoctorInvoiceEarnings(db, saved.id, revReason);
+        await reverseInvoiceServiceSuppliesFromStoreSafe(db, {
+          invoiceId: saved.id,
+          actorId: dbUser.id,
+          reason: revReason,
+        });
       }
 
       await logAudit({
@@ -444,6 +464,9 @@ export async function PATCH(req: Request) {
       revalidatePath('/dashboard/invoices');
       revalidatePath('/dashboard/invoices/receivables');
       revalidatePath('/dashboard/treasury');
+      revalidatePath('/dashboard/safes');
+      revalidatePath('/dashboard/inventory/safe');
+      revalidatePath('/dashboard/specialties/supplies');
       revalidatePath('/dashboard/doctors/statement');
       revalidatePath('/dashboard/finance/statements');
 
@@ -553,6 +576,11 @@ export async function PATCH(req: Request) {
 
       if (saved.status === 'PAID') {
         await lockDoctorInvoiceEarnings(tx, saved.id);
+        await settleInvoiceServiceSuppliesToStoreSafe(tx, {
+          invoiceId: saved.id,
+          actorId: auth.dbUser.id,
+          preferredSourceSafeId: targetSafe?.id || null,
+        });
       }
 
       return saved;
@@ -573,6 +601,9 @@ export async function PATCH(req: Request) {
     revalidatePath('/dashboard/invoices');
     revalidatePath('/dashboard/invoices/receivables');
     revalidatePath('/dashboard/treasury');
+    revalidatePath('/dashboard/safes');
+    revalidatePath('/dashboard/inventory/safe');
+    revalidatePath('/dashboard/specialties/supplies');
     revalidatePath('/dashboard/doctors/statement');
     revalidatePath('/dashboard/finance/statements');
 
