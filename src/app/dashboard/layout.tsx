@@ -1,6 +1,7 @@
 import { getServerAppBranding } from "@/lib/app-branding";
 import DashboardShell from "@/components/DashboardShell";
 import AuthProvider from "@/components/AuthProvider";
+import DailyDriveBackupWatcher from "@/components/DailyDriveBackupWatcher";
 
 export default async function DashboardLayout({
   children,
@@ -17,6 +18,7 @@ export default async function DashboardLayout({
       >
         {children}
       </DashboardShell>
+      <DailyDriveBackupWatcher />
     </AuthProvider>
   );
 }

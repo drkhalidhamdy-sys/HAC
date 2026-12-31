@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import DoctorScheduleImporter from '@/components/DoctorScheduleImporter';
+import GoogleDriveBackupCard from '@/components/GoogleDriveBackupCard';
 import { getAuthHeaders, onAnyAuthStateChanged } from '@/lib/firebase';
 import {
   gridToCsvText,
@@ -51,6 +52,9 @@ const FREQUENCY_LABELS: Record<BackupPolicyConfig['frequency'], string> = {
 
 const ACTION_LABELS: Record<string, string> = {
   DOWNLOAD_BACKUP: 'نسخة احتياطية',
+  UPLOAD_DRIVE_BACKUP: 'نسخة على Google Drive',
+  UPDATE_DRIVE_BACKUP_CONFIG: 'إعدادات Google Drive',
+  DELETE_DRIVE_BACKUP: 'حذف نسخة من Drive',
   EXPORT_DATA: 'تصدير بيانات',
   IMPORT_DATA: 'استيراد بيانات',
   IMPORT_DOCTOR_SCHEDULE: 'استيراد جدول الأطباء',
@@ -1107,6 +1111,12 @@ export default function DataManagementClient({
               </>
             )}
           </div>
+
+          {/* Google Drive Daily Backup Card */}
+          <GoogleDriveBackupCard
+            canBackup={data.canBackup}
+            onBackupUploaded={refreshDashboard}
+          />
         </div>
       )}
 

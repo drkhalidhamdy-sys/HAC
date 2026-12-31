@@ -38,6 +38,7 @@ export const auth = createAuth();
 
 export const GOOGLE_WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/tasks',
+  'https://www.googleapis.com/auth/drive',
 ] as const;
 
 export const googleAuthProvider = new GoogleAuthProvider();
@@ -122,7 +123,7 @@ export async function connectGoogleTasks(): Promise<{
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
-      throw new Error('تعذر الحصول على رمز الوصول من Google Tasks');
+      throw new Error('تعذر الحصول على رمز الوصول من Google Workspace');
     }
     cachedWorkspaceAccessToken = credential.accessToken;
     notifyWorkspaceTokenListeners();
@@ -130,6 +131,13 @@ export async function connectGoogleTasks(): Promise<{
   } finally {
     isConnectingWorkspace = false;
   }
+}
+
+export async function connectGoogleDrive(): Promise<{
+  user: User;
+  accessToken: string;
+}> {
+  return connectGoogleTasks();
 }
 
 export interface LocalClientAuthUser {

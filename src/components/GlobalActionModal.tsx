@@ -43,6 +43,7 @@ export default function GlobalActionModal({
   const [servicesList, setServicesList] = useState<any[]>([]);
   const [appointmentsList, setAppointmentsList] = useState<any[]>([]);
   const [nursesList, setNursesList] = useState<any[]>([]);
+  const [nursesLoading, setNursesLoading] = useState(false);
   const [expenseCategories, setExpenseCategories] = useState<any[]>([]);
   const [safesList, setSafesList] = useState<any[]>([]);
   const [expSpecialTypes, setExpSpecialTypes] = useState<SpecialExpenseTypeItem[]>([]);
@@ -165,38 +166,81 @@ export default function GlobalActionModal({
       }
 
       if (actionType === "invoice") {
+        setNursesLoading(true);
         Promise.all([
           fetch("/api/patients", { headers: authHeaders }).then(safeJson).catch(() => []),
           fetch("/api/doctors", { headers: authHeaders }).then(safeJson).catch(() => []),
           fetch("/api/services", { headers: authHeaders }).then(safeJson).catch(() => []),
           fetch("/api/appointments", { headers: authHeaders }).then(safeJson).catch(() => []),
           fetch("/api/hr/employees", { headers: authHeaders }).then(safeJson).catch(() => []),
-        ]).then(([pts, docs, srvs, apps, emps]) => {
-          if (cancelled) return;
-          setPatientsList(Array.isArray(pts) ? pts : pts?.patients || []);
-          setDoctorsList(Array.isArray(docs) ? docs : docs?.doctors || []);
-          const resolvedServices = Array.isArray(srvs) ? srvs : srvs?.services || [];
-          setServicesList(
-            resolvedServices.length > 0
-              ? resolvedServices
-              : [
-                  { id: "srv-1", name: "كشف استشاري", price: 300, specialty: "باطنة" },
-                  { id: "srv-2", name: "كشف أخصائي", price: 200, specialty: "جلدية" },
-                  { id: "srv-3", name: "استشارة / متابعة", price: 100, specialty: "عام" },
-                  { id: "srv-4", name: "جلسة علاجية / إجراءات", price: 250, specialty: "أسنان" },
-                ]
-          );
-          setAppointmentsList(Array.isArray(apps) ? apps : apps?.appointments || []);
-          const empArr = Array.isArray(emps) ? emps : emps?.employees || [];
-          setNursesList(
-            empArr.filter(
-              (e: any) =>
-                (e.role || e.jobTitle || "").includes("تمريض") ||
-                (e.role || e.jobTitle || "").includes("ممرض") ||
-                e.role === "NURSE"
-            )
-          );
-        });
+          fetch("/api/hr/departments", { headers: authHeaders }).then(safeJson).catch(() => []),
+        ])
+          .then(([pts, docs, srvs, apps, emps, depts]) => {
+            if (cancelled) return;
+            setPatientsList(Array.isArray(pts) ? pts : pts?.patients || []);
+            setDoctorsList(Array.isArray(docs) ? docs : docs?.doctors || []);
+            const resolvedServices = Array.isArray(srvs) ? srvs : srvs?.services || [];
+            setServicesList(
+              resolvedServices.length > 0
+                ? resolvedServices
+                : [
+                    { id: "srv-1", name: "كشف استشاري", price: 300, specialty: "باطنة" },
+                    { id: "srv-2", name: "كشف أخصائي", price: 200, specialty: "جلدية" },
+                    { id: "srv-3", name: "استشارة / متابعة", price: 100, specialty: "عام" },
+                    { id: "srv-4", name: "جلسة علاجية / إجراءات", price: 250, specialty: "أسنان" },
+                  ]
+            );
+            setAppointmentsList(Array.isArray(apps) ? apps : apps?.appointments || []);
+
+            const deptArr = Array.isArray(depts) ? depts : depts?.departments || [];
+            const deptNameById = new Map<string, string>();
+            for (const d of deptArr) {
+              if (d?.id && d?.name) {
+                deptNameById.set(String(d.id), String(d.name));
+              }
+            }
+
+            const isNursingText = (raw: unknown) => {
+              const s = String(raw || "").trim().toLowerCase();
+              return (
+                s.includes("تمريض") ||
+                s.includes("ممرض") ||
+                s.includes("nursing") ||
+                s.includes("nurse")
+              );
+            };
+
+            const empArr = Array.isArray(emps) ? emps : emps?.employees || [];
+            const activeEmployees = empArr.filter((e: any) => e && e.isActive !== false);
+
+            // مطابقة الموظفين التابعين لقسم التمريض (مع استبعاد الأطباء ما لم يكن مسماهم تمريضياً)
+            const nursingDeptEmployees = activeEmployees.filter((e: any) => {
+              const deptRaw = String(e.department || "").trim();
+              const resolvedDeptName = deptNameById.get(deptRaw) || deptRaw;
+              const jobTitle = String(e.jobTitle || "").trim();
+              const roleUpper = String(e.role || "").toUpperCase();
+
+              const inNursingDept = isNursingText(resolvedDeptName);
+              const hasNursingRole = roleUpper === "NURSE" || isNursingText(jobTitle);
+
+              if (inNursingDept) {
+                if (roleUpper === "DOCTOR" && !isNursingText(jobTitle)) return false;
+                return true;
+              }
+              return hasNursingRole;
+            });
+
+            nursingDeptEmployees.sort((a: any, b: any) =>
+              String(a.fullName || a.name || "").localeCompare(
+                String(b.fullName || b.name || ""),
+                "ar"
+              )
+            );
+            setNursesList(nursingDeptEmployees);
+          })
+          .finally(() => {
+            if (!cancelled) setNursesLoading(false);
+          });
       }
     }
 
@@ -429,7 +473,7 @@ export default function GlobalActionModal({
       } else if (actionType === "invoice") {
         if (!patientSearch.trim()) throw new Error("يرجى اختيار أو كتابة اسم المريض");
         if (invItems.length === 0) throw new Error("يرجى إضافة خدمة واحدة على الأقل من القائمة");
-        if (!invNurse.trim()) throw new Error("يرجى إدخال أو اختيار اسم التمريض");
+        if (!invNurse.trim()) throw new Error("يرجى اختيار اسم التمريض من القائمة");
 
         const paidAmountNum =
           invPaidAmount !== ""
@@ -845,20 +889,36 @@ export default function GlobalActionModal({
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">التمريض *</label>
-                <input
-                  type="text"
+                <select
                   required
-                  list="nurses-datalist"
                   value={invNurse}
                   onChange={(e) => setInvNurse(e.target.value)}
-                  placeholder="اكتب أو اختر اسم التمريض"
-                  className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#0284c7]"
-                />
-                <datalist id="nurses-datalist">
-                  {nursesList.map((n: any) => (
-                    <option key={n.id} value={n.name || n.fullName} />
-                  ))}
-                </datalist>
+                  disabled={nursesLoading}
+                  className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold bg-[#f8fafc] outline-none focus:border-[#0284c7] disabled:opacity-60"
+                >
+                  <option value="">
+                    {nursesLoading
+                      ? "جاري تحميل موظفي قسم التمريض..."
+                      : nursesList.length > 0
+                      ? "-- اختر من موظفي قسم التمريض --"
+                      : "-- لا يوجد موظفون في قسم التمريض --"}
+                  </option>
+                  {nursesList.map((n: any) => {
+                    const nurseFullName = String(n.fullName || n.name || "").trim();
+                    if (!nurseFullName) return null;
+                    return (
+                      <option key={n.id} value={nurseFullName}>
+                        {nurseFullName}
+                        {n.jobTitle ? ` — ${n.jobTitle}` : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+                {!nursesLoading && nursesList.length === 0 && (
+                  <p className="mt-1 text-[11px] font-semibold text-amber-700">
+                    أضف موظفاً في قسم التمريض من شاشة الموظفين ليظهر تلقائياً في هذه القائمة.
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
