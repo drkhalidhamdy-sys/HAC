@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Banknote, CheckCircle2, Plus, RotateCcw, Search, X } from "lucide-react";
 import GlobalActionModal, { ModalActionType } from "@/components/GlobalActionModal";
+import { useAuth } from "@/components/AuthProvider";
 import { getAuthHeaders } from "@/lib/firebase";
+import { canCreateRefund } from "@/lib/permissions";
 import InvoiceTrackingModal, { InvoiceTrackingItem } from "./InvoiceTrackingModal";
 import { filterAndRankByName } from "@/lib/name-search";
 
@@ -60,6 +62,9 @@ export default function InvoicesListClient({
   safes?: any[];
 }) {
   const router = useRouter();
+  const { dbUser } = useAuth();
+  const allowRefund = dbUser ? canCreateRefund(dbUser.role, dbUser.permissions) : false;
+
   const [invoicesList, setInvoicesList] = useState<InvoiceTrackingItem[]>(initialInvoices);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null);
   const [selectedInvoiceTab, setSelectedInvoiceTab] = useState<"details" | "payments">("details");
@@ -68,11 +73,7 @@ export default function InvoicesListClient({
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // نافذة اختيار فاتورة للإرجاع (من الزر العلوي أو الإجراء السريع)
-  const [refundPickerOpen, setRefundPickerOpen] = useState(false);
-  const [refundPickerSearch, setRefundPickerSearch] = useState("");
-
-  // نافذة مرتجع فاتورة
+  // نافذة مرتجع فاتورة (تُفتح من داخل تفاصيل الفاتورة فقط لمن لديه صلاحية الإرجاع)
   const [refundTarget, setRefundTarget] = useState<InvoiceTrackingItem | null>(null);
   const [refundReason, setRefundReason] = useState("");
   const [refundDate, setRefundDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -91,22 +92,14 @@ export default function InvoicesListClient({
   }, [safes, refundSafeId]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("action") === "refund") {
-      setRefundPickerOpen(true);
-    }
-  }, []);
-
-  useEffect(() => {
     if (!toastMsg) return;
     const timer = setTimeout(() => setToastMsg(null), 4000);
     return () => clearTimeout(timer);
   }, [toastMsg]);
 
   const openRefundModalForInvoice = (inv: InvoiceTrackingItem) => {
+    if (!allowRefund) return;
     setSelectedInvoiceId(null);
-    setRefundPickerOpen(false);
     setRefundError("");
     setRefundReason("");
     setRefundDate(new Date().toISOString().slice(0, 10));
@@ -144,27 +137,6 @@ export default function InvoicesListClient({
       tieBreaker
     );
   }, [invoicesList, search, statusFilter]);
-
-  const refundableInvoices = useMemo(() => {
-    const active = invoicesList.filter(
-      (inv) => inv.status !== "REFUNDED" && inv.status !== "CANCELLED"
-    );
-    const tieBreaker = (a: InvoiceTrackingItem, b: InvoiceTrackingItem) => {
-      const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-      const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-      return timeB - timeA;
-    };
-    return filterAndRankByName(
-      active,
-      refundPickerSearch,
-      (inv) => [
-        inv.patient?.fullName || inv.patient?.name,
-        inv.doctor?.fullName || inv.doctor?.name,
-      ],
-      (inv) => [String(inv.invoiceNumber || inv.id || "")],
-      tieBreaker
-    );
-  }, [invoicesList, refundPickerSearch]);
 
   const selectedInvoice = useMemo(
     () =>
@@ -249,18 +221,6 @@ export default function InvoicesListClient({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => {
-                setRefundPickerSearch("");
-                setRefundPickerOpen(true);
-              }}
-              className="bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/80 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              إرجاع فاتورة
-            </button>
-
-            <button
-              type="button"
               onClick={() => setPopupModal("invoice")}
               className="bg-[#6d5ce7] hover:bg-[#5b4ad6] text-white px-5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer shrink-0"
             >
@@ -320,7 +280,6 @@ export default function InvoicesListClient({
               const badge = getStatusBadge(status);
               const invNum = inv.invoiceNumber || `INV-${idx + 1}`;
               const dateStr = formatDateSlash(inv.createdAt);
-              const canRefundRow = status !== "REFUNDED" && status !== "CANCELLED";
               const canPayRow = remaining > 0 && status !== "REFUNDED" && status !== "CANCELLED";
 
               return (
@@ -362,7 +321,7 @@ export default function InvoicesListClient({
                     </div>
                   </div>
 
-                  {/* Left Side: Amount + Status Badge + Quick Refund Action */}
+                  {/* Left Side: Amount + Status Badge + Quick Pay Action */}
                   <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
                     <span
                       className="text-sm font-bold font-mono tabular-nums text-slate-900"
@@ -390,20 +349,6 @@ export default function InvoicesListClient({
                         <span>دفع</span>
                       </button>
                     )}
-                    {canRefundRow && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openRefundModalForInvoice(inv);
-                        }}
-                        title="إرجاع الفاتورة"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/70 text-[11px] font-bold transition cursor-pointer"
-                      >
-                        <RotateCcw className="w-3 h-3 shrink-0" />
-                        <span>إرجاع</span>
-                      </button>
-                    )}
                   </div>
                 </div>
               );
@@ -418,6 +363,7 @@ export default function InvoicesListClient({
           invoice={selectedInvoice}
           safes={safes}
           initialTab={selectedInvoiceTab}
+          canUserRefund={allowRefund}
           onClose={() => setSelectedInvoiceId(null)}
           onInvoiceUpdated={handleInvoiceUpdated}
           onRequestRefund={openRefundModalForInvoice}
@@ -430,97 +376,6 @@ export default function InvoicesListClient({
         onClose={() => setPopupModal(null)}
         onSuccess={() => router.refresh()}
       />
-
-      {/* Pick Invoice to Refund Modal */}
-      {refundPickerOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
-          onClick={() => setRefundPickerOpen(false)}
-        >
-          <div
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-5 space-y-4 text-right max-h-[85vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-rose-600">
-                <RotateCcw className="w-5 h-5" />
-                <h3 className="text-base font-black">إرجاع فاتورة</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRefundPickerOpen(false)}
-                aria-label="إغلاق"
-                className="w-8 h-8 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-500">
-              اختر الفاتورة المراد عمل مرتجع لها لإدخال سبب الإرجاع وتنفيذ المرتجع المالي وعكس المستحقات.
-            </p>
-
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                autoFocus
-                value={refundPickerSearch}
-                onChange={(e) => setRefundPickerSearch(e.target.value)}
-                placeholder="ابحث برقم الفاتورة أو اسم المريض..."
-                className="w-full border border-slate-300 rounded-xl pr-9 pl-3 py-2 text-xs outline-none focus:border-rose-500"
-              />
-            </div>
-
-            <div className="overflow-y-auto divide-y divide-slate-100 border border-slate-200/80 rounded-xl flex-1 min-h-[160px]">
-              {refundableInvoices.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-400 font-medium">
-                  لا توجد فواتير متاحة للإرجاع
-                </div>
-              ) : (
-                refundableInvoices.slice(0, 60).map((inv) => {
-                  const pName = inv.patient?.fullName || inv.patient?.name || "مريض";
-                  const total = Number(inv.totalAmount ?? inv.subtotal ?? 0);
-                  const paid = Number(inv.paidAmount ?? 0);
-                  const badge = getStatusBadge(inv.status || "NEW");
-                  return (
-                    <button
-                      key={inv.id}
-                      type="button"
-                      onClick={() => openRefundModalForInvoice(inv)}
-                      className="w-full px-3.5 py-2.5 hover:bg-rose-50/50 flex items-center justify-between gap-3 text-right transition cursor-pointer"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-mono font-bold text-slate-700" dir="ltr">
-                            {inv.invoiceNumber || "—"}
-                          </span>
-                          <span className="text-xs font-bold text-slate-900 truncate">
-                            {pName}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">
-                          {formatDateSlash(inv.createdAt)} · المدفوع: {formatMoney(paid)} EGP
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-xs font-mono font-bold text-slate-800" dir="ltr">
-                          {formatMoney(total)} EGP
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${badge.pill}`}
-                        >
-                          {badge.label}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Refund Invoice Confirmation Modal */}
       {refundTarget && (

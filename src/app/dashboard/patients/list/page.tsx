@@ -2,6 +2,7 @@ import { getPatients } from '@/actions/patients';
 import { db } from '@/db/index.ts';
 import { users } from '@/db/schema.ts';
 import { eq } from 'drizzle-orm';
+import { unifyPatientFileNumbers } from '@/lib/patient-numbering-unify';
 import PatientsClient from './PatientsClient';
 
 export const dynamic = 'force-dynamic';
@@ -19,6 +20,12 @@ export default async function PatientsPage() {
     }
   } catch (error) {
     console.error('PatientsPage adminUser lookup failed:', error);
+  }
+
+  try {
+    await unifyPatientFileNumbers({ onlyWhenMixed: true });
+  } catch (error) {
+    console.error('PatientsPage numbering unification check failed:', error);
   }
 
   const patients = await getPatients();

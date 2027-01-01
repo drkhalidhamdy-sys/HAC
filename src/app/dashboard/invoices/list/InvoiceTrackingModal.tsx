@@ -142,6 +142,7 @@ export default function InvoiceTrackingModal({
   invoice,
   safes = [],
   initialTab = "details",
+  canUserRefund = false,
   onClose,
   onInvoiceUpdated,
   onRequestRefund,
@@ -149,6 +150,7 @@ export default function InvoiceTrackingModal({
   invoice: InvoiceTrackingItem;
   safes?: SafeOption[];
   initialTab?: "details" | "payments";
+  canUserRefund?: boolean;
   onClose: () => void;
   onInvoiceUpdated: (updated: InvoiceTrackingItem) => void;
   onRequestRefund: (invoice: InvoiceTrackingItem) => void;
@@ -273,6 +275,7 @@ export default function InvoiceTrackingModal({
   const handleStatusChange = async (nextStatus: string) => {
     if (nextStatus === status || status === "REFUNDED") return;
     if (nextStatus === "REFUNDED") {
+      if (!canUserRefund) return;
       onRequestRefund(invoice);
       return;
     }
@@ -422,7 +425,7 @@ export default function InvoiceTrackingModal({
   const doctorName = formatDoctorName(invoice.doctor?.fullName || invoice.doctor?.name);
   const specialtyName = invoice.specialty?.name || "";
   const issueDateStr = formatDateSlash(invoice.createdAt);
-  const canRefund = status !== "REFUNDED" && status !== "CANCELLED";
+  const canRefund = canUserRefund && status !== "REFUNDED" && status !== "CANCELLED";
   const canCollect = remaining > 0 && status !== "REFUNDED" && status !== "CANCELLED";
 
   const displayItems =
@@ -778,7 +781,9 @@ export default function InvoiceTrackingModal({
                     onChange={(e) => handleStatusChange(e.target.value)}
                     className="w-48 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 outline-none focus:border-[#6d5ce7] disabled:opacity-60 cursor-pointer"
                   >
-                    {STATUS_SELECT_OPTIONS.map((opt) => (
+                    {STATUS_SELECT_OPTIONS.filter(
+                      (opt) => opt.id !== "REFUNDED" || canUserRefund || status === "REFUNDED"
+                    ).map((opt) => (
                       <option key={opt.id} value={opt.id}>
                         {opt.label}
                       </option>

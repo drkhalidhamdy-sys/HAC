@@ -127,17 +127,96 @@ export async function createPatientFileNumberAllocator(
   executor: DbSelectExecutor = db,
   options?: { prefixOverride?: string }
 ): Promise<() => string> {
-  const cfg = await getCenterNumberingConfig(executor);
-  const prefix = options?.prefixOverride?.trim() || cfg.patientPrefix || 'PT-';
+  let settingsRow:
+    | {
+        centerName?: string | null;
+        logoUrl?: string | null;
+        phone?: string | null;
+        address?: string | null;
+        taxNumber?: string | null;
+        currency?: string | null;
+        defaultTaxRate?: number | null;
+        invoicePrefix?: string | null;
+        receiptPrefix?: string | null;
+        printTemplates?: unknown;
+        updatedAt?: Date | string | null;
+      }
+    | undefined;
+
+  try {
+    [settingsRow] = await executor
+      .select()
+      .from(centerSettings)
+      .where(eq(centerSettings.id, 'default'))
+      .limit(1);
+    if (!settingsRow) {
+      [settingsRow] = await executor.select().from(centerSettings).limit(1);
+    }
+  } catch {
+    settingsRow = undefined;
+  }
+
+  const cfg = extractUnifiedSettings(settingsRow).numbering;
+  const bag =
+    settingsRow?.printTemplates &&
+    typeof settingsRow.printTemplates === 'object' &&
+    !Array.isArray(settingsRow.printTemplates)
+      ? (settingsRow.printTemplates as Record<string, unknown>)
+      : {};
+  const numberingExt =
+    bag.numberingExt &&
+    typeof bag.numberingExt === 'object' &&
+    !Array.isArray(bag.numberingExt)
+      ? (bag.numberingExt as Record<string, unknown>)
+      : {};
+
   const rows = await executor
     .select({ code: patients.fileNumber })
     .from(patients);
+  const existingCodes = rows.map((r) => String(r.code || '').trim()).filter(Boolean);
+
+  // Inspect existing P- vs PT- codes to keep continuity with imported patient numbering
+  let pCount = 0;
+  let ptCount = 0;
+  let maxPDigits = 0;
+  for (const code of existingCodes) {
+    const pMatch = /^P-(\d{1,8})$/i.exec(code);
+    if (pMatch) {
+      pCount += 1;
+      if (pMatch[1].length > maxPDigits) maxPDigits = pMatch[1].length;
+      continue;
+    }
+    if (/^PT-(\d{1,8})$/i.test(code)) {
+      ptCount += 1;
+    }
+  }
+
+  const explicitPrefix =
+    typeof numberingExt.patientPrefix === 'string' && numberingExt.patientPrefix.trim()
+      ? numberingExt.patientPrefix.trim()
+      : null;
+
+  let prefix = options?.prefixOverride?.trim() || cfg.patientPrefix || 'PT-';
+  if (!options?.prefixOverride && pCount > 0 && pCount >= ptCount) {
+    if (!explicitPrefix || explicitPrefix.toUpperCase() === 'PT-') {
+      prefix = 'P-';
+    }
+  }
+
+  const explicitPatientDigits = Number(numberingExt.patientNumberDigits);
+  let digits = cfg.numberDigits;
+  if (Number.isFinite(explicitPatientDigits) && explicitPatientDigits >= 3 && explicitPatientDigits <= 8) {
+    digits = Math.floor(explicitPatientDigits);
+  } else if (prefix.toUpperCase() === 'P-' && maxPDigits > 0) {
+    // Match the natural digit width of existing P- codes (e.g. P-2280 -> 4 digits -> P-2281)
+    digits = Math.max(3, Math.min(maxPDigits, 4));
+  }
 
   return buildAllocator(
-    rows.map((r) => r.code),
+    existingCodes,
     prefix,
     cfg.nextPatientNumber,
-    cfg.numberDigits
+    digits
   );
 }
 

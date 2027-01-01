@@ -70,7 +70,7 @@
   --sidebar-main-font-size: 13px;
   --submenu-font-size: 11px;
   --numeral-font-scale: 1;
-  --kpi-value-font-size: calc(1.18rem * var(--numeral-font-scale, 1));
+  --kpi-value-font-size: calc(1.35rem * var(--numeral-font-scale, 1));
   --app-font-family: var(--font-noto-arabic), var(--font-noto-sans), 'Segoe UI', Tahoma, sans-serif;
   --app-effective-font-family: var(--font-inter), var(--font-noto-arabic), var(--font-noto-sans), 'Segoe UI', Tahoma, sans-serif;
   --app-mono-font: var(--font-inter), var(--font-noto-arabic), var(--font-noto-sans), 'Segoe UI', Tahoma, sans-serif;
@@ -164,7 +164,12 @@ html[data-numeral-size]:not([data-numeral-size="md"]) :is(.tabular-nums, .font-m
 
 html:root:not(#__unused) .kpi-card-value:not([data-numeral-size-exempt="true"]),
 html:root:not(#__unused) :is(.grid > [class*="rounded-"], .hercules-tile, .kpi-card-root) :is(.tabular-nums, .font-mono, [dir="ltr"]):is(.text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl):not(h1):not(h2):not(h3):not(h4):not(h5):not(h6):not([data-numeral-size-exempt="true"]) {
-  font-size: min(var(--kpi-value-font-size, calc(1.18rem * var(--numeral-font-scale, 1))), 8.8cqi) !important;
+  font-size: var(--kpi-value-font-size, calc(1.35rem * var(--numeral-font-scale, 1))) !important;
+  font-size: clamp(
+    calc(1.08rem * var(--numeral-font-scale, 1)),
+    12.5cqi,
+    var(--kpi-value-font-size, calc(1.35rem * var(--numeral-font-scale, 1)))
+  ) !important;
   max-width: 100%;
   overflow: visible !important;
   text-overflow: clip !important;

@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { db } from '@/db/index.ts';
 import { invoices, refunds, safes, safeTransactions } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
+import { canCreateRefund } from '@/lib/permissions';
 import { logAudit } from '@/lib/security';
 import { revokeInvoicePointsOnRefund } from '@/lib/hr-points-server';
 import { reverseDoctorInvoiceEarnings } from '@/lib/doctor-earnings';
@@ -12,6 +13,13 @@ import { reverseInvoiceServiceSuppliesFromStoreSafe } from '@/lib/service-suppli
 export async function POST(req: Request) {
   const auth = await requireApiAuth(req);
   if ('errorResponse' in auth) return auth.errorResponse;
+
+  if (!canCreateRefund(auth.dbUser.role, auth.dbUser.permissions)) {
+    return NextResponse.json(
+      { error: 'ليس لديك صلاحية إرجاع الفواتير واعتماد المرتجعات المالية' },
+      { status: 403 }
+    );
+  }
 
   try {
     const body = await req.json();

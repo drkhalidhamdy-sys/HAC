@@ -23,6 +23,8 @@ import {
   X,
   ChevronRight,
   ChevronLeft,
+  Hash,
+  Loader2,
 } from 'lucide-react';
 
 interface PatientItem {
@@ -73,6 +75,7 @@ export default function PatientsClient({
   const [successMsg, setSuccessMsg] = useState('');
 
   const [form, setForm] = useState<PatientFormValues>(EMPTY_PATIENT_FORM);
+  const [unifyingNumbers, setUnifyingNumbers] = useState(false);
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 50;
 
@@ -116,6 +119,71 @@ export default function PatientsClient({
       filteredPatients.reduce((sum, p) => sum + Number(p.totalBilled ?? 0), 0),
     [filteredPatients]
   );
+
+  const mixedNumberingInfo = useMemo(() => {
+    let pCount = 0;
+    let nonPCount = 0;
+    let maxPNum = 0;
+    for (const p of patientsList) {
+      const code = String(p.fileNumber || '').trim();
+      const m = /^P-(\d{1,8})$/i.exec(code);
+      if (m) {
+        pCount += 1;
+        const n = Number.parseInt(m[1], 10);
+        if (Number.isFinite(n) && n > maxPNum) maxPNum = n;
+      } else if (code) {
+        nonPCount += 1;
+      }
+    }
+    if (pCount === 0 || nonPCount === 0) return null;
+    return {
+      nonPCount,
+      startNum: maxPNum + 1,
+      endNum: maxPNum + nonPCount,
+    };
+  }, [patientsList]);
+
+  async function handleUnifyFileNumbers() {
+    setUnifyingNumbers(true);
+    setError('');
+    setSuccessMsg('');
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/patients/unify-numbering', {
+        method: 'POST',
+        headers,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'تعذر توحيد ترقيم الملفات');
+      }
+      if (Array.isArray(data.updates) && data.updates.length > 0) {
+        const map = new Map<string, string>(
+          data.updates.map((u: { id: string; newFileNumber: string }) => [
+            u.id,
+            u.newFileNumber,
+          ])
+        );
+        setPatientsList((prev) =>
+          prev.map((p) =>
+            map.has(p.id) ? { ...p, fileNumber: map.get(p.id)! } : p
+          )
+        );
+      }
+      setSuccessMsg(
+        data.updatedCount > 0
+          ? `تم توحيد ترقيم ${data.updatedCount} ملف (${data.firstNewCode} إلى ${data.lastNewCode}) وتثبيت التسلسل تلقائياً على P-`
+          : 'ترقيم ملفات المرضى موحّد بالفعل على البادئة P-'
+      );
+      router.refresh();
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : 'حدث خطأ أثناء توحيد الترقيم'
+      );
+    } finally {
+      setUnifyingNumbers(false);
+    }
+  }
 
   const totalPages = Math.max(1, Math.ceil(filteredPatients.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -257,6 +325,33 @@ export default function PatientsClient({
             aria-label="إغلاق الرسالة"
           >
             <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {mixedNumberingInfo && (
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-sky-50 border border-sky-200 text-slate-800 px-4 py-3 rounded-xl text-xs">
+          <div className="flex items-center gap-2">
+            <Hash className="w-4 h-4 text-[#0284c7] shrink-0" />
+            <span>
+              يوجد <strong>{mixedNumberingInfo.nonPCount}</strong> ملف بترقيم مختلف عن تسلسل{' '}
+              <span className="font-mono font-bold" dir="ltr">P-</span> (سيتم ترقيمها من{' '}
+              <span className="font-mono font-bold" dir="ltr">P-{mixedNumberingInfo.startNum}</span> إلى{' '}
+              <span className="font-mono font-bold" dir="ltr">P-{mixedNumberingInfo.endNum}</span>)
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={unifyingNumbers}
+            onClick={handleUnifyFileNumbers}
+            className="bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-50 text-white px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {unifyingNumbers ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Hash className="w-3.5 h-3.5" />
+            )}
+            {unifyingNumbers ? 'جاري التوحيد...' : 'توحيد الترقيم الآن'}
           </button>
         </div>
       )}

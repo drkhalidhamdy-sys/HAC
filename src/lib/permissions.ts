@@ -123,8 +123,8 @@ export const CRITICAL_CAPABILITY_META: {
   },
   {
     key: 'createRefund',
-    label: 'اعتماد المرتجعات والاسترداد المالي',
-    description: 'تنفيذ عمليات استرداد المبالغ للمرضى من الخزائن',
+    label: 'إرجاع الفواتير واعتماد المرتجعات المالية',
+    description: 'إرجاع الفواتير وتنفيذ عمليات استرداد المبالغ للمرضى من الخزائن',
   },
   {
     key: 'reopenSafe',
@@ -729,6 +729,15 @@ export function hasPermission(
     }
   }
   return Boolean(eff.modules[moduleId]?.[action]);
+}
+
+export function canCreateRefund(
+  role: string,
+  rawPermissions: unknown
+): boolean {
+  if (role === 'SUPER_ADMIN') return true;
+  const eff = resolveEffectivePermissions(role, rawPermissions);
+  return Boolean(eff.critical.createRefund);
 }
 
 export function canManageUsers(
