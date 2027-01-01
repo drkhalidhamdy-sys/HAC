@@ -213,7 +213,7 @@ export async function GET(req: Request) {
 
     if (needFinancialKpis || needChart) {
       const validInvoices = allInvoicesRows.filter(
-        (i) => i.status !== 'CANCELLED'
+        (i) => i.status !== 'CANCELLED' && i.status !== 'REFUNDED'
       );
 
       if (needFinancialKpis) {
@@ -248,17 +248,29 @@ export async function GET(req: Request) {
 
         let earnedThisMonth = 0;
         let earnedPrevMonths = 0;
+        let settledThisMonth = 0;
+        let settledPrevMonths = 0;
         for (const row of allDoctorLedgerRows) {
           const dt = new Date(row.createdAt);
-          const amt = Number(row.amount || 0);
-          if (row.type === 'EARNING' || amt > 0) {
+          const amt = Math.abs(Number(row.amount || 0));
+          const tp = String(row.type || '').toUpperCase();
+          if (
+            tp.includes('PAY') ||
+            tp.includes('SETTLE') ||
+            tp.includes('WITHDRAW') ||
+            tp === 'DEBIT'
+          ) {
+            if (dt >= startOfMonth) settledThisMonth += amt;
+            else settledPrevMonths += amt;
+          } else if (tp.includes('DEDUCT') || tp.includes('REFUND') || tp.includes('REVERSAL')) {
+            if (dt >= startOfMonth) earnedThisMonth -= amt;
+            else earnedPrevMonths -= amt;
+          } else {
             if (dt >= startOfMonth) earnedThisMonth += amt;
             else earnedPrevMonths += amt;
           }
         }
 
-        let settledThisMonth = 0;
-        let settledPrevMonths = 0;
         for (const ex of allExpenseRows) {
           const dt = new Date(ex.expenseDate || ex.createdAt);
           const descText = ex.description || '';
@@ -279,10 +291,6 @@ export async function GET(req: Request) {
           (sum, e) => sum + Number(e.amount || 0),
           0
         );
-        const totalRefunds = allRefundsRows.reduce(
-          (sum, r) => sum + Number(r.amount || 0),
-          0
-        );
 
         stats.monthRevenue = monthRevenue;
         stats.totalReceivables = totalReceivables;
@@ -290,13 +298,13 @@ export async function GET(req: Request) {
         stats.totalSafesBalance = totalSafesBalance;
         stats.unpaidDoctorDuesThisMonth = Math.max(
           0,
-          earnedThisMonth - settledThisMonth
+          Math.round((earnedThisMonth - settledThisMonth) * 100) / 100
         );
         stats.unpaidDoctorDuesPrevMonths = Math.max(
           0,
-          earnedPrevMonths - settledPrevMonths
+          Math.round((earnedPrevMonths - settledPrevMonths) * 100) / 100
         );
-        stats.netProfitCumulative = totalRevenue - totalExpenses - totalRefunds;
+        stats.netProfitCumulative = Math.round((totalRevenue - totalExpenses) * 100) / 100;
         stats.patientsCount = Number(pCountRes[0]?.value ?? 0);
         stats.doctorsCount = Number(dCountRes[0]?.value ?? 0);
         stats.invoicesCount = validInvoices.length;

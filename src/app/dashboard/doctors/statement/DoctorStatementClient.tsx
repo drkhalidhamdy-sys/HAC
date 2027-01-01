@@ -16,8 +16,11 @@ interface DoctorLedgerRow {
   createdAt?: string | null;
 }
 
-function classifyLedgerType(rawType: string): "EARNING" | "PAYOUT" | "DEDUCTION" {
+function classifyLedgerType(rawType: string): "EARNING" | "PAYOUT" | "DEDUCTION" | "REFUND" {
   const tp = (rawType || "").toUpperCase();
+  if (tp.includes("REFUND") || tp.includes("REVERSAL")) {
+    return "REFUND";
+  }
   if (
     tp.includes("PAY") ||
     tp.includes("SETTLE") ||
@@ -26,16 +29,20 @@ function classifyLedgerType(rawType: string): "EARNING" | "PAYOUT" | "DEDUCTION"
   ) {
     return "PAYOUT";
   }
-  if (tp.includes("DEDUCT") || tp.includes("REFUND")) {
+  if (tp.includes("DEDUCT")) {
     return "DEDUCTION";
   }
   return "EARNING";
 }
 
-const LEDGER_LABELS: Record<"EARNING" | "PAYOUT" | "DEDUCTION", { text: string; cls: string }> = {
+const LEDGER_LABELS: Record<
+  "EARNING" | "PAYOUT" | "DEDUCTION" | "REFUND",
+  { text: string; cls: string }
+> = {
   EARNING: { text: "مستحق / عمولة", cls: "text-emerald-700 bg-emerald-50 border-emerald-200" },
   PAYOUT: { text: "دفعة مسددة", cls: "text-amber-700 bg-amber-50 border-amber-200" },
   DEDUCTION: { text: "خصم / مستلزمات", cls: "text-rose-700 bg-rose-50 border-rose-200" },
+  REFUND: { text: "مرتجع فاتورة", cls: "text-rose-700 bg-rose-50 border-rose-200" },
 };
 
 export default function DoctorStatementClient({
@@ -82,6 +89,7 @@ export default function DoctorStatementClient({
     .reduce((acc: number, i: any) => acc + Number(i.netAmount || i.totalAmount || 0), 0);
 
   let ledgerEarnings = 0;
+  let ledgerRefunds = 0;
   let ledgerDeductions = 0;
   let ledgerPayouts = 0;
   for (const row of docLedgers) {
@@ -89,6 +97,8 @@ export default function DoctorStatementClient({
     const kind = classifyLedgerType(row.type);
     if (kind === "PAYOUT") {
       ledgerPayouts += amt;
+    } else if (kind === "REFUND") {
+      ledgerRefunds += amt;
     } else if (kind === "DEDUCTION") {
       ledgerDeductions += amt;
     } else {
@@ -96,8 +106,13 @@ export default function DoctorStatementClient({
     }
   }
 
-  const doctorEarnedShare =
-    Number(((unledgeredRevenue * commissionRate) / 100).toFixed(2)) + ledgerEarnings;
+  const doctorEarnedShare = Number(
+    (
+      Number(((unledgeredRevenue * commissionRate) / 100).toFixed(2)) +
+      ledgerEarnings -
+      ledgerRefunds
+    ).toFixed(2)
+  );
 
   // المصروفات المحملة على الطبيب من جدول المصروفات
   const docExpenses = expenses.filter((e: any) =>
@@ -107,7 +122,9 @@ export default function DoctorStatementClient({
     const match = e.description.match(/\|DOC:([0-9.]+)\|/);
     return acc + (match ? Number(match[1]) : 0);
   }, 0);
-  const totalDoctorExpensesShare = expenseShareFromExpenses + ledgerDeductions;
+  const totalDoctorExpensesShare = Number(
+    (expenseShareFromExpenses + ledgerDeductions).toFixed(2)
+  );
 
   // الدفعات المسددة للطبيب (من المصروفات + سجل مستحقات الطبيب)
   const docPayouts = expenses.filter((e: any) =>
@@ -117,9 +134,11 @@ export default function DoctorStatementClient({
     (acc: number, e: any) => acc + Number(e.amount || 0),
     0
   );
-  const totalPaidOut = expensePayoutsTotal + ledgerPayouts;
+  const totalPaidOut = Number((expensePayoutsTotal + ledgerPayouts).toFixed(2));
 
-  const netBalanceDue = doctorEarnedShare - totalDoctorExpensesShare - totalPaidOut;
+  const netBalanceDue = Number(
+    (doctorEarnedShare - totalDoctorExpensesShare - totalPaidOut).toFixed(2)
+  );
 
   const handlePayout = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -216,6 +235,11 @@ export default function DoctorStatementClient({
             </div>
             <div className="text-[11px] text-teal-700 mt-0.5">
               إيراد فواتير العيادة: {totalRevenue.toLocaleString()} ج.م
+              {ledgerRefunds > 0 && (
+                <span className="text-rose-600 font-semibold mr-1.5">
+                  · مرتجعات مخصومة: -{ledgerRefunds.toLocaleString()} ج.م
+                </span>
+              )}
             </div>
           </div>
 
@@ -334,7 +358,17 @@ export default function DoctorStatementClient({
                           {badge.text}
                         </span>
                       </td>
-                      <td className="px-5 py-3 font-mono tabular-nums font-bold text-slate-900" dir="ltr">
+                      <td
+                        className={`px-5 py-3 font-mono tabular-nums font-bold ${
+                          kind === "REFUND" || kind === "DEDUCTION"
+                            ? "text-rose-700"
+                            : kind === "PAYOUT"
+                            ? "text-amber-700"
+                            : "text-emerald-700"
+                        }`}
+                        dir="ltr"
+                      >
+                        {kind === "EARNING" ? "+" : "-"}
                         {Math.abs(Number(entry.amount || 0)).toLocaleString()} EGP
                       </td>
                       <td className="px-5 py-3 text-slate-600">{entry.notes || "—"}</td>

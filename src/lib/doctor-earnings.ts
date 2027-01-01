@@ -262,7 +262,8 @@ export async function lockDoctorInvoiceEarnings(
 export async function reverseDoctorInvoiceEarnings(
   executor: DbExecutor,
   invoiceId: string,
-  reason?: string
+  reason?: string,
+  accountingDate?: Date
 ): Promise<{ reversed: boolean; amount: number }> {
   const [inv] = await executor
     .select({
@@ -325,6 +326,7 @@ export async function reverseDoctorInvoiceEarnings(
     type: 'REFUND_DEDUCTION',
     amount: netEarnedToReverse,
     notes: `عكس مستحق فاتورة ${inv.invoiceNumber} (${reason?.trim() || 'مرتجع / إلغاء فاتورة'})`,
+    createdAt: accountingDate && !Number.isNaN(accountingDate.getTime()) ? accountingDate : new Date(),
   });
 
   return { reversed: true, amount: netEarnedToReverse };

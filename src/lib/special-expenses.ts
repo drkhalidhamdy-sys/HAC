@@ -70,8 +70,11 @@ const BUILTIN_SPECIAL_EXPENSES: {
   },
 ];
 
-function classifyLedgerType(rawType: string): 'EARNING' | 'PAYOUT' | 'DEDUCTION' {
+function classifyLedgerType(rawType: string): 'EARNING' | 'PAYOUT' | 'DEDUCTION' | 'REFUND' {
   const tp = (rawType || '').toUpperCase();
+  if (tp.includes('REFUND') || tp.includes('REVERSAL')) {
+    return 'REFUND';
+  }
   if (
     tp.includes('PAY') ||
     tp.includes('SETTLE') ||
@@ -80,7 +83,7 @@ function classifyLedgerType(rawType: string): 'EARNING' | 'PAYOUT' | 'DEDUCTION'
   ) {
     return 'PAYOUT';
   }
-  if (tp.includes('DEDUCT') || tp.includes('REFUND')) {
+  if (tp.includes('DEDUCT')) {
     return 'DEDUCTION';
   }
   return 'EARNING';
@@ -275,18 +278,20 @@ export async function fetchSpecialExpensesContext(): Promise<{
       .reduce((acc, i) => acc + Number(i.totalAmount || 0), 0);
 
     let ledgerEarnings = 0;
+    let ledgerRefunds = 0;
     let ledgerDeductions = 0;
     let ledgerPayouts = 0;
     for (const row of docLedgers) {
       const amt = Math.abs(Number(row.amount || 0));
       const kind = classifyLedgerType(row.type);
       if (kind === 'PAYOUT') ledgerPayouts += amt;
+      else if (kind === 'REFUND') ledgerRefunds += amt;
       else if (kind === 'DEDUCTION') ledgerDeductions += amt;
       else ledgerEarnings += amt;
     }
 
     const doctorEarnedShare = Number(
-      (((unledgeredRevenue * commissionRate) / 100) + ledgerEarnings).toFixed(2)
+      (((unledgeredRevenue * commissionRate) / 100) + ledgerEarnings - ledgerRefunds).toFixed(2)
     );
 
     const expenseShareFromExpenses = expenseRows

@@ -135,7 +135,7 @@ export async function POST(req: Request) {
         .set({ status: 'REFUNDED', paidAmount: 0, notes: mergedNotes })
         .where(eq(invoices.id, invoice.id));
 
-      await reverseDoctorInvoiceEarnings(tx, invoice.id, trimmedReason);
+      await reverseDoctorInvoiceEarnings(tx, invoice.id, trimmedReason, validRefundDate);
       await reverseInvoiceServiceSuppliesFromStoreSafe(tx, {
         invoiceId: invoice.id,
         actorId: auth.dbUser.id,
@@ -180,7 +180,10 @@ export async function POST(req: Request) {
     revalidatePath('/dashboard/safes');
     revalidatePath('/dashboard/inventory/safe');
     revalidatePath('/dashboard/specialties/supplies');
+    revalidatePath('/dashboard');
     revalidatePath('/dashboard/doctors/statement');
+    revalidatePath('/dashboard/doctors/reports');
+    revalidatePath('/dashboard/reports/doctors');
     revalidatePath('/dashboard/finance/statements');
     revalidatePath('/dashboard/hr/incentives');
     revalidatePath('/dashboard/hr/performance');

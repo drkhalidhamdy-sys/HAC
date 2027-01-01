@@ -174,23 +174,24 @@ function isDoctorPayoutType(type: string): boolean {
 
 function isDoctorDeductionType(type: string): boolean {
   const tp = type.toUpperCase();
-  return tp.includes('DEDUCT') || tp.includes('REFUND');
+  return tp.includes('DEDUCT') || tp.includes('REFUND') || tp.includes('REVERSAL');
 }
 
 function computeUnpaidDoctorBalance(ledgers: StatementDoctorLedger[]): number {
   let earnings = 0;
+  let deductions = 0;
   let paid = 0;
   for (const row of ledgers) {
     const amt = Math.abs(row.amount || 0);
     if (isDoctorPayoutType(row.type)) {
       paid += amt;
     } else if (isDoctorDeductionType(row.type)) {
-      earnings = Math.max(0, earnings - amt);
+      deductions += amt;
     } else {
       earnings += amt;
     }
   }
-  return round2(Math.max(0, earnings - paid));
+  return round2(Math.max(0, earnings - deductions - paid));
 }
 
 function isSupplierCashTx(notes: string): boolean {
@@ -697,7 +698,10 @@ export default function FinancialStatementsClient({
     );
     const patientReceivables = round2(
       invoices
-        .filter((i) => (i.status || '').toUpperCase() !== 'CANCELLED')
+        .filter((i) => {
+          const st = (i.status || '').toUpperCase();
+          return st !== 'CANCELLED' && st !== 'REFUNDED';
+        })
         .reduce((acc, i) => acc + Math.max(0, i.totalAmount - i.paidAmount), 0)
     );
     const netFixedAssets = round2(

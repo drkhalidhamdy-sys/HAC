@@ -108,17 +108,30 @@ export async function GET(req: Request) {
       (i) => i.status !== 'CANCELLED' && i.status !== 'REFUNDED'
     );
 
+    // استبعاد المدفوعات التابعة لفواتير ملغاة أو مرتجعة حتى لا تظهر كإيراد أو في إيراد الطبيب
+    const sameDayPaidInvoiceIds = new Set(dayPayments.map((p) => p.invoiceId));
+    const validDayPayments = dayPayments.filter((p) => {
+      const invStatus = (p.invoice?.status || '').toUpperCase();
+      return invStatus !== 'CANCELLED' && invStatus !== 'REFUNDED';
+    });
+
+    // المرتجعات التي تم دفع فواتيرها في أيام سابقة فقط تُخصم كصرف نقدي فعلي من تدفق اليوم؛
+    // أما الفاتورة التي دُفعت وأُرجعت في نفس اليوم فيتم إلغاء أثرها بالكامل (لا إيراد ولا مصروف)
+    const priorDayRefunds = dayRefunds.filter(
+      (r) => !sameDayPaidInvoiceIds.has(r.invoiceId)
+    );
+
     const totalBilled = activeDayInvoices.reduce(
       (s, i) => s + Number(i.totalAmount ?? 0),
       0
     );
-    const totalCollectedFromPayments = dayPayments.reduce(
+    const totalCollectedFromPayments = validDayPayments.reduce(
       (s, p) => s + Number(p.amount ?? 0),
       0
     );
-    const paidInvoiceIds = new Set(dayPayments.map((p) => p.invoiceId));
+    const validPaidInvoiceIds = new Set(validDayPayments.map((p) => p.invoiceId));
     const unlinkedPaidInvoices = activeDayInvoices.filter(
-      (i) => !paidInvoiceIds.has(i.id) && Number(i.paidAmount ?? 0) > 0
+      (i) => !validPaidInvoiceIds.has(i.id) && Number(i.paidAmount ?? 0) > 0
     );
     const unlinkedPaidTotal = unlinkedPaidInvoices.reduce(
       (s, i) => s + Number(i.paidAmount ?? 0),
@@ -133,7 +146,12 @@ export async function GET(req: Request) {
       0
     );
     const totalRefunds = dayRefunds.reduce((s, r) => s + Number(r.amount ?? 0), 0);
-    const totalOutflow = Math.round((totalExpensesOnly + totalRefunds) * 100) / 100;
+    const priorDayRefundsTotal = priorDayRefunds.reduce(
+      (s, r) => s + Number(r.amount ?? 0),
+      0
+    );
+    const totalOutflow =
+      Math.round((totalExpensesOnly + priorDayRefundsTotal) * 100) / 100;
     const netDay = Math.round((totalCollected - totalOutflow) * 100) / 100;
     const totalOutstandingToday = activeDayInvoices.reduce(
       (s, i) =>
@@ -141,7 +159,7 @@ export async function GET(req: Request) {
       0
     );
 
-    // 1) الإيرادات حسب الطبيب (مع عدد المرضى الفريدين)
+    // 1) الإيرادات حسب الطبيب (من الفواتير النشطة والمدفوعات غير المرتجعة فقط)
     const doctorMap = new Map<
       string,
       { name: string; amount: number; count: number; patients: Set<string> }
@@ -152,6 +170,7 @@ export async function GET(req: Request) {
       amount: number,
       patientKey: string | null | undefined
     ) => {
+      if (amount <= 0) return;
       const name = formatDoctorDisplayName(rawName);
       const entry = doctorMap.get(name) ?? {
         name,
@@ -165,8 +184,8 @@ export async function GET(req: Request) {
       doctorMap.set(name, entry);
     };
 
-    if (dayPayments.length > 0 || unlinkedPaidInvoices.length > 0) {
-      for (const pay of dayPayments) {
+    if (validDayPayments.length > 0 || unlinkedPaidInvoices.length > 0) {
+      for (const pay of validDayPayments) {
         const inv = pay.invoice;
         addDoctorEntry(
           inv?.doctor?.fullName,
@@ -198,9 +217,10 @@ export async function GET(req: Request) {
         count: d.count,
         patientCount: d.patients.size || d.count,
       }))
+      .filter((d) => d.amount > 0)
       .sort((a, b) => b.amount - a.amount);
 
-    // 2) المصروفات مجمعة حسب البند (الفئة)
+    // 2) المصروفات مجمعة حسب البند (الفئة) + مرتجعات فواتير أيام سابقة فقط
     const expenseCatMap = new Map<
       string,
       { category: string; amount: number; count: number }
@@ -217,15 +237,15 @@ export async function GET(req: Request) {
       entry.count += 1;
       expenseCatMap.set(categoryName, entry);
     }
-    if (totalRefunds > 0) {
-      const refundLabel = 'مرتجعات فواتير';
+    if (priorDayRefundsTotal > 0) {
+      const refundLabel = 'مرتجعات فواتير سابقة';
       const entry = expenseCatMap.get(refundLabel) ?? {
         category: refundLabel,
         amount: 0,
         count: 0,
       };
-      entry.amount += totalRefunds;
-      entry.count += dayRefunds.length;
+      entry.amount += priorDayRefundsTotal;
+      entry.count += priorDayRefunds.length;
       expenseCatMap.set(refundLabel, entry);
     }
     const expensesByCategory = Array.from(expenseCatMap.values())
@@ -254,7 +274,7 @@ export async function GET(req: Request) {
       return row;
     };
 
-    for (const pay of dayPayments) {
+    for (const pay of validDayPayments) {
       const safeName =
         pay.safe?.name ||
         safeMap.get(pay.safeId) ||
@@ -285,7 +305,7 @@ export async function GET(req: Request) {
       ensureTreasuryRow(safeName).spent += Number(exp.amount ?? 0);
     }
 
-    for (const ref of dayRefunds) {
+    for (const ref of priorDayRefunds) {
       const safeName = safeMap.get(ref.safeId) || 'خزينة';
       ensureTreasuryRow(safeName).spent += Number(ref.amount ?? 0);
     }
@@ -305,6 +325,7 @@ export async function GET(req: Request) {
           net: Math.round((collected - spent) * 100) / 100,
         };
       })
+      .filter((r) => r.collected !== 0 || r.spent !== 0)
       .sort((a, b) => Math.abs(b.collected) + Math.abs(b.spent) - (Math.abs(a.collected) + Math.abs(a.spent)));
 
     // 2.5) مبالغ مصروفة لصالح خزينة المخزن للتحصيل الفعلي من العيادات
@@ -346,6 +367,11 @@ export async function GET(req: Request) {
       `• إجمالي المصروفات: EGP ${fmtMoney(totalOutflow)}`,
       `• الصافي: EGP ${fmtMoney(netDay)}`,
     ];
+    if (totalRefunds > 0) {
+      lines.push(
+        `• المرتجعات المستبعدة (${dayRefunds.length}): EGP ${fmtMoney(totalRefunds)}`
+      );
+    }
     if (storeSupplyTotal > 0) {
       lines.push(
         '',
@@ -398,6 +424,7 @@ export async function GET(req: Request) {
         expenseCount: dayExpenses.length,
         totalRefunds: Math.round(totalRefunds * 100) / 100,
         refundCount: dayRefunds.length,
+        priorDayRefundCount: priorDayRefunds.length,
         totalOutstandingToday: Math.round(totalOutstandingToday * 100) / 100,
         netDay,
       },

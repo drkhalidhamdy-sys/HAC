@@ -176,11 +176,15 @@ export async function buildDoctorReports(filters?: {
     if (!inv.doctorId) continue;
     const entry = map.get(inv.doctorId);
     if (!entry || !inRange(inv.createdAt)) continue;
-    if ((inv.status || '').toUpperCase() === 'CANCELLED') continue;
+    const invStatus = (inv.status || '').toUpperCase();
+    if (invStatus === 'CANCELLED' || invStatus === 'REFUNDED') continue;
     entry.invoicesCount += 1;
     entry.grossRevenue += Number(inv.totalAmount || 0);
     entry.collectedRevenue += Number(inv.paidAmount || 0);
   }
+
+  const grossEarningsByDoctor = new Map<string, number>();
+  const deductionsByDoctor = new Map<string, number>();
 
   for (const led of ledgerRows) {
     const entry = map.get(led.doctorId);
@@ -194,10 +198,16 @@ export async function buildDoctorReports(filters?: {
       tp === 'DEBIT'
     ) {
       entry.doctorPaid += amt;
-    } else if (tp.includes('DEDUCT') || tp.includes('REFUND')) {
-      entry.doctorEarnings = Math.max(0, entry.doctorEarnings - amt);
+    } else if (tp.includes('DEDUCT') || tp.includes('REFUND') || tp.includes('REVERSAL')) {
+      deductionsByDoctor.set(
+        led.doctorId,
+        (deductionsByDoctor.get(led.doctorId) || 0) + amt
+      );
     } else {
-      entry.doctorEarnings += amt;
+      grossEarningsByDoctor.set(
+        led.doctorId,
+        (grossEarningsByDoctor.get(led.doctorId) || 0) + amt
+      );
     }
   }
 
@@ -205,9 +215,13 @@ export async function buildDoctorReports(filters?: {
     .map((row) => {
       const grossRevenue = round2(row.grossRevenue);
       const collectedRevenue = round2(row.collectedRevenue);
-      const doctorEarnings = round2(row.doctorEarnings);
+      const rawNetEarnings = round2(
+        (grossEarningsByDoctor.get(row.doctorId) || 0) -
+          (deductionsByDoctor.get(row.doctorId) || 0)
+      );
+      const doctorEarnings = round2(Math.max(0, rawNetEarnings));
       const doctorPaid = round2(row.doctorPaid);
-      const doctorBalance = round2(doctorEarnings - doctorPaid);
+      const doctorBalance = round2(rawNetEarnings - doctorPaid);
       const centerShare = round2(Math.max(0, collectedRevenue - doctorEarnings));
       const completionRate =
         row.totalAppointments > 0

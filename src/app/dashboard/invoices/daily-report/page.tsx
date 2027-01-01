@@ -16,6 +16,7 @@ interface DailyReportResponse {
     expenseCount: number;
     totalRefunds: number;
     refundCount: number;
+    priorDayRefundCount?: number;
     totalOutstandingToday: number;
     netDay: number;
   };
@@ -200,13 +201,13 @@ export default function DailyReportPage() {
                 label="إجمالي الإيرادات"
                 value={fmtEgp(totalRevenue)}
                 tone="mint"
-                subtitle={`${data.summary.invoiceCount} فاتورة`}
+                subtitle={`${data.summary.invoiceCount} فاتورة${data.summary.refundCount > 0 ? ` · ${data.summary.refundCount} مرتجع مستبعد` : ''}`}
               />
               <PastelKpiCard
                 label="إجمالي المصروفات"
                 value={fmtEgp(totalExpenses)}
                 tone="rose"
-                subtitle={`${data.summary.expenseCount} مصروف${data.summary.refundCount > 0 ? ` · ${data.summary.refundCount} مرتجع` : ''}`}
+                subtitle={`${data.summary.expenseCount} مصروف${(data.summary.priorDayRefundCount ?? 0) > 0 ? ` · ${data.summary.priorDayRefundCount} مرتجع سابق` : ''}`}
               />
               <PastelKpiCard
                 label="صافي التدفق اليومي"
