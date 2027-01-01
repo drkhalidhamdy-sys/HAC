@@ -14,7 +14,7 @@ import {
   specialties,
 } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
-import { resolveEffectivePermissions } from '@/lib/permissions';
+import { resolveServerUserPermissions } from '@/lib/role-templates';
 import { logAudit } from '@/lib/security';
 import { awardInvoicePointsIfEligible } from '@/lib/hr-points-server';
 import {
@@ -495,20 +495,28 @@ export async function PATCH(req: Request) {
   if ('errorResponse' in auth) return auth.errorResponse;
 
   const dbUser = auth.dbUser;
-  if (dbUser.role !== 'SUPER_ADMIN') {
-    const eff = resolveEffectivePermissions(dbUser.role, dbUser.permissions);
-    const allowed = Boolean(
+  const eff = await resolveServerUserPermissions(dbUser.role, dbUser.permissions);
+  const isSuperAdmin = dbUser.role === 'SUPER_ADMIN';
+  const canEditInvoices =
+    isSuperAdmin ||
+    Boolean(
       eff.subModules['invoices:list']?.edit ||
-        eff.subModules['invoices:list']?.create ||
-        eff.subModules['invoices:all-invoices']?.edit ||
+        eff.subModules['invoices:all-invoices']?.edit
+    );
+  const canCollectOrAddItems =
+    canEditInvoices ||
+    Boolean(
+      eff.subModules['invoices:list']?.create ||
+        eff.subModules['invoices:receivables']?.create ||
         eff.subModules['invoices:receivables']?.edit
     );
-    if (!allowed) {
-      return NextResponse.json(
-        { error: 'ليس لديك صلاحية تعديل أو تحصيل الفواتير' },
-        { status: 403 }
-      );
-    }
+  const canRefundOrCancel = isSuperAdmin || Boolean(eff.critical.createRefund);
+
+  if (!canCollectOrAddItems && !canRefundOrCancel) {
+    return NextResponse.json(
+      { error: 'ليس لديك صلاحية تعديل أو تحصيل الفواتير' },
+      { status: 403 }
+    );
   }
 
   try {
@@ -528,10 +536,38 @@ export async function PATCH(req: Request) {
           ? String(body.notes ?? '').trim().slice(0, 1000) || null
           : undefined;
 
+      if (nextStatus === 'REFUNDED') {
+        return NextResponse.json(
+          { error: 'لا يمكن تحويل الفاتورة إلى مرتجع عبر تغيير الحالة؛ يجب استخدام إجراء إرجاع الفاتورة الرسمي' },
+          { status: 403 }
+        );
+      }
+
       if (!ALLOWED_STATUS_UPDATES.has(nextStatus)) {
         return NextResponse.json(
           { error: 'حالة الفاتورة المختارة غير صالحة' },
           { status: 400 }
+        );
+      }
+
+      if (nextStatus === 'CANCELLED') {
+        if (!canRefundOrCancel) {
+          await logAudit({
+            userId: dbUser.id,
+            action: 'BLOCKED_UNAUTHORIZED_INVOICE_CANCEL',
+            entity: 'Invoice',
+            entityId: invoiceId,
+            newData: { role: dbUser.role, attemptedStatus: 'CANCELLED' },
+          }).catch(() => {});
+          return NextResponse.json(
+            { error: 'ليس لديك صلاحية إلغاء أو إرجاع الفواتير' },
+            { status: 403 }
+          );
+        }
+      } else if (!canEditInvoices) {
+        return NextResponse.json(
+          { error: 'ليس لديك صلاحية تعديل حالة الفواتير' },
+          { status: 403 }
         );
       }
 
@@ -548,6 +584,16 @@ export async function PATCH(req: Request) {
       if (existing.status === 'REFUNDED' && nextStatus !== 'REFUNDED') {
         return NextResponse.json(
           { error: 'لا يمكن تغيير حالة فاتورة تم عمل مرتجع مالي لها' },
+          { status: 400 }
+        );
+      }
+
+      if (nextStatus === 'CANCELLED' && Number(existing.paidAmount || 0) > 0) {
+        return NextResponse.json(
+          {
+            error:
+              'لا يمكن إلغاء فاتورة تحتوي على مبالغ محصلة؛ يجب تنفيذ «إرجاع فاتورة» رسمياً لخصم المبلغ من الخزينة وعكس الحسابات.',
+          },
           { status: 400 }
         );
       }
@@ -632,6 +678,12 @@ export async function PATCH(req: Request) {
 
     // Mode 1.5: Add an extra service line item to an existing open invoice
     if (action === 'ADD_ITEM') {
+      if (!canCollectOrAddItems) {
+        return NextResponse.json(
+          { error: 'ليس لديك صلاحية إضافة بنود أو تحصيل دفعات على الفواتير' },
+          { status: 403 }
+        );
+      }
       const serviceId = typeof body?.serviceId === 'string' ? body.serviceId.trim() : '';
       const qty = Math.max(1, Math.floor(Number(body?.quantity ?? body?.qty ?? 1) || 1));
       const extraPrice = Math.round(Math.max(0, Number(body?.extraPrice ?? 0) || 0) * 100) / 100;
@@ -767,6 +819,12 @@ export async function PATCH(req: Request) {
     }
 
     // Mode 2: Collect remaining/partial payment into a safe
+    if (!canCollectOrAddItems) {
+      return NextResponse.json(
+        { error: 'ليس لديك صلاحية إضافة بنود أو تحصيل دفعات على الفواتير' },
+        { status: 403 }
+      );
+    }
     const collectAmount = Number(body?.amount || 0);
     const safeId = typeof body?.safeId === 'string' && body.safeId.trim() ? body.safeId.trim() : '';
 

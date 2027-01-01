@@ -15,8 +15,8 @@ import {
 import {
   getDefaultPermissionsForRole,
   getWorkspaceOnlyPermissions,
-  resolveEffectivePermissions,
 } from '@/lib/permissions';
+import { resolveServerUserPermissions } from '@/lib/role-templates';
 import { validateNewUserRegistrationPayload } from '@/lib/registration-validation';
 import { logAudit } from '@/lib/security';
 import { getLoginMethodPolicy } from '@/lib/user-onboarding';
@@ -76,8 +76,8 @@ function clearFailedAttempts(key: string) {
   loginAttempts.delete(key);
 }
 
-function toClientUser(dbUser: typeof users.$inferSelect) {
-  const effectivePermissions = resolveEffectivePermissions(
+async function toClientUser(dbUser: typeof users.$inferSelect) {
+  const effectivePermissions = await resolveServerUserPermissions(
     dbUser.role,
     dbUser.permissions
   );
@@ -166,7 +166,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
       authenticated: true,
-      user: toClientUser(dbUser),
+      user: await toClientUser(dbUser),
       bootstrapRequired: false,
       loginMethod,
       localOnlyMode,
@@ -254,7 +254,7 @@ export async function POST(req: Request) {
       });
 
       const token = signLocalSessionToken(created.id);
-      const res = NextResponse.json({ user: toClientUser(created) }, { status: 201 });
+      const res = NextResponse.json({ user: await toClientUser(created) }, { status: 201 });
       res.headers.set('Set-Cookie', buildLocalSessionCookieHeader(token, secure));
       return res;
     }
@@ -369,7 +369,7 @@ export async function POST(req: Request) {
       revalidatePath('/dashboard/hr/employees');
 
       const token = signLocalSessionToken(created.id);
-      const res = NextResponse.json({ user: toClientUser(created) }, { status: 201 });
+      const res = NextResponse.json({ user: await toClientUser(created) }, { status: 201 });
       res.headers.set('Set-Cookie', buildLocalSessionCookieHeader(token, secure));
       return res;
     }
@@ -461,7 +461,7 @@ export async function POST(req: Request) {
       });
 
       const token = signLocalSessionToken(matchedUser.id);
-      const res = NextResponse.json({ user: toClientUser(matchedUser) });
+      const res = NextResponse.json({ user: await toClientUser(matchedUser) });
       res.headers.set('Set-Cookie', buildLocalSessionCookieHeader(token, secure));
       return res;
     }

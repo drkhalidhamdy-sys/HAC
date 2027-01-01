@@ -6,7 +6,7 @@ import { Banknote, CheckCircle2, Plus, RotateCcw, Search, X } from "lucide-react
 import GlobalActionModal, { ModalActionType } from "@/components/GlobalActionModal";
 import { useAuth } from "@/components/AuthProvider";
 import { getAuthHeaders } from "@/lib/firebase";
-import { canCreateRefund } from "@/lib/permissions";
+import { canCreateRefund, hasPermission } from "@/lib/permissions";
 import InvoiceTrackingModal, { InvoiceTrackingItem } from "./InvoiceTrackingModal";
 import { filterAndRankByName } from "@/lib/name-search";
 
@@ -62,8 +62,11 @@ export default function InvoicesListClient({
   safes?: any[];
 }) {
   const router = useRouter();
-  const { dbUser } = useAuth();
+  const { dbUser, refreshDbUser } = useAuth();
   const allowRefund = dbUser ? canCreateRefund(dbUser.role, dbUser.permissions) : false;
+  const allowEditStatus = dbUser
+    ? hasPermission(dbUser.role, dbUser.permissions, "invoices", "list", "edit")
+    : false;
 
   const [invoicesList, setInvoicesList] = useState<InvoiceTrackingItem[]>(initialInvoices);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null);
@@ -84,6 +87,18 @@ export default function InvoicesListClient({
   useEffect(() => {
     setInvoicesList(initialInvoices);
   }, [initialInvoices]);
+
+  // مزامنة فورية لصلاحيات المستخدم عند فتح شاشة الفواتير حتى تسري أي تعديلات صلاحيات فوراً
+  useEffect(() => {
+    refreshDbUser().catch(() => {});
+  }, [refreshDbUser]);
+
+  // إغلاق نافذة المرتجع تلقائياً في حال تم إلغاء صلاحية الإرجاع أثناء الجلسة
+  useEffect(() => {
+    if (!allowRefund && refundTarget) {
+      setRefundTarget(null);
+    }
+  }, [allowRefund, refundTarget]);
 
   useEffect(() => {
     if (!refundSafeId && safes[0]?.id) {
@@ -148,6 +163,10 @@ export default function InvoicesListClient({
 
   const handleRefundSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!allowRefund) {
+      setRefundError("ليس لديك صلاحية إرجاع الفواتير واعتماد المرتجعات المالية");
+      return;
+    }
     if (!refundTarget || !refundReason.trim()) return;
     setRefunding(true);
     setRefundError("");
@@ -170,6 +189,9 @@ export default function InvoicesListClient({
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
+        if (res.status === 403) {
+          refreshDbUser().catch(() => {});
+        }
         throw new Error(err.error || "تعذر تنفيذ المرتجع");
       }
       const trimmedReason = refundReason.trim();
@@ -290,12 +312,14 @@ export default function InvoicesListClient({
                   onClick={() => {
                     setSelectedInvoiceTab("details");
                     setSelectedInvoiceId(inv.id);
+                    refreshDbUser().catch(() => {});
                   }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
                       setSelectedInvoiceTab("details");
                       setSelectedInvoiceId(inv.id);
+                      refreshDbUser().catch(() => {});
                     }
                   }}
                   className="bg-white border border-slate-200/85 hover:border-[#6d5ce7]/45 hover:shadow-sm rounded-xl px-4 py-2.5 flex items-center justify-between gap-4 transition cursor-pointer"
@@ -364,6 +388,7 @@ export default function InvoicesListClient({
           safes={safes}
           initialTab={selectedInvoiceTab}
           canUserRefund={allowRefund}
+          canEditStatus={allowEditStatus}
           onClose={() => setSelectedInvoiceId(null)}
           onInvoiceUpdated={handleInvoiceUpdated}
           onRequestRefund={openRefundModalForInvoice}

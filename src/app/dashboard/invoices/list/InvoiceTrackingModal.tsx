@@ -143,6 +143,7 @@ export default function InvoiceTrackingModal({
   safes = [],
   initialTab = "details",
   canUserRefund = false,
+  canEditStatus = false,
   onClose,
   onInvoiceUpdated,
   onRequestRefund,
@@ -151,6 +152,7 @@ export default function InvoiceTrackingModal({
   safes?: SafeOption[];
   initialTab?: "details" | "payments";
   canUserRefund?: boolean;
+  canEditStatus?: boolean;
   onClose: () => void;
   onInvoiceUpdated: (updated: InvoiceTrackingItem) => void;
   onRequestRefund: (invoice: InvoiceTrackingItem) => void;
@@ -277,6 +279,22 @@ export default function InvoiceTrackingModal({
     if (nextStatus === "REFUNDED") {
       if (!canUserRefund) return;
       onRequestRefund(invoice);
+      return;
+    }
+    if (nextStatus === "CANCELLED") {
+      if (!canUserRefund || paid > 0) {
+        setDraftStatus(status);
+        setFeedback({
+          type: "error",
+          text:
+            paid > 0
+              ? "لا يمكن إلغاء فاتورة مسددة نقدياً؛ استخدم إجراء «إرجاع فاتورة» الرسمي."
+              : "ليس لديك صلاحية إلغاء أو إرجاع الفواتير",
+        });
+        return;
+      }
+    } else if (!canEditStatus) {
+      setDraftStatus(status);
       return;
     }
     setDraftStatus(nextStatus);
@@ -769,33 +787,38 @@ export default function InvoiceTrackingModal({
                 )}
               </div>
 
-              {/* Change Status Dropdown */}
-              <div className="pt-1 space-y-1.5">
-                <label className="block text-xs font-medium text-slate-500">
-                  تغيير الحالة
-                </label>
-                <div className="flex items-center gap-2.5">
-                  <select
-                    value={draftStatus}
-                    disabled={savingStatus || status === "REFUNDED"}
-                    onChange={(e) => handleStatusChange(e.target.value)}
-                    className="w-48 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 outline-none focus:border-[#6d5ce7] disabled:opacity-60 cursor-pointer"
-                  >
-                    {STATUS_SELECT_OPTIONS.filter(
-                      (opt) => opt.id !== "REFUNDED" || canUserRefund || status === "REFUNDED"
-                    ).map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                  {savingStatus && (
-                    <span className="text-[11px] font-semibold text-slate-400">
-                      جاري الحفظ...
-                    </span>
-                  )}
+              {/* Change Status Dropdown (only for authorized users with edit or refund rights) */}
+              {(canEditStatus || canUserRefund) && (
+                <div className="pt-1 space-y-1.5">
+                  <label className="block text-xs font-medium text-slate-500">
+                    تغيير الحالة
+                  </label>
+                  <div className="flex items-center gap-2.5">
+                    <select
+                      value={draftStatus}
+                      disabled={savingStatus || status === "REFUNDED"}
+                      onChange={(e) => handleStatusChange(e.target.value)}
+                      className="w-48 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 outline-none focus:border-[#6d5ce7] disabled:opacity-60 cursor-pointer"
+                    >
+                      {STATUS_SELECT_OPTIONS.filter((opt) => {
+                        if (opt.id === status) return true;
+                        if (opt.id === "REFUNDED") return canUserRefund;
+                        if (opt.id === "CANCELLED") return canUserRefund && paid <= 0;
+                        return canEditStatus;
+                      }).map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    {savingStatus && (
+                      <span className="text-[11px] font-semibold text-slate-400">
+                        جاري الحفظ...
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 

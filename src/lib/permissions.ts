@@ -542,11 +542,21 @@ function normalizeFlagObj(entry: Record<string, unknown>): ModulePermission {
 
 export function sanitizePermissions(raw: unknown, fallbackRole: string): UserPermissions {
   const defaults = getDefaultPermissionsForRole(fallbackRole);
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+  let parsedRaw: unknown = raw;
+  if (typeof parsedRaw === 'string') {
+    const trimmed = parsedRaw.trim();
+    if (!trimmed) return defaults;
+    try {
+      parsedRaw = JSON.parse(trimmed);
+    } catch {
+      return defaults;
+    }
+  }
+  if (!parsedRaw || typeof parsedRaw !== 'object' || Array.isArray(parsedRaw)) {
     return defaults;
   }
 
-  const obj = raw as Record<string, unknown>;
+  const obj = parsedRaw as Record<string, unknown>;
   const rawModules =
     obj.modules && typeof obj.modules === 'object' && !Array.isArray(obj.modules)
       ? (obj.modules as Record<string, unknown>)

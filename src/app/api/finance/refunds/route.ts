@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { db } from '@/db/index.ts';
 import { invoices, refunds, safes, safeTransactions } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
-import { canCreateRefund } from '@/lib/permissions';
+import { canUserCreateRefundServer } from '@/lib/role-templates';
 import { logAudit } from '@/lib/security';
 import { revokeInvoicePointsOnRefund } from '@/lib/hr-points-server';
 import { reverseDoctorInvoiceEarnings } from '@/lib/doctor-earnings';
@@ -14,7 +14,18 @@ export async function POST(req: Request) {
   const auth = await requireApiAuth(req);
   if ('errorResponse' in auth) return auth.errorResponse;
 
-  if (!canCreateRefund(auth.dbUser.role, auth.dbUser.permissions)) {
+  const allowedToRefund = await canUserCreateRefundServer(
+    auth.dbUser.role,
+    auth.dbUser.permissions
+  );
+  if (!allowedToRefund) {
+    await logAudit({
+      userId: auth.dbUser.id,
+      action: 'BLOCKED_UNAUTHORIZED_REFUND',
+      entity: 'Invoice',
+      entityId: 'unauthorized',
+      newData: { role: auth.dbUser.role },
+    }).catch(() => {});
     return NextResponse.json(
       { error: 'ليس لديك صلاحية إرجاع الفواتير واعتماد المرتجعات المالية' },
       { status: 403 }

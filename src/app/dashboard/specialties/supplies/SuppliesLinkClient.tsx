@@ -42,11 +42,19 @@ interface RecentTransfer {
   createdAt: string;
 }
 
+interface SourceSafeOption {
+  id: string;
+  name: string;
+  type: string;
+}
+
 interface SuppliesLinkClientProps {
   initialServices: ServiceOption[];
   initialConfig: ServiceSuppliesConfig;
   initialStoreSafe: StoreSafeSummary;
   initialTransfers: RecentTransfer[];
+  initialSourceSafes?: SourceSafeOption[];
+  initialEffectiveSourceSafe?: SourceSafeOption | null;
 }
 
 const ALLOCATION_MODES: Array<{
@@ -101,12 +109,18 @@ export default function SuppliesLinkClient({
   initialConfig,
   initialStoreSafe,
   initialTransfers,
+  initialSourceSafes = [],
+  initialEffectiveSourceSafe = null,
 }: SuppliesLinkClientProps) {
   const [servicesList, setServicesList] = useState<ServiceOption[]>(initialServices);
   const [config, setConfig] = useState<ServiceSuppliesConfig>(initialConfig);
   const [storeSafe, setStoreSafe] = useState<StoreSafeSummary>(initialStoreSafe);
   const [recentTransfers, setRecentTransfers] =
     useState<RecentTransfer[]>(initialTransfers);
+  const [sourceSafes, setSourceSafes] =
+    useState<SourceSafeOption[]>(initialSourceSafes);
+  const [effectiveSourceSafe, setEffectiveSourceSafe] =
+    useState<SourceSafeOption | null>(initialEffectiveSourceSafe);
 
   const [selectedServiceId, setSelectedServiceId] = useState<string>(
     () => initialServices[0]?.id || ''
@@ -139,6 +153,12 @@ export default function SuppliesLinkClient({
       if (data?.storeSafe) setStoreSafe(data.storeSafe);
       if (Array.isArray(data?.recentTransfers)) {
         setRecentTransfers(data.recentTransfers);
+      }
+      if (Array.isArray(data?.sourceSafes)) {
+        setSourceSafes(data.sourceSafes);
+      }
+      if (data?.effectiveSourceSafe !== undefined) {
+        setEffectiveSourceSafe(data.effectiveSourceSafe);
       }
     } catch {
       // silent refresh fallback
@@ -193,7 +213,9 @@ export default function SuppliesLinkClient({
   }, [config.items, serviceById]);
 
   const handleUpdatePolicy = async (
-    patch: Partial<Pick<ServiceSuppliesConfig, 'enabled' | 'allocationMode'>>
+    patch: Partial<
+      Pick<ServiceSuppliesConfig, 'enabled' | 'allocationMode' | 'sourceSafeId'>
+    >
   ) => {
     setSavingPolicy(true);
     setFeedback(null);
@@ -208,6 +230,10 @@ export default function SuppliesLinkClient({
         body: JSON.stringify({
           enabled: patch.enabled ?? config.enabled,
           allocationMode: patch.allocationMode ?? config.allocationMode,
+          sourceSafeId:
+            patch.sourceSafeId !== undefined
+              ? patch.sourceSafeId
+              : config.sourceSafeId ?? null,
         }),
       });
       const data = await res.json();
@@ -216,6 +242,10 @@ export default function SuppliesLinkClient({
       }
       if (data?.config) setConfig(data.config);
       if (data?.storeSafe) setStoreSafe(data.storeSafe);
+      if (Array.isArray(data?.sourceSafes)) setSourceSafes(data.sourceSafes);
+      if (data?.effectiveSourceSafe !== undefined) {
+        setEffectiveSourceSafe(data.effectiveSourceSafe);
+      }
       setFeedback({
         type: 'success',
         text: 'تم تحديث إعدادات الإيداع التلقائي في خزينة المخزن بنجاح',
@@ -324,9 +354,9 @@ export default function SuppliesLinkClient({
               حدّد قيمة المستلزمات لكل خدمة طبية؛ وعند سداد أي فاتورة تحتوي على هذه الخدمة، يقوم النظام تلقائياً بـ
               <strong className="text-slate-800">
                 {' '}
-                تحويل وإيداع قيمة المستلزمات من خزينة التحصيل إلى خزينة المخزن بدون خصم أي أصناف من جرد المخزن
+                خصم قيمة المستلزمات دائماً من {effectiveSourceSafe?.name || 'الخزنة النقدية الرئيسية'} وإيداعها في خزينة المخزن بدون خصم أي أصناف من جرد المخزن
               </strong>{' '}
-              (باعتبار المستلزمات مشتراة ومُصرفة مسبقاً)، ويعكس التحويل تلقائياً عند إلغاء أو استرداد الفاتورة.
+              (بصرف النظر عن خزينة تحصيل الفاتورة)، ويعكس التحويل تلقائياً عند إلغاء أو استرداد الفاتورة.
             </p>
           </div>
 
@@ -412,6 +442,33 @@ export default function SuppliesLinkClient({
             <p className="text-[11px] text-slate-600 leading-relaxed">
               {activeModeMeta.description}
             </p>
+
+            <div className="pt-2 border-t border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <label className="text-xs font-bold text-slate-800">
+                خزينة خصم المستلزمات الثابتة:
+              </label>
+              <select
+                disabled={savingPolicy}
+                value={config.sourceSafeId || ''}
+                onChange={(e) =>
+                  handleUpdatePolicy({
+                    sourceSafeId: e.target.value || null,
+                  })
+                }
+                className="border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold bg-white text-slate-800 outline-none focus:border-teal-600"
+              >
+                <option value="">
+                  {effectiveSourceSafe
+                    ? `${effectiveSourceSafe.name} (افتراضي دائم)`
+                    : 'الخزنة النقدية الرئيسية (افتراضي دائم)'}
+                </option>
+                {sourceSafes.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
 

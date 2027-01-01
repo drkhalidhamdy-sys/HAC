@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { verifyFirebaseTokenOnly } from '@/lib/api-auth';
 import { findOrAutoLinkExistingUser } from '@/db/users.ts';
-import { resolveEffectivePermissions } from '@/lib/permissions';
+import { resolveServerUserPermissions } from '@/lib/role-templates';
 import { extractSafeAvatarUrl } from '@/lib/user-avatar';
 import {
   getLoginMethodPolicy,
@@ -43,6 +43,7 @@ export async function POST(req: Request) {
     const u = await findOrAutoLinkExistingUser(decoded.uid, email, displayName);
 
     if (u) {
+      const effectivePermissions = await resolveServerUserPermissions(u.role, u.permissions);
       return NextResponse.json({
         user: {
           id: u.id,
@@ -54,7 +55,7 @@ export async function POST(req: Request) {
           jobTitle: u.jobTitle,
           isActive: u.isActive,
           avatarUrl: extractSafeAvatarUrl(u.dashboardWidgets),
-          permissions: resolveEffectivePermissions(u.role, u.permissions),
+          permissions: effectivePermissions,
         },
         onboarding: null,
         loginMethod,

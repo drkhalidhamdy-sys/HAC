@@ -2,13 +2,14 @@ import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { asc, eq } from 'drizzle-orm';
 import { db } from '@/db/index.ts';
-import { services, specialties } from '@/db/schema.ts';
+import { safes, services, specialties } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
 import { resolveEffectivePermissions } from '@/lib/permissions';
 import { logAudit } from '@/lib/security';
 import {
   listRecentServiceSupplyTransfers,
   loadServiceSuppliesConfig,
+  resolveSupplySourceSafe,
   saveServiceSuppliesConfig,
   type ServiceSupplyAllocationMode,
   type ServiceSupplyItem,
@@ -41,7 +42,7 @@ const VALID_MODES = new Set<ServiceSupplyAllocationMode>([
 ]);
 
 async function buildPayload() {
-  const [config, serviceRows, storeActivity] = await Promise.all([
+  const [config, serviceRows, storeActivity, allSafesRows] = await Promise.all([
     loadServiceSuppliesConfig(db),
     db
       .select({
@@ -55,7 +56,25 @@ async function buildPayload() {
       .leftJoin(specialties, eq(services.specialtyId, specialties.id))
       .orderBy(asc(services.name)),
     listRecentServiceSupplyTransfers(15),
+    db
+      .select({
+        id: safes.id,
+        name: safes.name,
+        type: safes.type,
+        isActive: safes.isActive,
+      })
+      .from(safes)
+      .orderBy(asc(safes.createdAt), asc(safes.name)),
   ]);
+
+  const effectiveSource = await resolveSupplySourceSafe(db, config.sourceSafeId);
+  const sourceSafes = allSafesRows
+    .filter((s) => s.isActive && s.type !== 'STORE')
+    .map((s) => ({
+      id: s.id,
+      name: s.name,
+      type: s.type,
+    }));
 
   return {
     config,
@@ -68,6 +87,10 @@ async function buildPayload() {
     })),
     storeSafe: storeActivity.storeSafe,
     recentTransfers: storeActivity.transfers,
+    sourceSafes,
+    effectiveSourceSafe: effectiveSource
+      ? { id: effectiveSource.id, name: effectiveSource.name, type: effectiveSource.type }
+      : null,
   };
 }
 
@@ -209,10 +232,33 @@ export async function PUT(req: Request) {
       ? rawMode
       : prev.allocationMode;
 
+    let sourceSafeId = prev.sourceSafeId ?? null;
+    if (body?.sourceSafeId !== undefined) {
+      const trimmedSafeId =
+        typeof body.sourceSafeId === 'string' ? body.sourceSafeId.trim() : '';
+      if (!trimmedSafeId) {
+        sourceSafeId = null;
+      } else {
+        const [safeRow] = await db
+          .select({ id: safes.id, type: safes.type, isActive: safes.isActive })
+          .from(safes)
+          .where(eq(safes.id, trimmedSafeId))
+          .limit(1);
+        if (!safeRow || !safeRow.isActive || safeRow.type === 'STORE') {
+          return NextResponse.json(
+            { error: 'الخزنة المختارة لخصم المستلزمات غير صالحة أو غير نشطة' },
+            { status: 400 }
+          );
+        }
+        sourceSafeId = safeRow.id;
+      }
+    }
+
     const saved = await saveServiceSuppliesConfig({
       ...prev,
       enabled,
       allocationMode,
+      sourceSafeId,
     });
 
     await logAudit({
@@ -220,8 +266,16 @@ export async function PUT(req: Request) {
       action: 'UPDATE_SERVICE_SUPPLIES_POLICY',
       entity: 'SERVICE_SUPPLIES',
       entityId: 'default',
-      oldData: { enabled: prev.enabled, allocationMode: prev.allocationMode },
-      newData: { enabled: saved.enabled, allocationMode: saved.allocationMode },
+      oldData: {
+        enabled: prev.enabled,
+        allocationMode: prev.allocationMode,
+        sourceSafeId: prev.sourceSafeId ?? null,
+      },
+      newData: {
+        enabled: saved.enabled,
+        allocationMode: saved.allocationMode,
+        sourceSafeId: saved.sourceSafeId ?? null,
+      },
     });
 
     revalidatePath('/dashboard/specialties/supplies');

@@ -82,6 +82,7 @@ export default function EmployeePermissionsSection({
       modules: nextModules,
       subModules: nextSubModules,
       critical: nextCritical,
+      safes: permissions.safes,
     });
   };
 
@@ -148,6 +149,7 @@ export default function EmployeePermissionsSection({
       modules: nextModules,
       subModules: nextSubModules,
       critical: nextCritical,
+      safes: permissions.safes,
     });
   };
 
@@ -185,6 +187,7 @@ export default function EmployeePermissionsSection({
         ...permissions.critical,
         [key]: checked,
       },
+      safes: permissions.safes,
     });
   };
 

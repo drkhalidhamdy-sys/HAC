@@ -196,7 +196,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
 
   const checkLocalSession = useCallback(async (force = true): Promise<boolean> => {
     const now = Date.now();
-    if (!force && (syncInFlightRef.current || now - lastSyncAtRef.current < 60_000)) {
+    if (!force && (syncInFlightRef.current || now - lastSyncAtRef.current < 10_000)) {
       return true;
     }
     syncInFlightRef.current = true;
@@ -243,7 +243,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   const syncWithServer = useCallback(async (firebaseUser: User, force = false) => {
     const now = Date.now();
     const minIntervalMs =
-      onboardingModeRef.current === 'APPROVAL_REQUIRED' ? 15_000 : 60_000;
+      onboardingModeRef.current === 'APPROVAL_REQUIRED' ? 10_000 : 10_000;
     if (!force && (syncInFlightRef.current || now - lastSyncAtRef.current < minIntervalMs)) {
       return;
     }
@@ -401,7 +401,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       }
     };
 
-    const pollMs = onboarding?.mode === 'APPROVAL_REQUIRED' ? 15_000 : 5 * 60_000;
+    const pollMs = onboarding?.mode === 'APPROVAL_REQUIRED' ? 15_000 : 60_000;
     window.addEventListener('focus', triggerBackgroundSync);
     document.addEventListener('visibilitychange', triggerBackgroundSync);
     const intervalId = window.setInterval(triggerBackgroundSync, pollMs);

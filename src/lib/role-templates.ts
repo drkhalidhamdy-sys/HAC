@@ -241,6 +241,38 @@ export async function getEffectiveRoleTemplate(role: string): Promise<UserPermis
   return customMap[role]?.permissions ?? getDefaultPermissionsForRole(role);
 }
 
+/**
+ * Resolves effective permissions on the server. When a user has explicit permissions
+ * stored in DB, sanitizes them; when permissions is null/unset, falls back to the
+ * clinic's saved custom role template rather than hardcoded defaults.
+ */
+export async function resolveServerUserPermissions(
+  role: string,
+  rawPermissions: unknown
+): Promise<UserPermissions> {
+  if (role === 'SUPER_ADMIN') {
+    return getDefaultPermissionsForRole('SUPER_ADMIN');
+  }
+  const hasStoredValue =
+    rawPermissions !== null &&
+    rawPermissions !== undefined &&
+    (typeof rawPermissions === 'object' ||
+      (typeof rawPermissions === 'string' && rawPermissions.trim().length > 0));
+  if (hasStoredValue) {
+    return sanitizePermissions(rawPermissions, role);
+  }
+  return getEffectiveRoleTemplate(role);
+}
+
+export async function canUserCreateRefundServer(
+  role: string,
+  rawPermissions: unknown
+): Promise<boolean> {
+  if (role === 'SUPER_ADMIN') return true;
+  const eff = await resolveServerUserPermissions(role, rawPermissions);
+  return Boolean(eff.critical.createRefund);
+}
+
 export async function getAllRoleTemplates(): Promise<Record<string, RoleTemplateEntry>> {
   const customMap = await loadCustomRoleTemplates();
   const out: Record<string, RoleTemplateEntry> = {};

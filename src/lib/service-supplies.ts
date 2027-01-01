@@ -4,7 +4,6 @@ import {
   centerSettings,
   invoiceItems,
   invoices,
-  payments,
   safes,
   safeTransactions,
   services,
@@ -27,12 +26,14 @@ export interface ServiceSupplyItem {
 export interface ServiceSuppliesConfig {
   enabled: boolean;
   allocationMode: ServiceSupplyAllocationMode;
+  sourceSafeId?: string | null;
   items: ServiceSupplyItem[];
 }
 
 export const DEFAULT_SERVICE_SUPPLIES_CONFIG: ServiceSuppliesConfig = {
   enabled: true,
   allocationMode: 'DEDUCT_BEFORE_COMMISSION',
+  sourceSafeId: null,
   items: [],
 };
 
@@ -74,9 +75,15 @@ export function sanitizeServiceSuppliesConfig(
     }))
     .filter((entry) => Boolean(entry.id && entry.serviceId && entry.itemName));
 
+  const rawSourceSafeId =
+    typeof obj.sourceSafeId === 'string' && obj.sourceSafeId.trim()
+      ? obj.sourceSafeId.trim()
+      : null;
+
   return {
     enabled: obj.enabled === undefined ? true : Boolean(obj.enabled),
     allocationMode,
+    sourceSafeId: rawSourceSafeId,
     items,
   };
 }
@@ -187,9 +194,71 @@ export async function ensureActiveStoreSafe(
   return storeSafe;
 }
 
+function normalizeArabicSafeName(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Resolves the source safe from which service supply values are deducted.
+ * Always defaults to the clinic's Main Cash Safe («الخزنة النقدية الرئيسية» / primary CASH safe),
+ * regardless of which safe received the invoice payment.
+ */
+export async function resolveSupplySourceSafe(
+  executor: DbExecutor = db,
+  configuredSourceSafeId?: string | null
+): Promise<typeof safes.$inferSelect | null> {
+  const allSafes = await executor
+    .select()
+    .from(safes)
+    .orderBy(asc(safes.createdAt), asc(safes.name));
+
+  const eligibleSafes = allSafes.filter(
+    (s) => s.isActive && s.type !== 'STORE'
+  );
+  if (eligibleSafes.length === 0) return null;
+
+  // 1. Respect an explicitly configured active non-STORE source safe if set
+  if (configuredSourceSafeId) {
+    const explicit = eligibleSafes.find((s) => s.id === configuredSourceSafeId);
+    if (explicit) return explicit;
+  }
+
+  // 2. Match «الخزنة النقدية الرئيسية» / «الخزينة النقدية الرئيسية» by name
+  const exactMainCash = eligibleSafes.find((s) => {
+    const n = normalizeArabicSafeName(s.name || '');
+    return (
+      (n.includes('نقدي') || n.includes('كاش')) && n.includes('رئيسي')
+    );
+  });
+  if (exactMainCash) return exactMainCash;
+
+  // 3. Match any active CASH safe with «رئيسي» in its name
+  const mainNamedCash = eligibleSafes.find(
+    (s) =>
+      s.type === 'CASH' &&
+      normalizeArabicSafeName(s.name || '').includes('رئيسي')
+  );
+  if (mainNamedCash) return mainNamedCash;
+
+  // 4. First active CASH safe (oldest created = primary cash safe)
+  const primaryCash = eligibleSafes.find((s) => s.type === 'CASH');
+  if (primaryCash) return primaryCash;
+
+  // 5. Fallback to any active non-OWNER safe, else any active non-STORE safe
+  return (
+    eligibleSafes.find((s) => s.type !== 'OWNER') || eligibleSafes[0] || null
+  );
+}
+
 /**
  * Automatically transfers the configured financial value of service supplies
- * from the Clinic/Collection Safe into the Store Safe (خزينة المخزن)
+ * from the Main Cash Safe (الخزنة النقدية الرئيسية) into the Store Safe (خزينة المخزن)
  * WITHOUT deducting any items from inventory stock (since supplies were already
  * purchased/issued from the store beforehand).
  *
@@ -280,43 +349,9 @@ export async function settleInvoiceServiceSuppliesToStoreSafe(
     return { settled: false, amount: 0 };
   }
 
-  // Resolve source Clinic Safe (prefer safe from invoice payment, else preferredSourceSafeId, else active clinic safe)
-  let sourceSafe: typeof safes.$inferSelect | null = null;
-  let candidateSafeId = params.preferredSourceSafeId || null;
-
-  if (!candidateSafeId) {
-    const [latestPayment] = await executor
-      .select({ safeId: payments.safeId })
-      .from(payments)
-      .where(eq(payments.invoiceId, inv.id))
-      .orderBy(desc(payments.paidAt))
-      .limit(1);
-    candidateSafeId = latestPayment?.safeId || null;
-  }
-
-  if (candidateSafeId && candidateSafeId !== storeSafe.id) {
-    const [found] = await executor
-      .select()
-      .from(safes)
-      .where(eq(safes.id, candidateSafeId))
-      .limit(1);
-    if (found && found.isActive && found.type !== 'STORE') {
-      sourceSafe = found;
-    }
-  }
-
-  if (!sourceSafe) {
-    const allSafes = await executor
-      .select()
-      .from(safes)
-      .orderBy(asc(safes.createdAt), asc(safes.name));
-    sourceSafe =
-      allSafes.find(
-        (s) => s.isActive && s.type !== 'STORE' && s.type !== 'OWNER'
-      ) ||
-      allSafes.find((s) => s.isActive && s.type !== 'STORE') ||
-      null;
-  }
+  // Always deduct service supplies from the Main Cash Safe (الخزنة النقدية الرئيسية)
+  // or the explicitly configured supply source safe — never from the invoice payment safe (e.g. InstaPay/Visa).
+  const sourceSafe = await resolveSupplySourceSafe(executor, config.sourceSafeId);
 
   if (!sourceSafe || sourceSafe.id === storeSafe.id) {
     return { settled: false, amount: 0 };
