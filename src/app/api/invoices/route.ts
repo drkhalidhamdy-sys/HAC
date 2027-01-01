@@ -583,6 +583,142 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ success: true, invoice: hydrated ?? saved });
     }
 
+    // Mode 1.5: Add an extra service line item to an existing open invoice
+    if (action === 'ADD_ITEM') {
+      const serviceId = typeof body?.serviceId === 'string' ? body.serviceId.trim() : '';
+      const qty = Math.max(1, Math.floor(Number(body?.quantity ?? body?.qty ?? 1) || 1));
+      const extraPrice = Math.round(Math.max(0, Number(body?.extraPrice ?? 0) || 0) * 100) / 100;
+      const adjustmentReason = String(body?.adjustmentReason || '').trim().slice(0, 400);
+      const adjustmentApprovedBy = String(body?.adjustmentApprovedBy || '').trim().slice(0, 160);
+
+      if (!serviceId) {
+        return NextResponse.json({ error: 'يرجى اختيار الخدمة المراد إضافتها' }, { status: 400 });
+      }
+      if (extraPrice > 0 && (!adjustmentReason || !adjustmentApprovedBy)) {
+        return NextResponse.json(
+          { error: 'يرجى إدخال سبب الزيادة واسم المسؤول المعتمد' },
+          { status: 400 }
+        );
+      }
+
+      const [existing] = await db
+        .select()
+        .from(invoices)
+        .where(eq(invoices.id, invoiceId))
+        .limit(1);
+
+      if (!existing) {
+        return NextResponse.json({ error: 'الفاتورة غير موجودة' }, { status: 404 });
+      }
+      if (existing.status === 'CANCELLED' || existing.status === 'REFUNDED') {
+        return NextResponse.json(
+          { error: 'لا يمكن إضافة خدمات إلى فاتورة ملغاة أو مرتجعة' },
+          { status: 400 }
+        );
+      }
+
+      const lockCheck = await checkDateLockStatus({
+        targetDate: existing.invoiceDate ?? existing.createdAt,
+      });
+      if (lockCheck.isLocked) {
+        return NextResponse.json(
+          {
+            error:
+              'لا يمكن تعديل فاتورة ضمن فترة مقفلة مباشرة؛ يرجى رفع طلب تسوية بأثر رجعي.',
+            code: 'PERIOD_LOCKED',
+            lockedUntilDate: lockCheck.lockedUntilDate,
+          },
+          { status: 423 }
+        );
+      }
+
+      const [dbService] = await db
+        .select()
+        .from(services)
+        .where(eq(services.id, serviceId))
+        .limit(1);
+
+      if (!dbService) {
+        return NextResponse.json({ error: 'الخدمة المختارة غير موجودة' }, { status: 404 });
+      }
+
+      const round2 = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
+      const basePrice = round2(Math.max(0, Number(dbService.price || 0)));
+      const unitPrice = round2(basePrice + extraPrice);
+      const lineTotal = round2(unitPrice * qty);
+
+      const saved = await db.transaction(async (tx) => {
+        await tx.insert(invoiceItems).values({
+          invoiceId: existing.id,
+          serviceId: dbService.id,
+          quantity: qty,
+          unitPrice,
+          totalPrice: lineTotal,
+        });
+
+        const nextSubtotal = round2(Number(existing.subtotal || 0) + lineTotal);
+        const nextTotal = round2(Number(existing.totalAmount || 0) + lineTotal);
+        const paid = round2(Number(existing.paidAmount || 0));
+        const nextStatus =
+          paid >= nextTotal && nextTotal > 0
+            ? 'PAID'
+            : paid > 0
+            ? 'PARTIAL'
+            : existing.status || 'NEW';
+
+        const extraNote =
+          extraPrice > 0
+            ? `إضافة خدمة: ${dbService.name} (${qty}×${unitPrice} [أساسي ${basePrice} + زيادة ${extraPrice}]) — سبب الزيادة: ${adjustmentReason} — المسؤول المعتمد: ${adjustmentApprovedBy}`
+            : `إضافة خدمة: ${dbService.name} (${qty}×${unitPrice})`;
+        const nextNotes = [existing.notes, extraNote].filter(Boolean).join(' — ');
+
+        const [updatedInv] = await tx
+          .update(invoices)
+          .set({
+            subtotal: nextSubtotal,
+            totalAmount: nextTotal,
+            status: nextStatus,
+            notes: nextNotes,
+          })
+          .where(eq(invoices.id, existing.id))
+          .returning();
+
+        return updatedInv;
+      });
+
+      await logAudit({
+        userId: dbUser.id,
+        action: 'ADD_INVOICE_ITEM',
+        entity: 'Invoice',
+        entityId: saved.id,
+        oldData: {
+          subtotal: existing.subtotal,
+          totalAmount: existing.totalAmount,
+          status: existing.status,
+        },
+        newData: {
+          addedService: dbService.name,
+          quantity: qty,
+          unitPrice,
+          lineTotal,
+          subtotal: saved.subtotal,
+          totalAmount: saved.totalAmount,
+          status: saved.status,
+        },
+      });
+
+      const hydrated = await fetchHydratedInvoice(saved.id);
+
+      revalidatePath('/dashboard/invoices/list');
+      revalidatePath('/dashboard/invoices');
+      revalidatePath('/dashboard/invoices/receivables');
+      revalidatePath('/dashboard/patients/statement');
+      revalidatePath('/dashboard/doctors/statement');
+      revalidatePath('/dashboard/finance/statements');
+
+      return NextResponse.json({ success: true, invoice: hydrated ?? saved });
+    }
+
     // Mode 2: Collect remaining/partial payment into a safe
     const collectAmount = Number(body?.amount || 0);
     const safeId = typeof body?.safeId === 'string' && body.safeId.trim() ? body.safeId.trim() : '';

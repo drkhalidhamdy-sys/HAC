@@ -892,7 +892,7 @@ export default function HrPointsPanel({
                   <input
                     type="number"
                     min="0.01"
-                    step="0.25"
+                    step="any"
                     required
                     value={cfgPointValue}
                     onChange={(e) => setCfgPointValue(e.target.value)}
@@ -907,7 +907,7 @@ export default function HrPointsPanel({
                   <input
                     type="number"
                     min="0"
-                    step="0.5"
+                    step="any"
                     required
                     value={cfgInvoicePoints}
                     onChange={(e) => setCfgInvoicePoints(e.target.value)}
@@ -924,7 +924,7 @@ export default function HrPointsPanel({
                   <input
                     type="number"
                     min="0"
-                    step="0.5"
+                    step="any"
                     value={cfgAppointmentPoints}
                     onChange={(e) => setCfgAppointmentPoints(e.target.value)}
                     className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono tabular-nums font-bold text-slate-900 outline-none focus:border-[#0284c7]"
@@ -938,7 +938,7 @@ export default function HrPointsPanel({
                   <input
                     type="number"
                     min="0"
-                    step="0.5"
+                    step="any"
                     value={cfgManagerConfirmPoints}
                     onChange={(e) =>
                       setCfgManagerConfirmPoints(e.target.value)
@@ -990,7 +990,7 @@ export default function HrPointsPanel({
                   <input
                     type="number"
                     min="0"
-                    step="0.5"
+                    step="any"
                     value={cfgDefaultDuty}
                     onChange={(e) => setCfgDefaultDuty(e.target.value)}
                     className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono tabular-nums bg-white text-slate-800 outline-none focus:border-[#0284c7]"
@@ -1004,7 +1004,7 @@ export default function HrPointsPanel({
                   <input
                     type="number"
                     min="0"
-                    step="0.5"
+                    step="any"
                     value={cfgDefaultDaily}
                     onChange={(e) => setCfgDefaultDaily(e.target.value)}
                     className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono tabular-nums bg-white text-slate-800 outline-none focus:border-[#0284c7]"

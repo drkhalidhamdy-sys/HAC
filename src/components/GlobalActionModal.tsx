@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { getAuthHeaders } from "@/lib/firebase";
 import type { ModalActionType } from "@/lib/quick-action-modal";
 import {
-  X, Loader2, AlertCircle, Search, Trash2, Receipt, CheckCircle2
+  X, Loader2, AlertCircle, Search, Trash2, Receipt, CheckCircle2, Plus
 } from "lucide-react";
 import type {
   DoctorFinanceSummary,
@@ -86,12 +86,16 @@ export default function GlobalActionModal({
     {
       id: string;
       name: string;
+      specialty?: string;
       basePrice: number;
       extraPrice: number;
       price: number;
       qty: number;
     }[]
   >([]);
+  const [invShowAllSpecialties, setInvShowAllSpecialties] = useState(false);
+  const [invServicePickerOpen, setInvServicePickerOpen] = useState(false);
+  const [invServiceSearch, setInvServiceSearch] = useState("");
   const [invTaxRate, setInvTaxRate] = useState<number>(0);
   const [invDiscountValue, setInvDiscountValue] = useState<number>(0);
   const [invDiscountType, setInvDiscountType] = useState<"AMOUNT" | "PERCENT">("AMOUNT");
@@ -396,6 +400,7 @@ export default function GlobalActionModal({
   }, [doctorsList, invSpecialty]);
 
   const filteredServices = useMemo(() => {
+    if (invShowAllSpecialties) return servicesList;
     const selectedDoc = doctorsList.find(
       (d: any) => String(d.id) === String(invDoctorId)
     );
@@ -406,7 +411,7 @@ export default function GlobalActionModal({
         ? String(selectedDoc.specialtyId)
         : "";
 
-    if (!targetSpecName && !targetSpecId) return [];
+    if (!targetSpecName && !targetSpecId) return servicesList;
 
     return servicesList.filter((srv: any) => {
       if (targetSpecId && srv.specialtyId && String(srv.specialtyId) === targetSpecId) {
@@ -418,7 +423,17 @@ export default function GlobalActionModal({
       }
       return false;
     });
-  }, [servicesList, doctorsList, invSpecialty, invDoctorId]);
+  }, [servicesList, doctorsList, invSpecialty, invDoctorId, invShowAllSpecialties]);
+
+  const searchableServices = useMemo(() => {
+    const q = invServiceSearch.trim().toLowerCase();
+    if (!q) return filteredServices;
+    return filteredServices.filter((srv: any) => {
+      const name = String(srv.name || "").toLowerCase();
+      const spec = String(srv.specialty || srv.specialtyName || "").toLowerCase();
+      return name.includes(q) || spec.includes(q);
+    });
+  }, [filteredServices, invServiceSearch]);
 
   const totals = useMemo(() => {
     const round2 = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
@@ -522,6 +537,10 @@ export default function GlobalActionModal({
     if (!srv) return;
 
     const basePrice = Math.max(0, Number(srv.price || 0));
+    const srvSpec = String(srv.specialty || srv.specialtyName || "").trim();
+    if (!invSpecialty && srvSpec) {
+      setInvSpecialty(srvSpec);
+    }
     setInvItems((prev) => {
       const existing = prev.find((i) => i.id === String(srv.id));
       if (existing) {
@@ -532,6 +551,7 @@ export default function GlobalActionModal({
         {
           id: String(srv.id),
           name: srv.name,
+          specialty: srvSpec || undefined,
           basePrice,
           extraPrice: 0,
           price: basePrice,
@@ -886,15 +906,7 @@ export default function GlobalActionModal({
                           setInvDoctorId("");
                         }
                       }
-                      setInvItems((prev) =>
-                        prev.filter((item) => {
-                          const srv = servicesList.find(
-                            (s: any) => String(s.id) === String(item.id)
-                          );
-                          const srvSpec = String(srv?.specialty || srv?.specialtyName || "").trim();
-                          return nextSpec ? srvSpec === nextSpec.trim() : false;
-                        })
-                      );
+                      if (nextSpec) setInvShowAllSpecialties(false);
                     }}
                     className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold bg-[#f8fafc] outline-none focus:border-[#0284c7]"
                   >
@@ -919,15 +931,7 @@ export default function GlobalActionModal({
                       if (doc?.specialty && String(doc.specialty).trim() !== invSpecialty.trim()) {
                         const nextSpec = String(doc.specialty).trim();
                         setInvSpecialty(nextSpec);
-                        setInvItems((prev) =>
-                          prev.filter((item) => {
-                            const srv = servicesList.find(
-                              (s: any) => String(s.id) === String(item.id)
-                            );
-                            const srvSpec = String(srv?.specialty || srv?.specialtyName || "").trim();
-                            return srvSpec === nextSpec;
-                          })
-                        );
+                        setInvShowAllSpecialties(false);
                       }
                     }}
                     className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold bg-[#f8fafc] outline-none focus:border-[#0284c7]"
@@ -969,48 +973,93 @@ export default function GlobalActionModal({
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <div className="flex justify-between items-center gap-2">
-                  <label className="text-xs font-bold text-slate-700">البنود</label>
-                  <select
-                    value=""
-                    disabled={!invSpecialty || filteredServices.length === 0}
-                    onChange={(e) => handleAddServiceItem(e.target.value)}
-                    className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold bg-[#f8fafc] text-[#0284c7] outline-none focus:border-[#0284c7] disabled:opacity-60 disabled:cursor-not-allowed"
-                  >
-                    {!invSpecialty ? (
-                      <option value="">اختر التخصص أولاً لعرض خدماته</option>
-                    ) : filteredServices.length === 0 ? (
-                      <option value="">لا توجد خدمات مسجلة لهذا التخصص</option>
-                    ) : (
-                      <>
-                        <option value="">+ إضافة من خدمات {invSpecialty}</option>
-                        {filteredServices.map((srv: any) => (
-                          <option key={srv.id} value={srv.id}>
-                            {srv.name} ({Number(srv.price || 0).toFixed(2)} EGP)
-                          </option>
-                        ))}
-                      </>
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap justify-between items-center gap-2">
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-bold text-slate-700">
+                      الخدمات والبنود
+                    </label>
+                    {invItems.length > 0 && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-sky-50 text-[#0284c7] text-[11px] font-black font-mono">
+                        {invItems.length} {invItems.length === 1 ? "خدمة" : "خدمات"}
+                      </span>
                     )}
-                  </select>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {invSpecialty && (
+                      <button
+                        type="button"
+                        onClick={() => setInvShowAllSpecialties((prev) => !prev)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          invShowAllSpecialties
+                            ? "bg-sky-50 border-sky-200 text-[#0284c7]"
+                            : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                        }`}
+                      >
+                        {invShowAllSpecialties ? "كل التخصصات ✓" : "عرض كل التخصصات"}
+                      </button>
+                    )}
+
+                    <select
+                      value=""
+                      disabled={filteredServices.length === 0}
+                      onChange={(e) => handleAddServiceItem(e.target.value)}
+                      className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold bg-[#f8fafc] text-[#0284c7] outline-none focus:border-[#0284c7] disabled:opacity-60 disabled:cursor-not-allowed max-w-[230px]"
+                    >
+                      {filteredServices.length === 0 ? (
+                        <option value="">لا توجد خدمات مسجلة لهذا التخصص</option>
+                      ) : (
+                        <>
+                          <option value="">
+                            {invShowAllSpecialties || !invSpecialty
+                              ? "+ إضافة خدمة سريعة..."
+                              : `+ إضافة من خدمات ${invSpecialty}`}
+                          </option>
+                          {filteredServices.map((srv: any) => {
+                            const srvSpec = String(srv.specialty || srv.specialtyName || "").trim();
+                            return (
+                              <option key={srv.id} value={srv.id}>
+                                {srv.name}
+                                {(invShowAllSpecialties || !invSpecialty) && srvSpec
+                                  ? ` [${srvSpec}]`
+                                  : ""}{" "}
+                                ({Number(srv.price || 0).toFixed(2)} EGP)
+                              </option>
+                            );
+                          })}
+                        </>
+                      )}
+                    </select>
+                  </div>
                 </div>
 
                 {invItems.length === 0 ? (
-                  <div className="border border-dashed border-slate-300 rounded-xl p-3.5 text-center text-[11px] text-slate-500 bg-slate-50/60">
-                    اختر الخدمات من القائمة. السعر الأساسي يُؤخذ من قائمة الخدمات، ويمكنك إضافة سعر زائد على أي خدمة ليُحتسب ضمن نسبة الطبيب.
+                  <div className="border border-dashed border-slate-300 rounded-xl p-3.5 text-center text-[11px] text-slate-500 bg-slate-50/60 space-y-2">
+                    <div>
+                      يمكنك إضافة خدمة واحدة أو أكثر داخل نفس الفاتورة. السعر الأساسي يُؤخذ من قائمة الخدمات، ويمكن إضافة سعر زائد على أي خدمة ليُحتسب ضمن نسبة الطبيب.
+                    </div>
                   </div>
                 ) : (
                   <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden">
-                    {invItems.map((item) => (
+                    {invItems.map((item, idx) => (
                       <div key={item.id} className="px-3 py-2.5 bg-white space-y-2">
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-black font-mono shrink-0">
+                              {idx + 1}
+                            </span>
                             <span className="font-bold text-slate-800">{item.name}</span>
-                            <span className="text-[11px] text-slate-400 mr-2 font-mono" dir="ltr">
+                            {item.specialty && item.specialty !== invSpecialty && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                                {item.specialty}
+                              </span>
+                            )}
+                            <span className="text-[11px] text-slate-400 font-mono" dir="ltr">
                               (أساسي {item.basePrice.toFixed(2)})
                             </span>
                             {item.extraPrice > 0 && (
-                              <span className="mr-1.5 inline-flex items-center px-1.5 py-0.5 rounded-md bg-sky-50 text-[#0284c7] text-[10px] font-bold font-mono" dir="ltr">
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-sky-50 text-[#0284c7] text-[10px] font-bold font-mono" dir="ltr">
                                 +{item.extraPrice.toFixed(2)}
                               </span>
                             )}
@@ -1071,6 +1120,97 @@ export default function GlobalActionModal({
                     ))}
                   </div>
                 )}
+
+                {/* زر إضافة خدمة أخرى + منتقي الخدمات المتعددة بالبحث */}
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setInvServicePickerOpen((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-[#0284c7] border border-sky-200/80 text-xs font-bold transition cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {invItems.length > 0 ? "إضافة خدمة أخرى للفاتورة" : "اختيار خدمات متعددة للفاتورة"}
+                  </button>
+
+                  {invServicePickerOpen && (
+                    <div className="border border-sky-200 rounded-xl bg-slate-50/80 p-3 space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <div className="relative flex-1">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-2.5 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={invServiceSearch}
+                            onChange={(e) => setInvServiceSearch(e.target.value)}
+                            placeholder="ابحث باسم الخدمة واضغط لإضافتها (يمكن اختيار أكثر من خدمة)..."
+                            className="w-full bg-white border border-slate-200 focus:border-[#0284c7] rounded-lg pr-8 pl-3 py-1.5 text-xs outline-none"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInvServicePickerOpen(false);
+                            setInvServiceSearch("");
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
+                        >
+                          إغلاق
+                        </button>
+                      </div>
+
+                      <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 bg-white border border-slate-200/80 rounded-lg">
+                        {searchableServices.length === 0 ? (
+                          <div className="p-3 text-center text-[11px] text-slate-400">
+                            لا توجد خدمات مطابقة للبحث.
+                            {!invShowAllSpecialties && invSpecialty && (
+                              <button
+                                type="button"
+                                onClick={() => setInvShowAllSpecialties(true)}
+                                className="mr-1.5 text-[#0284c7] font-bold hover:underline cursor-pointer"
+                              >
+                                عرض خدمات كل التخصصات
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          searchableServices.map((srv: any) => {
+                            const added = invItems.find((i) => i.id === String(srv.id));
+                            const srvSpec = String(srv.specialty || srv.specialtyName || "").trim();
+                            return (
+                              <button
+                                key={srv.id}
+                                type="button"
+                                onClick={() => handleAddServiceItem(String(srv.id))}
+                                className={`w-full text-right px-3 py-2 text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
+                                  added ? "bg-emerald-50/60 hover:bg-emerald-50" : "hover:bg-sky-50/60"
+                                }`}
+                              >
+                                <div className="min-w-0 flex items-center gap-2">
+                                  <Plus className="w-3.5 h-3.5 text-[#0284c7] shrink-0" />
+                                  <span className="font-bold text-slate-800 truncate">{srv.name}</span>
+                                  {srvSpec && (invShowAllSpecialties || !invSpecialty) && (
+                                    <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
+                                      {srvSpec}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {added && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 text-[10px] font-black font-mono">
+                                      مضافة ×{added.qty}
+                                    </span>
+                                  )}
+                                  <span className="font-mono font-bold text-slate-700" dir="ltr">
+                                    {Number(srv.price || 0).toFixed(2)} EGP
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-2.5">

@@ -8,6 +8,7 @@ import {
   Calendar,
   CheckCircle2,
   Printer,
+  Plus,
   RotateCcw,
   Stethoscope,
   Wallet,
@@ -176,6 +177,16 @@ export default function InvoiceTrackingModal({
   const [showRxModal, setShowRxModal] = useState(false);
   const [centerSettings, setCenterSettings] = useState<UnifiedCenterSettings | null>(null);
 
+  // Add service to existing invoice state
+  const [showAddService, setShowAddService] = useState(false);
+  const [availableServices, setAvailableServices] = useState<
+    Array<{ id: string; name: string; price: number; specialty?: string }>
+  >([]);
+  const [loadingServices, setLoadingServices] = useState(false);
+  const [addServiceId, setAddServiceId] = useState("");
+  const [addServiceQty, setAddServiceQty] = useState(1);
+  const [addingService, setAddingService] = useState(false);
+
   // Inline feedback
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -313,6 +324,68 @@ export default function InvoiceTrackingModal({
       });
     } finally {
       setCollecting(false);
+    }
+  };
+
+  const openAddServicePanel = async () => {
+    const nextOpen = !showAddService;
+    setShowAddService(nextOpen);
+    if (nextOpen && availableServices.length === 0) {
+      setLoadingServices(true);
+      try {
+        const authHeaders = await getAuthHeaders();
+        const res = await fetch("/api/services", { headers: authHeaders });
+        if (res.ok) {
+          const data = await res.json();
+          const list = Array.isArray(data) ? data : data?.services || [];
+          setAvailableServices(list);
+        }
+      } catch {
+        // ignore
+      } finally {
+        setLoadingServices(false);
+      }
+    }
+  };
+
+  const handleAddServiceToInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!addServiceId) {
+      setFeedback({ type: "error", text: "يرجى اختيار الخدمة أولاً" });
+      return;
+    }
+    setAddingService(true);
+    setFeedback(null);
+    try {
+      const authHeaders = await getAuthHeaders();
+      const res = await fetch("/api/invoices", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({
+          action: "ADD_ITEM",
+          invoiceId: invoice.id,
+          serviceId: addServiceId,
+          quantity: addServiceQty,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || "تعذر إضافة الخدمة للفاتورة");
+      }
+      if (json.invoice) {
+        onInvoiceUpdated(json.invoice);
+      }
+      setAddServiceId("");
+      setAddServiceQty(1);
+      setShowAddService(false);
+      setFeedback({ type: "success", text: "تمت إضافة الخدمة للفاتورة وتحديث الإجمالي بنجاح" });
+    } catch (err: unknown) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "تعذر إضافة الخدمة للفاتورة",
+      });
+    } finally {
+      setAddingService(false);
     }
   };
 
@@ -499,6 +572,66 @@ export default function InvoiceTrackingModal({
                     </div>
                   </div>
                 ))}
+
+                {status !== "REFUNDED" && status !== "CANCELLED" && (
+                  <div className="pt-2.5 border-t border-slate-100 space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={openAddServicePanel}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#6d5ce7] hover:text-[#5b4ad6] cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      {showAddService ? "إلغاء إضافة خدمة" : "إضافة خدمة أخرى للفاتورة"}
+                    </button>
+
+                    {showAddService && (
+                      <form
+                        onSubmit={handleAddServiceToInvoice}
+                        className="bg-slate-50 rounded-xl p-3 border border-slate-200/80 space-y-2.5"
+                      >
+                        <div className="flex items-center gap-2">
+                          <select
+                            required
+                            value={addServiceId}
+                            onChange={(e) => setAddServiceId(e.target.value)}
+                            disabled={loadingServices}
+                            className="flex-1 bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-[#6d5ce7]"
+                          >
+                            <option value="">
+                              {loadingServices ? "جاري تحميل الخدمات..." : "اختر الخدمة..."}
+                            </option>
+                            {availableServices.map((srv) => (
+                              <option key={srv.id} value={srv.id}>
+                                {srv.name}
+                                {srv.specialty ? ` (${srv.specialty})` : ""} —{" "}
+                                {formatMoney(Number(srv.price || 0))} EGP
+                              </option>
+                            ))}
+                          </select>
+
+                          <input
+                            type="number"
+                            min={1}
+                            value={addServiceQty}
+                            onChange={(e) =>
+                              setAddServiceQty(Math.max(1, Number(e.target.value) || 1))
+                            }
+                            aria-label="الكمية"
+                            className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-2 text-xs font-mono font-bold text-center outline-none focus:border-[#6d5ce7]"
+                          />
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={addingService || !addServiceId}
+                          className="w-full py-2 rounded-lg bg-[#6d5ce7] hover:bg-[#5b4ad6] text-white text-xs font-bold disabled:opacity-50 transition cursor-pointer"
+                        >
+                          {addingService ? "جاري الإضافة..." : "حفظ وإضافة الخدمة للفاتورة"}
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Totals Summary Box */}
