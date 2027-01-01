@@ -118,12 +118,14 @@ export async function POST(req: Request) {
 
       revalidatePath('/dashboard/settings/maintenance-tools');
       revalidatePath('/dashboard/patients/list');
+      revalidatePath('/dashboard/patients/statement');
       revalidatePath('/dashboard/specialties/list');
       revalidatePath('/dashboard/specialties/services');
       revalidatePath('/dashboard/doctors/list');
       revalidatePath('/dashboard/doctors/statement');
       revalidatePath('/dashboard/doctors/reports');
       revalidatePath('/dashboard/invoices/list');
+      revalidatePath('/dashboard/invoices/receivables');
       revalidatePath('/dashboard/invoices/expenses');
       revalidatePath('/dashboard/treasury');
       revalidatePath('/dashboard/finance/statements');

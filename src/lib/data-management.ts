@@ -2,6 +2,7 @@ import { resolveEffectivePermissions } from '@/lib/permissions';
 
 export type DataModuleKey =
   | 'patients'
+  | 'patient_debts'
   | 'appointments'
   | 'invoices'
   | 'payments'
@@ -28,6 +29,7 @@ export type DataModuleKey =
 
 export type ImportableModuleKey =
   | 'patients'
+  | 'patient_debts'
   | 'specialties'
   | 'services'
   | 'doctors'
@@ -203,6 +205,29 @@ export const DATA_MODULE_DEFINITIONS: DataModuleDefinition[] = [
       { key: 'paidAmount', label: 'المدفوع', example: '450' },
       { key: 'status', label: 'الحالة (PAID/PARTIAL/NEW/CANCELLED)', example: 'PAID' },
       { key: 'notes', label: 'ملاحظات', example: '' },
+    ],
+  },
+  {
+    key: 'patient_debts',
+    label: 'مديونيات المرضى',
+    category: 'FINANCE',
+    categoryLabel: 'الحسابات والمالية',
+    description:
+      'استيراد أرصدة ومديونيات المرضى المتبقية فقط وربطها مباشرة بشاشة المديونيات المستحقة وكشف حساب المريض',
+    importable: true,
+    supportsDateRange: true,
+    uniqueHint:
+      'يتم استيراد المديونيات المتبقية فقط (> 0) دون الفواتير المسددة، وتُربط تلقائياً بملف المريض وتظهر مباشرة في شاشة المديونيات المستحقة',
+    columns: [
+      { key: 'referenceNumber', label: 'رقم المديونية / المرجع', example: 'DEBT-1001' },
+      { key: 'patientFileNumber', label: 'رقم ملف المريض', example: 'P-0001' },
+      { key: 'patientName', label: 'اسم المريض', required: true, example: 'أحمد محمد علي' },
+      { key: 'patientPhone', label: 'هاتف المريض', example: '01012345678' },
+      { key: 'debtAmount', label: 'مبلغ المديونية', required: true, example: '500' },
+      { key: 'createdAt', label: 'تاريخ المديونية (YYYY-MM-DD)', example: '2026-03-01' },
+      { key: 'doctorName', label: 'الطبيب', example: 'د. خالد حمدي' },
+      { key: 'specialtyName', label: 'التخصص', example: 'جلدية' },
+      { key: 'notes', label: 'ملاحظات / البيان', example: 'مديونية مرحلة' },
     ],
   },
   {
@@ -1033,6 +1058,44 @@ export function detectExternalModuleKey(
 
   // 1. Filename hint when strongly matching
   const fname = normalizeArabicHeaderKey(fileName || '');
+
+  // Patient Debts / Receivables signature (prioritize over full invoices & patients)
+  if (
+    fname.includes('debt') ||
+    fname.includes('receivable') ||
+    fname.includes('مديوني') ||
+    fname.includes('ديون')
+  ) {
+    return 'patient_debts';
+  }
+
+  if (
+    hasAny(
+      'المديونيه',
+      'مديونيه',
+      'مبلغ المديونيه',
+      'قيمه المديونيه',
+      'اجمالي المديونيه',
+      'صافي المديونيه',
+      'الرصيد المستحق',
+      'الرصيد المتبقي',
+      'المبلغ المتبقي',
+      'debt',
+      'debts',
+      'debt_amount',
+      'debtamount',
+      'balance_due',
+      'balancedue',
+      'due_amount',
+      'remaining_amount',
+      'unpaid_amount',
+      'total_debt'
+    ) &&
+    hasAny('اسم المريض', 'المريض', 'الاسم', 'الاسم الكامل', 'patientname', 'patient_name', 'patient', 'fullname', 'full_name', 'name') &&
+    !hasAny('الحساسيه', 'allergies', 'تاريخ الميلاد', 'birthdate', 'birth_date', 'فصيله الدم')
+  ) {
+    return 'patient_debts';
+  }
 
   // Payments signature (receipt number or payment method + invoice number)
   if (

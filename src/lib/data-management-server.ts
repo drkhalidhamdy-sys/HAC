@@ -600,6 +600,50 @@ export async function exportModuleRows(params: {
       break;
     }
 
+    case 'patient_debts': {
+      const [list, pats, docs, specs] = await Promise.all([
+        db.select().from(invoices).orderBy(desc(invoices.createdAt)),
+        db
+          .select({
+            id: patients.id,
+            fileNumber: patients.fileNumber,
+            fullName: patients.fullName,
+            phone: patients.phone,
+          })
+          .from(patients),
+        db.select({ id: doctors.id, fullName: doctors.fullName }).from(doctors),
+        db.select({ id: specialties.id, name: specialties.name }).from(specialties),
+      ]);
+      const patMap = new Map(pats.map((p) => [p.id, p]));
+      const docMap = new Map(docs.map((d) => [d.id, d.fullName]));
+      const specMap = new Map(specs.map((s) => [s.id, s.name]));
+      rows = list
+        .filter((inv) => {
+          if (inv.status === 'CANCELLED' || inv.status === 'REFUNDED') return false;
+          const remaining = Number(inv.totalAmount ?? 0) - Number(inv.paidAmount ?? 0);
+          return remaining > 0.009 && inDateRange(inv.createdAt, from, to);
+        })
+        .map((inv) => {
+          const remaining = Math.max(
+            0,
+            Math.round((Number(inv.totalAmount ?? 0) - Number(inv.paidAmount ?? 0)) * 100) / 100
+          );
+          const pat = patMap.get(inv.patientId);
+          return {
+            referenceNumber: inv.invoiceNumber,
+            patientFileNumber: pat?.fileNumber || '',
+            patientName: pat?.fullName || '',
+            patientPhone: pat?.phone || '',
+            debtAmount: remaining,
+            createdAt: fmtDate(inv.createdAt),
+            doctorName: inv.doctorId ? docMap.get(inv.doctorId) || '' : '',
+            specialtyName: inv.specialtyId ? specMap.get(inv.specialtyId) || '' : '',
+            notes: inv.notes || '',
+          };
+        });
+      break;
+    }
+
     case 'payments': {
       const [list, invs, safeList, methods] = await Promise.all([
         db.select().from(payments).orderBy(desc(payments.paidAt)),
@@ -1107,6 +1151,121 @@ const MODULE_HEADER_ALIASES: Record<
     status: ['الحالة', 'حالة الفاتورة', 'status'],
     notes: ['ملاحظات', 'البيان', 'notes', 'description'],
   },
+  patient_debts: {
+    referenceNumber: [
+      'رقم المديونية',
+      'كود المديونية',
+      'رقم المرجع',
+      'المرجع',
+      'رقم الفاتورة',
+      'الفاتورة',
+      'رقم السند',
+      'reference_number',
+      'debt_number',
+      'debt_code',
+      'invoice_number',
+      'invoice_no',
+      'reference',
+      'code',
+    ],
+    patientFileNumber: [
+      'رقم ملف المريض',
+      'رقم الملف',
+      'ملف المريض',
+      'كود المريض',
+      'الملف',
+      'patient_file_number',
+      'file_number',
+      'fileno',
+      'file_no',
+    ],
+    patientName: [
+      'اسم المريض',
+      'المريض',
+      'الاسم الكامل',
+      'الاسم',
+      'العميل',
+      'patient_name',
+      'patient',
+      'full_name',
+      'name',
+    ],
+    patientPhone: [
+      'هاتف المريض',
+      'رقم الهاتف',
+      'الهاتف',
+      'الموبايل',
+      'الجوال',
+      'التليفون',
+      'patient_phone',
+      'phone',
+      'mobile',
+      'tel',
+    ],
+    debtAmount: [
+      'مبلغ المديونية',
+      'قيمة المديونية',
+      'إجمالي المديونية',
+      'صافي المديونية',
+      'المديونية',
+      'مديونية',
+      'المبلغ المتبقي',
+      'الرصيد المتبقي',
+      'المتبقي',
+      'الرصيد المستحق',
+      'المبلغ المستحق',
+      'المستحق',
+      'الرصيد',
+      'المبلغ',
+      'القيمة',
+      'debt_amount',
+      'debt',
+      'balance_due',
+      'due_amount',
+      'remaining_amount',
+      'remaining',
+      'unpaid_amount',
+      'unpaid',
+      'total_debt',
+      'balance',
+      'owed',
+      'amount',
+      'due',
+    ],
+    totalAmount: [
+      'إجمالي الفاتورة',
+      'الإجمالي',
+      'المبلغ الإجمالي',
+      'total_amount',
+      'total',
+    ],
+    paidAmount: ['المدفوع', 'المبلغ المدفوع', 'المحصل', 'paid_amount', 'paid'],
+    createdAt: [
+      'تاريخ المديونية',
+      'تاريخ الاستحقاق',
+      'التاريخ',
+      'تاريخ الفاتورة',
+      'تاريخ آخر زيارة',
+      'debt_date',
+      'due_date',
+      'date',
+      'created_at',
+    ],
+    doctorName: ['الطبيب', 'اسم الطبيب', 'الدكتور', 'doctor_name', 'doctor'],
+    specialtyName: ['التخصص', 'اسم التخصص', 'العيادة', 'specialty_name', 'specialty'],
+    notes: [
+      'ملاحظات / البيان',
+      'ملاحظات',
+      'البيان',
+      'الوصف',
+      'السبب',
+      'التفاصيل',
+      'notes',
+      'description',
+      'reason',
+      'memo',
+    ],
+  },
   payments: {
     receiptNumber: ['رقم الإيصال', 'الإيصال', 'رقم الدفعة', 'رقم السند', 'receipt_number', 'receipt_no', 'number'],
     paidAt: ['تاريخ السداد', 'التاريخ', 'تاريخ الدفع', 'paid_at', 'payment_date', 'date'],
@@ -1377,6 +1536,7 @@ const DIGIT_NORMALIZED_IMPORT_KEYS = new Set([
   'secondaryPhone',
   'nationalId',
   'fileNumber',
+  'patientFileNumber',
   'code',
   'sku',
   'barcode',
@@ -2744,6 +2904,334 @@ export async function runModuleImport(params: {
         });
       }
     }
+  } else if (params.moduleKey === 'patient_debts') {
+    const [existingInvs, existingPats, existingDocs] = await Promise.all([
+      db.select().from(invoices),
+      db.select().from(patients),
+      db.select().from(doctors),
+    ]);
+
+    const invByNumber = new Map(
+      existingInvs.map((inv) => [inv.invoiceNumber.trim().toLowerCase(), inv])
+    );
+
+    // Track existing imported/open debt invoices per patient to prevent accidental double-import
+    const existingDebtsByPatient = new Map<string, (typeof existingInvs)[number][]>();
+    let maxDebtSeq = 0;
+    for (const inv of existingInvs) {
+      const m = inv.invoiceNumber.trim().match(/^DEBT-(\d+)$/i);
+      if (m) {
+        maxDebtSeq = Math.max(maxDebtSeq, Number(m[1]));
+      }
+      if (inv.status !== 'CANCELLED' && inv.status !== 'REFUNDED') {
+        const rem = Number(inv.totalAmount ?? 0) - Number(inv.paidAmount ?? 0);
+        if (rem > 0.009) {
+          const arr = existingDebtsByPatient.get(inv.patientId) || [];
+          arr.push(inv);
+          existingDebtsByPatient.set(inv.patientId, arr);
+        }
+      }
+    }
+
+    const allocateDebtRef = (): string => {
+      maxDebtSeq += 1;
+      let candidate = `DEBT-${String(maxDebtSeq).padStart(4, '0')}`;
+      while (invByNumber.has(candidate.toLowerCase())) {
+        maxDebtSeq += 1;
+        candidate = `DEBT-${String(maxDebtSeq).padStart(4, '0')}`;
+      }
+      return candidate;
+    };
+
+    const patByFile = new Map(
+      existingPats.map((p) => [p.fileNumber.trim().toLowerCase(), p])
+    );
+    const patByNamePhone = new Map<string, (typeof existingPats)[number]>();
+    const patByName = new Map<string, (typeof existingPats)[number]>();
+    const patByPhone = new Map<string, (typeof existingPats)[number]>();
+    for (const p of existingPats) {
+      const pName = normalizePatientNameForMatch(p.fullName);
+      const pPhone = normalizePatientPhoneForImport(p.phone);
+      if (pName && !patByName.has(pName)) patByName.set(pName, p);
+      if (pPhone.matchKey && !patByPhone.has(pPhone.matchKey)) {
+        patByPhone.set(pPhone.matchKey, p);
+      }
+      if (pName && pPhone.matchKey) {
+        patByNamePhone.set(`${pName}::${pPhone.matchKey}`, p);
+      }
+    }
+
+    const docByName = new Map(
+      existingDocs.map((d) => [normalizeArabicHeaderKey(d.fullName), d])
+    );
+    const docByStrippedName = new Map(
+      existingDocs.map((d) => [
+        normalizeArabicHeaderKey(d.fullName.replace(/^د\.?\s*/u, '')),
+        d,
+      ])
+    );
+
+    const allocatePatientFile = await createPatientFileNumberAllocator(db);
+    const seenDebtKeys = new Set<string>();
+
+    for (let i = 0; i < normalizedRows.length; i++) {
+      const row = normalizedRows[i];
+      const rowNumber = i + 2;
+      const patientName = (row.patientName || '').replace(/\s+/g, ' ').trim();
+      const patientFileNumber = (row.patientFileNumber || '').trim();
+      const phoneInfo = normalizePatientPhoneForImport(row.patientPhone);
+      const rawRef = (row.referenceNumber || '').trim();
+
+      let debtAmount = row.debtAmount ? parseNum(row.debtAmount, Number.NaN) : Number.NaN;
+      if (Number.isNaN(debtAmount) && row.totalAmount) {
+        const totalVal = parseNum(row.totalAmount, Number.NaN);
+        const paidVal = row.paidAmount ? Math.max(0, parseNum(row.paidAmount, 0)) : 0;
+        if (Number.isFinite(totalVal)) {
+          debtAmount = Math.max(0, Number((totalVal - paidVal).toFixed(2)));
+        }
+      }
+
+      if (!patientName) {
+        errorCount += 1;
+        previewRows.push({
+          rowNumber,
+          status: 'ERROR',
+          message: 'اسم المريض حقل إجباري',
+          preview: {
+            patientName,
+            debtAmount: row.debtAmount || '',
+            referenceNumber: rawRef,
+          },
+        });
+        continue;
+      }
+
+      if (!Number.isFinite(debtAmount) || debtAmount < 0) {
+        errorCount += 1;
+        previewRows.push({
+          rowNumber,
+          status: 'ERROR',
+          message: 'يرجى إدخال قيمة مديونية صحيحة (رقم ≥ 0)',
+          preview: {
+            patientName,
+            patientPhone: phoneInfo.isPlaceholder ? '' : phoneInfo.stored,
+            debtAmount: row.debtAmount || '',
+          },
+        });
+        continue;
+      }
+
+      const roundedDebt = Math.round(debtAmount * 100) / 100;
+      if (roundedDebt <= 0.009) {
+        duplicateCount += 1;
+        skippedCount += 1;
+        previewRows.push({
+          rowNumber,
+          status: 'DUPLICATE_SKIP',
+          message: 'لا توجد مديونية مستحقة (المبلغ = 0) — سيتم التخطي',
+          preview: {
+            patientName,
+            debtAmount: '0',
+            referenceNumber: rawRef,
+          },
+        });
+        continue;
+      }
+
+      const normName = normalizePatientNameForMatch(patientName);
+      let matchedPatient =
+        (patientFileNumber ? patByFile.get(patientFileNumber.toLowerCase()) : undefined) ||
+        (normName && phoneInfo.matchKey
+          ? patByNamePhone.get(`${normName}::${phoneInfo.matchKey}`)
+          : undefined) ||
+        (normName ? patByName.get(normName) : undefined) ||
+        (phoneInfo.matchKey ? patByPhone.get(phoneInfo.matchKey) : undefined) ||
+        null;
+
+      let willCreatePatient = false;
+      if (!matchedPatient) {
+        willCreatePatient = true;
+        if (!params.dryRun) {
+          let newFileNum = patientFileNumber || allocatePatientFile();
+          while (patByFile.has(newFileNum.toLowerCase())) {
+            newFileNum = allocatePatientFile();
+          }
+          const [createdPat] = await db
+            .insert(patients)
+            .values({
+              fileNumber: newFileNum,
+              fullName: patientName,
+              phone: phoneInfo.stored,
+            })
+            .returning();
+          matchedPatient = createdPat;
+          patByFile.set(createdPat.fileNumber.toLowerCase(), createdPat);
+          if (normName && !patByName.has(normName)) patByName.set(normName, createdPat);
+          if (phoneInfo.matchKey) {
+            patByNamePhone.set(`${normName}::${phoneInfo.matchKey}`, createdPat);
+            if (!patByPhone.has(phoneInfo.matchKey)) {
+              patByPhone.set(phoneInfo.matchKey, createdPat);
+            }
+          }
+        }
+      }
+
+      const docKey = normalizeArabicHeaderKey(row.doctorName || '');
+      const matchedDoc = docKey
+        ? docByName.get(docKey) ||
+          docByStrippedName.get(
+            normalizeArabicHeaderKey((row.doctorName || '').replace(/^د\.?\s*/u, ''))
+          ) ||
+          null
+        : null;
+      const specId = row.specialtyName
+        ? await resolveSpecialtyId(row.specialtyName, true)
+        : matchedDoc?.specialtyId || null;
+
+      const createdAt = parseOptionalDate(row.createdAt) || new Date();
+      const debtNotes = row.notes
+        ? row.notes.includes('مديونية')
+          ? row.notes
+          : `مديونية مرحلة — ${row.notes}`
+        : 'مديونية مرحلة (استيراد مديونيات المرضى)';
+
+      // Detect duplicates: explicit referenceNumber OR existing imported debt for the same patient
+      let existingDebtInv = rawRef ? invByNumber.get(rawRef.toLowerCase()) || null : null;
+      if (!existingDebtInv && matchedPatient) {
+        const patOpenDebts = existingDebtsByPatient.get(matchedPatient.id) || [];
+        existingDebtInv =
+          patOpenDebts.find((inv) => {
+            const isImportedDebt =
+              inv.invoiceNumber.toUpperCase().startsWith('DEBT-') ||
+              (inv.notes || '').includes('مديونية مرحلة');
+            const rem = Math.round((Number(inv.totalAmount ?? 0) - Number(inv.paidAmount ?? 0)) * 100) / 100;
+            if (params.duplicatePolicy === 'UPDATE' && isImportedDebt) {
+              return true;
+            }
+            return isImportedDebt && Math.abs(rem - roundedDebt) < 0.01;
+          }) || null;
+      }
+
+      const intraFileKey = rawRef
+        ? `ref::${rawRef.toLowerCase()}`
+        : `pat::${matchedPatient?.id || normName}::${roundedDebt.toFixed(2)}::${normalizeArabicHeaderKey(row.notes || '')}`;
+
+      if (!existingDebtInv && seenDebtKeys.has(intraFileKey)) {
+        duplicateCount += 1;
+        skippedCount += 1;
+        previewRows.push({
+          rowNumber,
+          status: 'DUPLICATE_SKIP',
+          message: `مديونية مكررة داخل الملف (${patientName} · ${roundedDebt}) — سيتم التخطي`,
+          preview: {
+            patientName,
+            debtAmount: String(roundedDebt),
+            referenceNumber: rawRef,
+          },
+        });
+        continue;
+      }
+      seenDebtKeys.add(intraFileKey);
+
+      if (existingDebtInv) {
+        duplicateCount += 1;
+        if (params.duplicatePolicy === 'SKIP') {
+          skippedCount += 1;
+          previewRows.push({
+            rowNumber,
+            status: 'DUPLICATE_SKIP',
+            message: `المديونية (${existingDebtInv.invoiceNumber}) مسجلة مسبقاً للمريض — سيتم التخطي`,
+            preview: {
+              referenceNumber: existingDebtInv.invoiceNumber,
+              patientName,
+              debtAmount: String(roundedDebt),
+            },
+          });
+          continue;
+        }
+
+        if (!params.dryRun && matchedPatient) {
+          const updatedTotal = Math.round((Number(existingDebtInv.paidAmount ?? 0) + roundedDebt) * 100) / 100;
+          await db
+            .update(invoices)
+            .set({
+              patientId: matchedPatient.id,
+              doctorId: matchedDoc ? matchedDoc.id : existingDebtInv.doctorId,
+              specialtyId:
+                specId && specId !== '__WILL_CREATE__'
+                  ? specId
+                  : existingDebtInv.specialtyId,
+              subtotal: updatedTotal,
+              discount: 0,
+              tax: 0,
+              totalAmount: updatedTotal,
+              status: Number(existingDebtInv.paidAmount ?? 0) > 0 ? 'PARTIAL' : 'NEW',
+              notes: debtNotes,
+            })
+            .where(eq(invoices.id, existingDebtInv.id));
+          updatedCount += 1;
+        }
+
+        previewRows.push({
+          rowNumber,
+          status: 'DUPLICATE_UPDATE',
+          message: `المديونية (${existingDebtInv.invoiceNumber}) مسجلة مسبقاً — سيتم تحديث قيمتها إلى ${roundedDebt}`,
+          preview: {
+            referenceNumber: existingDebtInv.invoiceNumber,
+            patientName,
+            debtAmount: String(roundedDebt),
+          },
+        });
+      } else {
+        const refNumber = rawRef || allocateDebtRef();
+        validNewCount += 1;
+
+        if (!params.dryRun && matchedPatient) {
+          const [createdInv] = await db
+            .insert(invoices)
+            .values({
+              invoiceNumber: refNumber,
+              patientId: matchedPatient.id,
+              doctorId: matchedDoc ? matchedDoc.id : null,
+              specialtyId: specId && specId !== '__WILL_CREATE__' ? specId : null,
+              createdById: params.actorUserId,
+              subtotal: roundedDebt,
+              discount: 0,
+              tax: 0,
+              totalAmount: roundedDebt,
+              paidAmount: 0,
+              status: 'NEW',
+              notes: debtNotes,
+              isLocked: true,
+              createdAt,
+            })
+            .returning();
+          invByNumber.set(createdInv.invoiceNumber.toLowerCase(), createdInv);
+          const arr = existingDebtsByPatient.get(matchedPatient.id) || [];
+          arr.push(createdInv);
+          existingDebtsByPatient.set(matchedPatient.id, arr);
+          insertedCount += 1;
+        } else {
+          invByNumber.set(refNumber.toLowerCase(), {
+            invoiceNumber: refNumber,
+          } as (typeof existingInvs)[number]);
+        }
+
+        previewRows.push({
+          rowNumber,
+          status: 'NEW',
+          message: willCreatePatient
+            ? `مديونية جاهزة للاستيراد (${roundedDebt}) — سيتم إنشاء ملف للمريض «${patientName}» تلقائياً`
+            : `مديونية جاهزة للاستيراد (${roundedDebt}) ومرتبطة بملف المريض (${matchedPatient?.fileNumber || ''})`,
+          preview: {
+            referenceNumber: refNumber,
+            patientName,
+            patientPhone: phoneInfo.isPlaceholder ? matchedPatient?.phone || 'غير متوفر' : phoneInfo.stored,
+            debtAmount: String(roundedDebt),
+          },
+        });
+      }
+    }
   } else if (params.moduleKey === 'payments') {
     const [existingPays, existingInvs, existingSafes, existingMethods] =
       await Promise.all([
@@ -3836,6 +4324,7 @@ export async function runModuleImport(params: {
 
 const IMPORTABLE_TABLE_KEYS = new Set<ImportableModuleKey>([
   'patients',
+  'patient_debts',
   'specialties',
   'services',
   'doctors',
@@ -3866,6 +4355,9 @@ const EXTERNAL_TABLE_KEY_ALIASES: Record<string, string> = {
   doctor_dues: 'doctor_ledgers',
   doctor_payouts: 'doctor_ledgers',
   commissions: 'doctor_ledgers',
+  debts: 'patient_debts',
+  receivables: 'patient_debts',
+  patient_receivables: 'patient_debts',
   expense: 'expenses',
   vouchers: 'expenses',
   disbursements: 'expenses',

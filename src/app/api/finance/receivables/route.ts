@@ -32,7 +32,6 @@ export async function GET(req: Request) {
       db.query.invoices.findMany({
         with: { patient: true, doctor: true, specialty: true },
         orderBy: [desc(invoices.createdAt)],
-        limit: 500,
       }),
       db.select().from(safes).where(eq(safes.isActive, true)).orderBy(safes.name),
       db.select().from(paymentMethods).where(eq(paymentMethods.isActive, true)),
