@@ -7,6 +7,10 @@ import { logAudit } from '@/lib/security';
 import { generateNextPatientFileNumber } from '@/lib/numbering';
 import { filterAndRankByName } from '@/lib/name-search';
 import { normalizeLeadSourceForStorage } from '@/lib/crm';
+import {
+  normalizePatientNameForMatch,
+  normalizePatientPhoneForImport,
+} from '@/lib/data-management';
 import { revalidatePath } from 'next/cache';
 
 export async function getPatients(search?: string) {
@@ -24,8 +28,7 @@ export async function getPatients(search?: string) {
             )
           : undefined
       )
-      .orderBy(desc(patients.createdAt))
-      .limit(200);
+      .orderBy(desc(patients.createdAt));
 
     const [aptCounts, invRows] = await Promise.all([
       db
@@ -109,8 +112,29 @@ export async function createPatient(data: {
   allergies?: string;
   userId: string;
 }) {
-  if (!data.fullName.trim() || !data.phone.trim()) {
+  const fullName = data.fullName.replace(/\s+/g, ' ').trim();
+  const rawPhone = data.phone.trim();
+  if (!fullName || !rawPhone) {
     throw new Error('اسم المريض ورقم الهاتف حقول إجبارية.');
+  }
+
+  const phoneInfo = normalizePatientPhoneForImport(rawPhone);
+  const phone = phoneInfo.stored;
+
+  if (!phoneInfo.isPlaceholder) {
+    const samePhonePatients = await db
+      .select({ id: patients.id, fullName: patients.fullName })
+      .from(patients)
+      .where(eq(patients.phone, phone));
+
+    const normNewName = normalizePatientNameForMatch(fullName);
+    const exactDuplicate = samePhonePatients.find(
+      (p) => normalizePatientNameForMatch(p.fullName) === normNewName
+    );
+
+    if (exactDuplicate) {
+      throw new Error('يوجد مريض مسجل بالفعل بنفس الاسم ورقم الهاتف.');
+    }
   }
 
   try {
@@ -120,8 +144,8 @@ export async function createPatient(data: {
       .insert(patients)
       .values({
         fileNumber,
-        fullName: data.fullName.trim(),
-        phone: data.phone.trim(),
+        fullName,
+        phone,
         gender: data.gender || 'MALE',
         birthDate: data.birthDate ? new Date(data.birthDate) : null,
         nationalId: data.nationalId?.trim() || null,
@@ -151,6 +175,6 @@ export async function createPatient(data: {
     return patient;
   } catch (error) {
     console.error('Database query failed:', error);
-    throw new Error('تعذر تسجيل بيانات المريض. تأكد من عدم تكرار رقم الهاتف.', { cause: error });
+    throw new Error('تعذر تسجيل بيانات المريض. يرجى المحاولة مرة أخرى.', { cause: error });
   }
 }

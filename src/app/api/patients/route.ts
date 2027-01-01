@@ -18,7 +18,10 @@ export async function GET(req: Request) {
   if ('errorResponse' in auth) return auth.errorResponse;
 
   try {
-    const list = await db.select().from(patients).orderBy(desc(patients.createdAt)).limit(200);
+    const list = await db
+      .select()
+      .from(patients)
+      .orderBy(desc(patients.createdAt));
     return NextResponse.json(
       list.map((p) => ({
         ...p,

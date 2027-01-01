@@ -21,6 +21,8 @@ import {
   Pencil,
   CheckCircle2,
   X,
+  ChevronRight,
+  ChevronLeft,
 } from 'lucide-react';
 
 interface PatientItem {
@@ -71,10 +73,16 @@ export default function PatientsClient({
   const [successMsg, setSuccessMsg] = useState('');
 
   const [form, setForm] = useState<PatientFormValues>(EMPTY_PATIENT_FORM);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 50;
 
   useEffect(() => {
     setPatientsList(initialPatients);
   }, [initialPatients]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [searchQuery, sortMode, viewMode]);
 
   const filteredPatients = useMemo(() => {
     const tieBreaker = (a: PatientItem, b: PatientItem) => {
@@ -108,6 +116,13 @@ export default function PatientsClient({
       filteredPatients.reduce((sum, p) => sum + Number(p.totalBilled ?? 0), 0),
     [filteredPatients]
   );
+
+  const totalPages = Math.max(1, Math.ceil(filteredPatients.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedPatients = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredPatients.slice(start, start + PAGE_SIZE);
+  }, [filteredPatients, safePage]);
 
   function openCreateModal() {
     setEditingPatient(null);
@@ -217,14 +232,7 @@ export default function PatientsClient({
     <div className="p-5 sm:p-8 max-w-6xl mx-auto w-full space-y-5">
       {/* ترويسة الصفحة البسيطة */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">
-            سجل المرضى والملفات الطبية
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            متابعة وتعديل بيانات المرضى، إجمالي الفواتير، الزيارات، والتاريخ المرضي
-          </p>
-        </div>
+        <h1 className="text-xl font-bold text-slate-900">المرضى</h1>
 
         <button
           type="button"
@@ -260,10 +268,10 @@ export default function PatientsClient({
         </div>
         <div className="flex items-baseline gap-2">
           <span className="text-lg font-bold text-slate-900 font-mono tabular-nums">
-            {patientsList.length}
+            {patientsList.length.toLocaleString('en-US')}
           </span>
           <span className="text-[11px] text-slate-400">
-            · {totalVisits} زيارة
+            · {totalVisits.toLocaleString('en-US')} زيارة
           </span>
         </div>
       </div>
@@ -333,7 +341,7 @@ export default function PatientsClient({
               </div>
             ) : (
               <div className="space-y-2.5">
-                {filteredPatients.map((patient) => {
+                {paginatedPatients.map((patient) => {
                   const billed = Number(patient.totalBilled ?? 0);
                   const balance = Number(patient.balanceDue ?? 0);
                   const sharePct =
@@ -465,7 +473,7 @@ export default function PatientsClient({
                     </td>
                   </tr>
                 ) : (
-                  filteredPatients.map((patient) => (
+                  paginatedPatients.map((patient) => (
                     <tr key={patient.id} className="hover:bg-slate-50/70 transition">
                       <td className="px-5 py-3.5 font-mono font-semibold text-slate-600">
                         {patient.fileNumber}
@@ -505,6 +513,51 @@ export default function PatientsClient({
                 )}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {/* شريط التنقل بين الصفحات */}
+        {filteredPatients.length > PAGE_SIZE && (
+          <div className="px-5 sm:px-7 py-3.5 border-t border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+            <div className="font-medium">
+              عرض{' '}
+              <span className="font-mono font-bold text-slate-900">
+                {((safePage - 1) * PAGE_SIZE + 1).toLocaleString('en-US')}
+              </span>
+              {' – '}
+              <span className="font-mono font-bold text-slate-900">
+                {Math.min(safePage * PAGE_SIZE, filteredPatients.length).toLocaleString('en-US')}
+              </span>{' '}
+              من أصل{' '}
+              <span className="font-mono font-bold text-slate-900">
+                {filteredPatients.length.toLocaleString('en-US')}
+              </span>{' '}
+              مريض
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+                السابق
+              </button>
+              <span className="px-2.5 py-1 font-mono text-slate-700 font-semibold tabular-nums">
+                {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition"
+              >
+                التالي
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         )}
       </div>
