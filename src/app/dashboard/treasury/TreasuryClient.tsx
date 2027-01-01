@@ -35,6 +35,7 @@ import {
   type SafeTypeCode,
   type TransferKind,
 } from "@/lib/safes";
+import SafeBatchExpenseModal from "@/components/SafeBatchExpenseModal";
 
 export interface SafeRecord {
   id: string;
@@ -1027,7 +1028,7 @@ export default function TreasuryClient({
             return (
               <div
                 key={safe.id}
-                className={`bg-white rounded-xl border p-4 transition-all ${
+                className={`bg-white rounded-xl border p-5 transition-all ${
                   !safe.isActive
                     ? "border-slate-200/70 bg-slate-50/70 opacity-85"
                     : isStore
@@ -1040,13 +1041,13 @@ export default function TreasuryClient({
                   <div className="min-w-0">
                     <Link
                       href={`/dashboard/treasury/${safe.id}`}
-                      className="text-[15px] font-bold text-slate-900 hover:text-[#0284c7] transition-colors inline-block truncate max-w-full"
+                      className="text-lg font-bold text-slate-900 hover:text-[#0284c7] transition-colors inline-block truncate max-w-full"
                     >
                       {safe.name}
                     </Link>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500">
+                    <div className="mt-1 flex items-center gap-1.5 text-[13px] text-slate-500">
                       <span
-                        className={`inline-block px-2 py-0.5 rounded font-semibold text-[10px] ${
+                        className={`inline-block px-2.5 py-0.5 rounded font-semibold text-xs shrink-0 ${
                           isStore
                             ? "bg-amber-100 text-amber-800 border border-amber-200"
                             : "bg-slate-100 text-slate-600"
@@ -1057,7 +1058,7 @@ export default function TreasuryClient({
                       {safe.notes && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="truncate max-w-[160px]">{safe.notes}</span>
+                          <span className="truncate max-w-[220px]">{safe.notes}</span>
                         </>
                       )}
                     </div>
@@ -1071,15 +1072,15 @@ export default function TreasuryClient({
                       aria-label={`تعديل ${safe.name}`}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer shrink-0"
                     >
-                      <Pencil className="w-3.5 h-3.5" />
+                      <Pencil className="w-4 h-4" />
                     </button>
                   )}
                 </div>
 
                 {/* Balance */}
-                <div className="mt-2.5">
+                <div className="mt-3">
                   <p
-                    className="text-xl font-black text-slate-900 font-mono tabular-nums tracking-tight text-right"
+                    className="text-2xl font-black text-slate-900 font-mono tabular-nums tracking-tight text-right"
                     dir="ltr"
                   >
                     {formatEGP(safe.currentBalance)}
@@ -1088,7 +1089,7 @@ export default function TreasuryClient({
 
                 {/* Toggle Switches Row (مرتبطة بالحسابات + نشطة) */}
                 {allowEditThisSafe && (
-                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                  <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-2">
                     <label className="inline-flex items-center gap-2 cursor-pointer select-none">
                       <button
                         type="button"
@@ -1107,7 +1108,7 @@ export default function TreasuryClient({
                           }`}
                         />
                       </button>
-                      <span className="text-[11px] font-semibold text-slate-600">
+                      <span className="text-[13px] font-semibold text-slate-700">
                         {safe.isLinkedToAccounts ? "مرتبطة بالحسابات" : "غير مرتبطة"}
                       </span>
                     </label>
@@ -1130,7 +1131,7 @@ export default function TreasuryClient({
                           }`}
                         />
                       </button>
-                      <span className="text-[11px] font-semibold text-slate-600">
+                      <span className="text-[13px] font-semibold text-slate-700">
                         {safe.isActive ? "نشطة" : "غير نشطة"}
                       </span>
                     </label>
@@ -1138,12 +1139,12 @@ export default function TreasuryClient({
                 )}
 
                 {/* Compact Action Buttons */}
-                <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+                <div className="mt-3.5 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
                   <Link
                     href={`/dashboard/treasury/${safe.id}`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#f1f3f9] hover:bg-[#e5e9f5] text-slate-800 text-[11px] font-bold transition whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f1f3f9] hover:bg-[#e5e9f5] text-slate-800 text-[13px] font-bold transition whitespace-nowrap shrink-0"
                   >
-                    <Eye className="w-3 h-3 text-slate-600" />
+                    <Eye className="w-3.5 h-3.5 text-slate-600" />
                     التفاصيل
                   </Link>
 
@@ -1153,9 +1154,9 @@ export default function TreasuryClient({
                         type="button"
                         disabled={!safe.isActive}
                         onClick={() => openDepositModal(safe)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#f1f3f9] hover:bg-[#e5e9f5] disabled:opacity-45 disabled:cursor-not-allowed text-slate-800 text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f1f3f9] hover:bg-[#e5e9f5] disabled:opacity-45 disabled:cursor-not-allowed text-slate-800 text-[13px] font-bold transition cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        <Banknote className="w-3 h-3 text-slate-600" />
+                        <Banknote className="w-3.5 h-3.5 text-slate-600" />
                         إيداع
                       </button>
 
@@ -1163,18 +1164,18 @@ export default function TreasuryClient({
                         type="button"
                         disabled={!safe.isActive}
                         onClick={() => openExpenseModal(safe)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#f1f3f9] hover:bg-[#e5e9f5] disabled:opacity-45 disabled:cursor-not-allowed text-slate-800 text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f1f3f9] hover:bg-[#e5e9f5] disabled:opacity-45 disabled:cursor-not-allowed text-slate-800 text-[13px] font-bold transition cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        <ReceiptText className="w-3 h-3 text-slate-600" />
+                        <ReceiptText className="w-3.5 h-3.5 text-slate-600" />
                         مصروفات
                       </button>
 
                       <button
                         type="button"
                         onClick={() => openClosingModal(safe)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#f1f3f9] hover:bg-[#e5e9f5] text-slate-800 text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f1f3f9] hover:bg-[#e5e9f5] text-slate-800 text-[13px] font-bold transition cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        <Lock className="w-3 h-3 text-slate-600" />
+                        <Lock className="w-3.5 h-3.5 text-slate-600" />
                         جرد وإقفال
                       </button>
                     </>
@@ -1184,9 +1185,9 @@ export default function TreasuryClient({
                     href={`/dashboard/reports/treasury?mode=safe&id=${encodeURIComponent(
                       safe.id
                     )}`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold transition whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[13px] font-bold transition whitespace-nowrap shrink-0"
                   >
-                    <FileBarChart2 className="w-3 h-3 text-emerald-700" />
+                    <FileBarChart2 className="w-3.5 h-3.5 text-emerald-700" />
                     تقرير
                   </Link>
                 </div>
@@ -1509,127 +1510,24 @@ export default function TreasuryClient({
         </div>
       )}
 
-      {/* 3. Expense from Safe Modal */}
+      {/* 3. Batch Expenses from Safe Modal */}
       {modal?.kind === "EXPENSE" && (
-        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-black text-slate-900">تسجيل مصروف من الخزنة</h2>
-                <p className="text-xs text-slate-500 mt-0.5">{modal.safe.name}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModal(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleRecordExpense} className="p-6 space-y-4">
-              {modalError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
-                  {modalError}
-                </div>
-              )}
-
-              <div className="bg-slate-50 p-3.5 rounded-xl flex items-center justify-between text-xs">
-                <span className="text-slate-500 font-semibold">الرصيد المتاح بالخزنة:</span>
-                <span className="font-mono font-black text-slate-900 tabular-nums" dir="ltr">
-                  {formatEGP(modal.safe.currentBalance)}
-                </span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  بند المصروف *
-                </label>
-                <select
-                  value={expCategoryId}
-                  onChange={(e) => setExpCategoryId(e.target.value)}
-                  className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs bg-white focus:outline-none focus:border-[#0284c7]"
-                >
-                  {parentExpenseCategories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    المبلغ (EGP) *
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    value={expAmount}
-                    onChange={(e) => setExpAmount(e.target.value)}
-                    placeholder="0.00"
-                    dir="ltr"
-                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold focus:outline-none focus:border-[#0284c7]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    تاريخ المصروف
-                  </label>
-                  <input
-                    type="date"
-                    value={expDate}
-                    onChange={(e) => setExpDate(e.target.value)}
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-[#0284c7]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  البيان / سبب الصرف *
-                </label>
-                <textarea
-                  rows={2}
-                  required
-                  value={expDescription}
-                  onChange={(e) => setExpDescription(e.target.value)}
-                  placeholder="اكتب تفاصيل المصروف..."
-                  className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#0284c7]"
-                />
-              </div>
-
-              {Number(expAmount) > 0 && (
-                <div className="bg-amber-50 border border-amber-200 p-3 rounded-xl flex items-center justify-between text-xs">
-                  <span className="font-bold text-amber-800">الرصيد المتوقع بعد الصرف:</span>
-                  <span className="font-mono font-black text-amber-900 tabular-nums" dir="ltr">
-                    {formatEGP(Number(modal.safe.currentBalance ?? 0) - Number(expAmount))}
-                  </span>
-                </div>
-              )}
-
-              <div className="pt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setModal(null)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="bg-[#0284c7] hover:bg-[#0369a1] text-white px-5 py-2.5 rounded-xl text-xs font-black cursor-pointer"
-                >
-                  {submitting ? "جاري الصرف..." : "تسجيل المصروف"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <SafeBatchExpenseModal
+          safe={modal.safe}
+          categories={expenseCategories}
+          onClose={() => setModal(null)}
+          onSuccess={async ({ count, totalAmount }) => {
+            const targetName = modal.safe.name;
+            setModal(null);
+            await refreshSafesFromApi();
+            showFeedback(
+              "success",
+              count > 1
+                ? `تم تسجيل ${count} مصروفات بإجمالي ${formatEGP(totalAmount)} من «${targetName}»`
+                : `تم صرف ${formatEGP(totalAmount)} وتسجيله كمصروف من «${targetName}»`
+            );
+          }}
+        />
       )}
 
       {/* 4. Safe Inventory & Closing Modal */}

@@ -60,6 +60,16 @@ export default function GlobalActionModal({
   const [empDepartmentId, setEmpDepartmentId] = useState("");
   const [empSalary, setEmpSalary] = useState("");
 
+  const [doctorRatesList, setDoctorRatesList] = useState<
+    Array<{
+      doctorId: string;
+      serviceId: string;
+      commissionType: "PERCENTAGE" | "FIXED";
+      commissionValue: number;
+    }>
+  >([]);
+  const [approverSuggestions, setApproverSuggestions] = useState<string[]>([]);
+
   // حقول الفاتورة الجديدة
   const [patientSearch, setPatientSearch] = useState("");
   const [selectedPatientId, setSelectedPatientId] = useState("");
@@ -72,10 +82,21 @@ export default function GlobalActionModal({
     d.setDate(d.getDate() + 14);
     return d.toISOString().slice(0, 10);
   });
-  const [invItems, setInvItems] = useState<{ id: string; name: string; price: number; qty: number }[]>([]);
+  const [invItems, setInvItems] = useState<
+    {
+      id: string;
+      name: string;
+      basePrice: number;
+      extraPrice: number;
+      price: number;
+      qty: number;
+    }[]
+  >([]);
   const [invTaxRate, setInvTaxRate] = useState<number>(0);
   const [invDiscountValue, setInvDiscountValue] = useState<number>(0);
   const [invDiscountType, setInvDiscountType] = useState<"AMOUNT" | "PERCENT">("AMOUNT");
+  const [invAdjustmentReason, setInvAdjustmentReason] = useState("");
+  const [invAdjustmentApprovedBy, setInvAdjustmentApprovedBy] = useState("");
   const [invPaidAmount, setInvPaidAmount] = useState<string>("");
   const [invNurse, setInvNurse] = useState("");
   const [invNotes, setInvNotes] = useState("");
@@ -174,11 +195,14 @@ export default function GlobalActionModal({
           fetch("/api/appointments", { headers: authHeaders }).then(safeJson).catch(() => []),
           fetch("/api/hr/employees", { headers: authHeaders }).then(safeJson).catch(() => []),
           fetch("/api/hr/departments", { headers: authHeaders }).then(safeJson).catch(() => []),
+          fetch("/api/doctors/commissions", { headers: authHeaders }).then(safeJson).catch(() => []),
         ])
-          .then(([pts, docs, srvs, apps, emps, depts]) => {
+          .then(([pts, docs, srvs, apps, emps, depts, commRates]) => {
             if (cancelled) return;
             setPatientsList(Array.isArray(pts) ? pts : pts?.patients || []);
-            setDoctorsList(Array.isArray(docs) ? docs : docs?.doctors || []);
+            const resolvedDocs = Array.isArray(docs) ? docs : docs?.doctors || [];
+            setDoctorsList(resolvedDocs);
+            setDoctorRatesList(Array.isArray(commRates) ? commRates : []);
             const resolvedServices = Array.isArray(srvs) ? srvs : srvs?.services || [];
             setServicesList(
               resolvedServices.length > 0
@@ -212,6 +236,20 @@ export default function GlobalActionModal({
 
             const empArr = Array.isArray(emps) ? emps : emps?.employees || [];
             const activeEmployees = empArr.filter((e: any) => e && e.isActive !== false);
+
+            // جمع اقتراحات أسماء المسؤولين والأطباء لتسهيل اختيار المسؤول المعتمد
+            const approverSet = new Set<string>();
+            for (const e of activeEmployees) {
+              const nm = String(e.fullName || e.name || "").trim();
+              if (nm) approverSet.add(nm);
+            }
+            for (const d of resolvedDocs) {
+              const nm = String(d.fullName || d.name || "").trim();
+              if (nm) approverSet.add(nm);
+            }
+            setApproverSuggestions(
+              Array.from(approverSet).sort((a, b) => a.localeCompare(b, "ar"))
+            );
 
             // مطابقة الموظفين التابعين لقسم التمريض (مع استبعاد الأطباء ما لم يكن مسماهم تمريضياً)
             const nursingDeptEmployees = activeEmployees.filter((e: any) => {
@@ -383,16 +421,98 @@ export default function GlobalActionModal({
   }, [servicesList, doctorsList, invSpecialty, invDoctorId]);
 
   const totals = useMemo(() => {
-    const subtotal = invItems.reduce((acc, item) => acc + item.price * item.qty, 0);
-    const discountAmount =
+    const round2 = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
+    const baseSubtotal = round2(
+      invItems.reduce((acc, item) => acc + item.basePrice * item.qty, 0)
+    );
+    const surchargeTotal = round2(
+      invItems.reduce((acc, item) => acc + Math.max(0, item.extraPrice) * item.qty, 0)
+    );
+    const subtotal = round2(baseSubtotal + surchargeTotal);
+    const rawDiscount = Math.max(0, Number(invDiscountValue || 0));
+    const discountAmount = round2(
       invDiscountType === "PERCENT"
-        ? (subtotal * Number(invDiscountValue || 0)) / 100
-        : Number(invDiscountValue || 0);
-    const afterDiscount = Math.max(0, subtotal - discountAmount);
-    const taxAmount = (afterDiscount * Number(invTaxRate || 0)) / 100;
-    const grandTotal = afterDiscount + taxAmount;
-    return { subtotal, discountAmount, taxAmount, grandTotal };
-  }, [invItems, invDiscountValue, invDiscountType, invTaxRate]);
+        ? (subtotal * rawDiscount) / 100
+        : rawDiscount
+    );
+    const afterDiscount = round2(Math.max(0, subtotal - discountAmount));
+    const taxAmount = round2((afterDiscount * Math.max(0, Number(invTaxRate || 0))) / 100);
+    const grandTotal = round2(afterDiscount + taxAmount);
+
+    // معاينة نصيب الطبيب وفقاً لمعادلة نسبته المسجلة مسبقاً (شاملة السعر الزائد)
+    let doctorShareTotal = 0;
+    let doctorExtraShare = 0;
+    let hasDoctorFormula = false;
+
+    if (invDoctorId && invItems.length > 0) {
+      const docRates = doctorRatesList.filter(
+        (r) => String(r.doctorId) === String(invDoctorId)
+      );
+      const rateByService = new Map(docRates.map((r) => [String(r.serviceId), r]));
+      const pctRates = docRates
+        .filter((r) => r.commissionType === "PERCENTAGE" && Number(r.commissionValue) > 0)
+        .map((r) => Number(r.commissionValue));
+      const fallbackPct =
+        pctRates.length > 0
+          ? round2(pctRates.reduce((s, v) => s + v, 0) / pctRates.length)
+          : 0;
+      const netRatio =
+        subtotal > 0 ? Math.max(0, Math.min(1, grandTotal / subtotal)) : 1;
+
+      for (const item of invItems) {
+        const lineBaseTotal = round2(item.basePrice * item.qty);
+        const lineExtraTotal = round2(Math.max(0, item.extraPrice) * item.qty);
+        const lineNet = round2((lineBaseTotal + lineExtraTotal) * netRatio);
+        const extraNet = round2(lineExtraTotal * netRatio);
+        const rate = rateByService.get(String(item.id));
+
+        if (rate) {
+          hasDoctorFormula = true;
+          const val = Math.max(0, Number(rate.commissionValue || 0));
+          if (rate.commissionType === "PERCENTAGE") {
+            doctorShareTotal = round2(doctorShareTotal + round2((lineNet * val) / 100));
+            if (extraNet > 0) {
+              doctorExtraShare = round2(doctorExtraShare + round2((extraNet * val) / 100));
+            }
+          } else {
+            const baseShare = round2(val * item.qty);
+            const impliedRatio =
+              item.basePrice > 0
+                ? Math.min(1, val / item.basePrice)
+                : fallbackPct / 100;
+            const extraShare =
+              extraNet > 0 && impliedRatio > 0 ? round2(extraNet * impliedRatio) : 0;
+            doctorShareTotal = round2(doctorShareTotal + baseShare + extraShare);
+            doctorExtraShare = round2(doctorExtraShare + extraShare);
+          }
+        } else if (fallbackPct > 0) {
+          hasDoctorFormula = true;
+          doctorShareTotal = round2(
+            doctorShareTotal + round2((lineNet * fallbackPct) / 100)
+          );
+          if (extraNet > 0) {
+            doctorExtraShare = round2(
+              doctorExtraShare + round2((extraNet * fallbackPct) / 100)
+            );
+          }
+        }
+      }
+    }
+
+    return {
+      baseSubtotal,
+      surchargeTotal,
+      subtotal,
+      discountAmount,
+      taxAmount,
+      grandTotal,
+      doctorShareTotal,
+      doctorExtraShare,
+      hasDoctorFormula,
+    };
+  }, [invItems, invDiscountValue, invDiscountType, invTaxRate, invDoctorId, doctorRatesList]);
+
+  const hasPriceAdjustment = totals.discountAmount > 0 || totals.surchargeTotal > 0;
 
   if (!actionType) return null;
 
@@ -401,13 +521,50 @@ export default function GlobalActionModal({
     const srv = servicesList.find((s: any) => String(s.id) === String(serviceId));
     if (!srv) return;
 
+    const basePrice = Math.max(0, Number(srv.price || 0));
     setInvItems((prev) => {
       const existing = prev.find((i) => i.id === String(srv.id));
       if (existing) {
         return prev.map((i) => (i.id === String(srv.id) ? { ...i, qty: i.qty + 1 } : i));
       }
-      return [...prev, { id: String(srv.id), name: srv.name, price: Number(srv.price || 0), qty: 1 }];
+      return [
+        ...prev,
+        {
+          id: String(srv.id),
+          name: srv.name,
+          basePrice,
+          extraPrice: 0,
+          price: basePrice,
+          qty: 1,
+        },
+      ];
     });
+  };
+
+  const handleItemExtraPriceChange = (itemId: string, rawVal: string) => {
+    const parsed = rawVal === "" ? 0 : Math.max(0, Number(rawVal));
+    const safeExtra = Number.isFinite(parsed) ? parsed : 0;
+    setInvItems((prev) =>
+      prev.map((item) =>
+        item.id === itemId
+          ? {
+              ...item,
+              extraPrice: safeExtra,
+              price: Math.round((item.basePrice + safeExtra) * 100) / 100,
+            }
+          : item
+      )
+    );
+  };
+
+  const handleItemQtyChange = (itemId: string, delta: number) => {
+    setInvItems((prev) =>
+      prev.map((item) =>
+        item.id === itemId
+          ? { ...item, qty: Math.max(1, item.qty + delta) }
+          : item
+      )
+    );
   };
 
   const resetFormState = () => {
@@ -420,6 +577,11 @@ export default function GlobalActionModal({
     setInvSpecialty("");
     setInvDoctorId("");
     setInvItems([]);
+    setInvTaxRate(0);
+    setInvDiscountValue(0);
+    setInvDiscountType("AMOUNT");
+    setInvAdjustmentReason("");
+    setInvAdjustmentApprovedBy("");
     setInvPaidAmount("");
     setInvNotes("");
     setAppPatientSearch("");
@@ -474,6 +636,14 @@ export default function GlobalActionModal({
         if (!patientSearch.trim()) throw new Error("يرجى اختيار أو كتابة اسم المريض");
         if (invItems.length === 0) throw new Error("يرجى إضافة خدمة واحدة على الأقل من القائمة");
         if (!invNurse.trim()) throw new Error("يرجى اختيار اسم التمريض من القائمة");
+        if (hasPriceAdjustment) {
+          if (!invAdjustmentReason.trim()) {
+            throw new Error("يرجى توضيح سبب الخصم أو الزيادة (حقل إجباري)");
+          }
+          if (!invAdjustmentApprovedBy.trim()) {
+            throw new Error("يرجى كتابة اسم المسؤول الذي اعتمد الخصم أو الزيادة (حقل إجباري)");
+          }
+        }
 
         const paidAmountNum =
           invPaidAmount !== ""
@@ -499,12 +669,15 @@ export default function GlobalActionModal({
           items: invItems,
           serviceName: invItems.map((i) => i.name).join(" + "),
           subtotal: totals.subtotal,
+          surchargeTotal: totals.surchargeTotal,
           discount: totals.discountAmount,
           tax: totals.taxAmount,
           totalAmount: totals.grandTotal,
           paidAmount: paidAmountNum,
           amount: totals.grandTotal,
           nurseName: invNurse.trim(),
+          adjustmentReason: hasPriceAdjustment ? invAdjustmentReason.trim() : undefined,
+          adjustmentApprovedBy: hasPriceAdjustment ? invAdjustmentApprovedBy.trim() : undefined,
           notes: invNotes.trim(),
           status: computedStatus,
         };
@@ -611,7 +784,7 @@ export default function GlobalActionModal({
     >
       <div
         className={`bg-white rounded-3xl border border-slate-200 shadow-2xl w-full ${
-          actionType === "expense" ? "max-w-xl" : "max-w-lg"
+          actionType === "expense" || actionType === "invoice" ? "max-w-xl" : "max-w-lg"
         } my-auto overflow-hidden animate-in fade-in zoom-in-95 duration-150`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -824,27 +997,75 @@ export default function GlobalActionModal({
 
                 {invItems.length === 0 ? (
                   <div className="border border-dashed border-slate-300 rounded-xl p-3.5 text-center text-[11px] text-slate-500 bg-slate-50/60">
-                    اختر الخدمات من القائمة. الأسعار تُؤخذ من قائمة الخدمات ولا تُعدّل يدوياً.
+                    اختر الخدمات من القائمة. السعر الأساسي يُؤخذ من قائمة الخدمات، ويمكنك إضافة سعر زائد على أي خدمة ليُحتسب ضمن نسبة الطبيب.
                   </div>
                 ) : (
                   <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden">
                     {invItems.map((item) => (
-                      <div key={item.id} className="px-3 py-2 flex items-center justify-between text-xs bg-white">
-                        <div>
-                          <span className="font-bold text-slate-800">{item.name}</span>
-                          <span className="text-[11px] text-slate-400 mr-2">× {item.qty}</span>
+                      <div key={item.id} className="px-3 py-2.5 bg-white space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <div className="min-w-0">
+                            <span className="font-bold text-slate-800">{item.name}</span>
+                            <span className="text-[11px] text-slate-400 mr-2 font-mono" dir="ltr">
+                              (أساسي {item.basePrice.toFixed(2)})
+                            </span>
+                            {item.extraPrice > 0 && (
+                              <span className="mr-1.5 inline-flex items-center px-1.5 py-0.5 rounded-md bg-sky-50 text-[#0284c7] text-[10px] font-bold font-mono" dir="ltr">
+                                +{item.extraPrice.toFixed(2)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <div className="inline-flex items-center border border-slate-200 rounded-lg overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() => handleItemQtyChange(item.id, -1)}
+                                className="px-2 py-0.5 text-slate-600 hover:bg-slate-100 font-bold cursor-pointer"
+                              >
+                                -
+                              </button>
+                              <span className="px-2 py-0.5 text-[11px] font-black text-slate-800 font-mono">
+                                {item.qty}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleItemQtyChange(item.id, 1)}
+                                className="px-2 py-0.5 text-slate-600 hover:bg-slate-100 font-bold cursor-pointer"
+                              >
+                                +
+                              </button>
+                            </div>
+                            <span className="font-black text-slate-800 font-mono min-w-[82px] text-left" dir="ltr">
+                              EGP {(item.price * item.qty).toFixed(2)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setInvItems((prev) => prev.filter((i) => i.id !== item.id))}
+                              className="text-rose-500 hover:text-rose-700 cursor-pointer"
+                              aria-label="حذف الخدمة"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-3">
-                          <span className="font-black text-slate-700 font-mono">
-                            EGP {(item.price * item.qty).toFixed(2)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setInvItems((prev) => prev.filter((i) => i.id !== item.id))}
-                            className="text-rose-500 hover:text-rose-700 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                          <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5">
+                            <span>سعر زائد عن سعر الخدمة المسجل (+ EGP)</span>
+                            {item.qty > 1 && (
+                              <span className="text-[10px] text-slate-400 font-normal">(للوحدة)</span>
+                            )}
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            dir="ltr"
+                            placeholder="0.00"
+                            value={item.extraPrice === 0 ? "" : item.extraPrice}
+                            onChange={(e) => handleItemExtraPriceChange(item.id, e.target.value)}
+                            className="w-28 border border-slate-200 focus:border-[#0284c7] bg-slate-50/70 focus:bg-white rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-right outline-none transition"
+                          />
                         </div>
                       </div>
                     ))}
@@ -860,7 +1081,7 @@ export default function GlobalActionModal({
                     min={0}
                     max={100}
                     value={invTaxRate}
-                    onChange={(e) => setInvTaxRate(Number(e.target.value))}
+                    onChange={(e) => setInvTaxRate(Math.max(0, Number(e.target.value)))}
                     className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-[#0284c7]"
                   />
                 </div>
@@ -869,8 +1090,9 @@ export default function GlobalActionModal({
                   <input
                     type="number"
                     min={0}
+                    step="0.01"
                     value={invDiscountValue}
-                    onChange={(e) => setInvDiscountValue(Number(e.target.value))}
+                    onChange={(e) => setInvDiscountValue(Math.max(0, Number(e.target.value)))}
                     className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-[#0284c7]"
                   />
                 </div>
@@ -886,6 +1108,71 @@ export default function GlobalActionModal({
                   </select>
                 </div>
               </div>
+
+              {hasPriceAdjustment && (
+                <div className="rounded-2xl border-2 border-amber-300/90 bg-amber-50/75 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-amber-900">
+                      {totals.discountAmount > 0 && totals.surchargeTotal > 0
+                        ? "بيانات اعتماد الخصم والزيادة (إجباري)"
+                        : totals.discountAmount > 0
+                        ? "بيانات اعتماد الخصم للمريض (إجباري)"
+                        : "بيانات اعتماد الزيادة على سعر الخدمة (إجباري)"}
+                    </span>
+                    <span className="text-[10px] font-bold text-amber-800 bg-amber-200/70 px-2 py-0.5 rounded-md">
+                      حقول إجبارية
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-amber-950 mb-1">
+                      {totals.discountAmount > 0 && totals.surchargeTotal > 0
+                        ? "سبب الخصم والزيادة *"
+                        : totals.discountAmount > 0
+                        ? "سبب الخصم *"
+                        : "سبب الزيادة *"}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={invAdjustmentReason}
+                      onChange={(e) => setInvAdjustmentReason(e.target.value)}
+                      placeholder={
+                        totals.discountAmount > 0 && totals.surchargeTotal > 0
+                          ? "اكتب سبب الخصم والزيادة بوضوح..."
+                          : totals.discountAmount > 0
+                          ? "مثال: خصم حالة إنسانية / خصم متابعة / خصم تعاقد..."
+                          : "مثال: إجراء إضافي / وقت ممتد / طلب خاص من المريض..."
+                      }
+                      className="w-full border border-amber-300 bg-white rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-[#0284c7]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-amber-950 mb-1">
+                      {totals.discountAmount > 0 && totals.surchargeTotal > 0
+                        ? "اسم المسؤول الذي اعتمد الخصم والزيادة *"
+                        : totals.discountAmount > 0
+                        ? "اسم المسؤول الذي اعتمد الخصم *"
+                        : "اسم المسؤول الذي اعتمد الزيادة *"}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      list="invoice-approver-suggestions"
+                      value={invAdjustmentApprovedBy}
+                      onChange={(e) => setInvAdjustmentApprovedBy(e.target.value)}
+                      placeholder="اكتب أو اختر اسم المدير / المسؤول المعتمد..."
+                      className="w-full border border-amber-300 bg-white rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-[#0284c7]"
+                    />
+                    <datalist id="invoice-approver-suggestions">
+                      {approverSuggestions.map((name) => (
+                        <option key={name} value={name} />
+                      ))}
+                    </datalist>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">التمريض *</label>
@@ -947,10 +1234,27 @@ export default function GlobalActionModal({
               </div>
 
               <div className="bg-[#f4f7f9] rounded-2xl p-4 space-y-1.5 text-xs">
-                <div className="flex justify-between text-slate-500 font-bold">
-                  <span>الإجمالي الفرعي</span>
-                  <span className="font-mono" dir="ltr">EGP {totals.subtotal.toFixed(2)}</span>
-                </div>
+                {totals.surchargeTotal > 0 ? (
+                  <>
+                    <div className="flex justify-between text-slate-500 font-bold">
+                      <span>سعر الخدمات المسجل</span>
+                      <span className="font-mono" dir="ltr">EGP {totals.baseSubtotal.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-[#0284c7] font-bold">
+                      <span>السعر الزائد عن الخدمة (+)</span>
+                      <span className="font-mono" dir="ltr">+ EGP {totals.surchargeTotal.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-slate-700 font-bold pt-1 border-t border-slate-200/70">
+                      <span>الإجمالي الفرعي</span>
+                      <span className="font-mono" dir="ltr">EGP {totals.subtotal.toFixed(2)}</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex justify-between text-slate-500 font-bold">
+                    <span>الإجمالي الفرعي</span>
+                    <span className="font-mono" dir="ltr">EGP {totals.subtotal.toFixed(2)}</span>
+                  </div>
+                )}
                 {totals.discountAmount > 0 && (
                   <div className="flex justify-between text-emerald-600 font-bold">
                     <span>الخصم</span>
@@ -965,6 +1269,21 @@ export default function GlobalActionModal({
                   <span>الإجمالي</span>
                   <span className="font-mono text-[#0284c7]" dir="ltr">EGP {totals.grandTotal.toFixed(2)}</span>
                 </div>
+                {totals.hasDoctorFormula && (
+                  <div className="pt-1.5 mt-1 border-t border-slate-200/80 flex items-center justify-between text-[11px] font-bold text-indigo-700">
+                    <span>
+                      نصيب الطبيب (حسب معادلة نسبته المسجلة)
+                      {totals.doctorExtraShare > 0 && (
+                        <span className="text-slate-500 font-semibold mr-1">
+                          — منها {totals.doctorExtraShare.toFixed(2)} من الزيادة
+                        </span>
+                      )}
+                    </span>
+                    <span className="font-mono" dir="ltr">
+                      EGP {totals.doctorShareTotal.toFixed(2)}
+                    </span>
+                  </div>
+                )}
               </div>
             </>
           )}

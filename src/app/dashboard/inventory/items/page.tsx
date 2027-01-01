@@ -416,11 +416,8 @@ export default function InventoryItemsPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
             <Package className="w-6 h-6 text-[#0284c7]" />
-            دليل أصناف المخزن والأرصدة
+            أصناف المخزن
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            إدارة المستلزمات الطبية والأدوية، حدود إعادة الطلب، وتواريخ الصلاحية مع تحديث فوري للأرصدة
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

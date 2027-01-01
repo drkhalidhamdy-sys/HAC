@@ -3,11 +3,16 @@
 import { useState } from "react";
 import { FilePlus2, Send } from "lucide-react";
 
+interface EmployeeRequestItem {
+  id: string;
+  type: string;
+  details: string;
+  date: string;
+  status: string;
+}
+
 export default function MyRequestsPage() {
-  const [requests, setRequests] = useState([
-    { id: "1", type: "طلب سلفة مالية", details: "سلفة بقيمة 1000 ج.م تخصم من الراتب", date: "2026-11-28", status: "قيد المراجعة" },
-    { id: "2", type: "طلب إجازة اعتيادية", details: "يوم الخميس القادم", date: "2026-11-20", status: "معتمد" },
-  ]);
+  const [requests, setRequests] = useState<EmployeeRequestItem[]>([]);
   const [type, setType] = useState("طلب إجازة اعتيادية");
   const [details, setDetails] = useState("");
 
@@ -40,23 +45,29 @@ export default function MyRequestsPage() {
             <label className="block text-xs font-bold text-slate-700 mb-1">تفاصيل الطلب والسبب *</label>
             <input value={details} onChange={(e) => setDetails(e.target.value)} placeholder="اكتب التاريخ أو المبلغ المطلوب والسبب..." className="w-full border rounded-xl px-3 py-2 text-xs bg-white" required />
           </div>
-          <button type="submit" className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 h-[36px]">
+          <button type="submit" className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 h-[36px] cursor-pointer">
             <Send className="w-3.5 h-3.5" /> إرسال الطلب
           </button>
         </form>
 
-        <div className="divide-y border rounded-xl">
-          {requests.map((r) => (
-            <div key={r.id} className="p-4 flex justify-between items-center text-xs">
-              <div>
-                <div className="font-bold text-slate-800 text-sm">{r.type}</div>
-                <div className="text-slate-500 mt-0.5">{r.details} • ({r.date})</div>
-              </div>
-              <span className={r.status === "معتمد" ? "px-3 py-1 rounded-full font-bold bg-emerald-50 text-emerald-700" : "px-3 py-1 rounded-full font-bold bg-amber-50 text-amber-800"}>
-                {r.status}
-              </span>
+        <div className="divide-y border border-slate-200 rounded-xl">
+          {requests.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">
+              لا توجد طلبات مرسلة حالياً.
             </div>
-          ))}
+          ) : (
+            requests.map((r) => (
+              <div key={r.id} className="p-4 flex justify-between items-center text-xs">
+                <div>
+                  <div className="font-bold text-slate-800 text-sm">{r.type}</div>
+                  <div className="text-slate-500 mt-0.5">{r.details} • ({r.date})</div>
+                </div>
+                <span className={r.status === "معتمد" ? "px-3 py-1 rounded-full font-bold bg-emerald-50 text-emerald-700" : "px-3 py-1 rounded-full font-bold bg-amber-50 text-amber-800"}>
+                  {r.status}
+                </span>
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>

@@ -50,7 +50,7 @@ export interface InvoiceTrackingItem {
     quantity?: number;
     unitPrice?: number;
     totalPrice?: number;
-    service?: { name?: string } | null;
+    service?: { name?: string; price?: number } | null;
   }>;
   payments?: Array<{
     id: string;
@@ -549,6 +549,17 @@ export default function InvoiceTrackingModal({
                   </div>
                 )}
               </div>
+
+              {invoice.notes && (
+                <div className="bg-amber-50/70 border border-amber-200/80 rounded-xl p-3.5 space-y-1 text-xs">
+                  <div className="text-[11px] font-bold text-amber-900">
+                    تفاصيل الاعتماد والملاحظات
+                  </div>
+                  <div className="text-slate-700 leading-relaxed whitespace-pre-wrap">
+                    {invoice.notes}
+                  </div>
+                </div>
+              )}
 
               {/* 3 Action Buttons Row */}
               <div className="flex flex-wrap items-center gap-2 pt-1">

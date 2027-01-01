@@ -39,6 +39,7 @@ import {
   type TransferKind,
 } from "@/lib/safes";
 import { formatCompactTreasuryNote } from "@/lib/inventory-types";
+import SafeBatchExpenseModal from "@/components/SafeBatchExpenseModal";
 
 interface SafeRecord {
   id: string;
@@ -1544,98 +1545,29 @@ export default function SafeDetailClient({
         </div>
       )}
 
-      {/* Expense Modal */}
+      {/* Batch Expenses Modal */}
       {modal === "EXPENSE" && (
-        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-black text-slate-900">تسجيل مصروف من الخزنة</h2>
-                <p className="text-xs text-slate-500">{safe.name}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModal(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleExpenseSubmit} className="p-6 space-y-4">
-              {modalError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
-                  {modalError}
-                </div>
-              )}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">بند المصروف *</label>
-                <select
-                  value={expCategoryId}
-                  onChange={(e) => setExpCategoryId(e.target.value)}
-                  className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs bg-white focus:outline-none focus:border-[#0284c7]"
-                >
-                  {parentCategories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">المبلغ (EGP) *</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    value={expAmount}
-                    onChange={(e) => setExpAmount(e.target.value)}
-                    dir="ltr"
-                    placeholder="0.00"
-                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold focus:outline-none focus:border-[#0284c7]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">التاريخ</label>
-                  <input
-                    type="date"
-                    value={expDate}
-                    onChange={(e) => setExpDate(e.target.value)}
-                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#0284c7]"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">البيان *</label>
-                <textarea
-                  rows={2}
-                  required
-                  value={expDescription}
-                  onChange={(e) => setExpDescription(e.target.value)}
-                  placeholder="اكتب وصف المصروف..."
-                  className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#0284c7]"
-                />
-              </div>
-              <div className="pt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setModal(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="bg-[#0284c7] hover:bg-[#0369a1] text-white px-5 py-2 rounded-xl text-xs font-black cursor-pointer"
-                >
-                  {submitting ? "جاري التسجيل..." : "تسجيل المصروف"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <SafeBatchExpenseModal
+          safe={safe}
+          categories={expenseCategories}
+          onClose={() => setModal(null)}
+          onSuccess={({ count, totalAmount }) => {
+            setSafe((prev) => ({
+              ...prev,
+              currentBalance:
+                Math.round((Number(prev.currentBalance) - totalAmount) * 100) /
+                100,
+            }));
+            setModal(null);
+            router.refresh();
+            showFeedback(
+              "success",
+              count > 1
+                ? `تم تسجيل ${count} مصروفات بإجمالي ${formatEGP(totalAmount)} من «${safe.name}» بنجاح`
+                : `تم صرف ${formatEGP(totalAmount)} وتسجيل سند المصروف بنجاح`
+            );
+          }}
+        />
       )}
 
       {/* Transfer Modal */}

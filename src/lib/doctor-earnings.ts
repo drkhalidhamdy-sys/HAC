@@ -91,6 +91,7 @@ export async function lockDoctorInvoiceEarnings(
         unitPrice: invoiceItems.unitPrice,
         totalPrice: invoiceItems.totalPrice,
         serviceName: services.name,
+        serviceBasePrice: services.price,
       })
       .from(invoiceItems)
       .leftJoin(services, eq(invoiceItems.serviceId, services.id))
@@ -130,7 +131,15 @@ export async function lockDoctorInvoiceEarnings(
   if (itemRows.length > 0) {
     for (const item of itemRows) {
       const qty = Math.max(1, Number(item.quantity ?? 1));
-      const lineNet = round2(Math.max(0, Number(item.totalPrice ?? 0)) * netRatio);
+      const itemTotalPrice = Math.max(0, Number(item.totalPrice ?? 0));
+      const registeredUnitPrice = Math.max(0, Number(item.serviceBasePrice ?? 0));
+      const registeredLineTotal = round2(registeredUnitPrice * qty);
+      const itemExtraGross =
+        registeredUnitPrice > 0
+          ? round2(Math.max(0, itemTotalPrice - registeredLineTotal))
+          : 0;
+
+      const lineNet = round2(itemTotalPrice * netRatio);
       const unitSupplyCost = unitSupplyCostMap.get(item.serviceId) || 0;
       const lineSupplyCost = round2(Math.min(lineNet, unitSupplyCost * qty));
 
@@ -153,6 +162,8 @@ export async function lockDoctorInvoiceEarnings(
 
       const rate = rateByServiceId.get(item.serviceId);
       const label = item.serviceName || 'خدمة طبية';
+      const extraTag =
+        itemExtraGross > 0 ? ` (متضمن زيادة ${itemExtraGross.toFixed(2)})` : '';
       const supplyTag =
         suppliesConfig.enabled &&
         suppliesConfig.allocationMode === 'DEDUCT_BEFORE_COMMISSION' &&
@@ -166,20 +177,38 @@ export async function lockDoctorInvoiceEarnings(
           const share = round2((commissionBase * val) / 100);
           doctorShare = round2(doctorShare + share);
           if (share > 0) {
-            detailParts.push(`${label}${supplyTag}: ${val}% = ${share.toFixed(2)}`);
+            detailParts.push(
+              `${label}${extraTag}${supplyTag}: ${val}% = ${share.toFixed(2)}`
+            );
           }
         } else {
-          const share = round2(val * qty);
+          const baseShare = round2(val * qty);
+          const extraNet = round2(itemExtraGross * netRatio);
+          const impliedExtraRatio =
+            registeredUnitPrice > 0
+              ? Math.min(1, val / registeredUnitPrice)
+              : fallbackPct / 100;
+          const extraShare =
+            extraNet > 0 && impliedExtraRatio > 0
+              ? round2(extraNet * impliedExtraRatio)
+              : 0;
+          const share = round2(baseShare + extraShare);
           doctorShare = round2(doctorShare + share);
           if (share > 0) {
-            detailParts.push(`${label}: ثابت ${val}×${qty} = ${share.toFixed(2)}`);
+            detailParts.push(
+              extraShare > 0
+                ? `${label}: ثابت ${val}×${qty} + زيادة ${extraShare.toFixed(2)} = ${share.toFixed(2)}`
+                : `${label}: ثابت ${val}×${qty} = ${share.toFixed(2)}`
+            );
           }
         }
       } else if (fallbackPct > 0 && commissionBase > 0) {
         const share = round2((commissionBase * fallbackPct) / 100);
         doctorShare = round2(doctorShare + share);
         if (share > 0) {
-          detailParts.push(`${label}${supplyTag}: ${fallbackPct}% = ${share.toFixed(2)}`);
+          detailParts.push(
+            `${label}${extraTag}${supplyTag}: ${fallbackPct}% = ${share.toFixed(2)}`
+          );
         }
       }
     }

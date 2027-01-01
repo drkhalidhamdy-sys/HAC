@@ -113,20 +113,106 @@ export async function POST(req: Request) {
       patientId = createdPatient.id;
     }
 
-    const items = Array.isArray(body.items) ? body.items : [];
-    const subtotal = Number(
-      body.subtotal ??
-        items.reduce((sum: number, i: any) => sum + Number(i.price || 0) * Number(i.qty || 1), 0)
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    const round2 = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
+
+    // Resolve authoritative registered prices from DB so extra surcharges are validated cleanly
+    const resolvedItems: Array<{
+      id: string;
+      serviceId: string | null;
+      name: string;
+      qty: number;
+      basePrice: number;
+      extraPrice: number;
+      unitPrice: number;
+      totalPrice: number;
+    }> = [];
+
+    for (const item of rawItems) {
+      const qty = Math.max(1, Math.floor(Number(item?.qty || 1)));
+      let dbService: { id: string; name: string; price: number } | undefined;
+      if (item?.id) {
+        const [found] = await db
+          .select({ id: services.id, name: services.name, price: services.price })
+          .from(services)
+          .where(eq(services.id, String(item.id)))
+          .limit(1);
+        dbService = found;
+      }
+
+      const basePrice = round2(
+        Math.max(
+          0,
+          dbService
+            ? Number(dbService.price ?? 0)
+            : Number(item?.basePrice ?? item?.price ?? 0)
+        )
+      );
+      const rawExtra =
+        item?.extraPrice !== undefined && item?.extraPrice !== null && item?.extraPrice !== ''
+          ? Number(item.extraPrice)
+          : Number(item?.price ?? basePrice) - basePrice;
+      const extraPrice =
+        Number.isFinite(rawExtra) && rawExtra > 0 ? round2(rawExtra) : 0;
+      const unitPrice = round2(basePrice + extraPrice);
+
+      resolvedItems.push({
+        id: String(item?.id || ''),
+        serviceId: dbService?.id ?? null,
+        name: String(dbService?.name || item?.name || 'خدمة'),
+        qty,
+        basePrice,
+        extraPrice,
+        unitPrice,
+        totalPrice: round2(unitPrice * qty),
+      });
+    }
+
+    const totalSurcharge = round2(
+      resolvedItems.reduce((sum, i) => sum + i.extraPrice * i.qty, 0)
     );
-    const discount = Math.max(0, Number(body.discount || 0));
-    const tax = Math.max(0, Number(body.tax || 0));
-    const totalAmount = Math.max(0, Number(body.totalAmount ?? body.amount ?? subtotal - discount + tax));
-    const paidAmount = Math.max(
-      0,
-      Number(body.paidAmount !== undefined ? body.paidAmount : body.status === 'PAID' ? totalAmount : 0)
+    const subtotal =
+      resolvedItems.length > 0
+        ? round2(resolvedItems.reduce((sum, i) => sum + i.totalPrice, 0))
+        : round2(Math.max(0, Number(body.subtotal ?? 0)));
+    const discount = round2(Math.max(0, Number(body.discount || 0)));
+    const tax = round2(Math.max(0, Number(body.tax || 0)));
+    const totalAmount = round2(
+      Math.max(
+        0,
+        resolvedItems.length > 0
+          ? subtotal - discount + tax
+          : Number(body.totalAmount ?? body.amount ?? subtotal - discount + tax)
+      )
+    );
+    const paidAmount = round2(
+      Math.max(
+        0,
+        Number(body.paidAmount !== undefined ? body.paidAmount : body.status === 'PAID' ? totalAmount : 0)
+      )
     );
     const status =
       body.status || (paidAmount >= totalAmount ? 'PAID' : paidAmount > 0 ? 'PARTIAL' : 'NEW');
+
+    const hasDiscount = discount > 0;
+    const hasSurcharge = totalSurcharge > 0;
+    const adjustmentReason = String(body.adjustmentReason || '').trim().slice(0, 400);
+    const adjustmentApprovedBy = String(body.adjustmentApprovedBy || '').trim().slice(0, 160);
+
+    if (hasDiscount || hasSurcharge) {
+      if (!adjustmentReason) {
+        return NextResponse.json(
+          { error: 'يرجى توضيح سبب الخصم أو الزيادة (حقل إجباري)' },
+          { status: 400 }
+        );
+      }
+      if (!adjustmentApprovedBy) {
+        return NextResponse.json(
+          { error: 'يرجى إدخال اسم المسؤول الذي اعتمد الخصم أو الزيادة (حقل إجباري)' },
+          { status: 400 }
+        );
+      }
+    }
 
     let specialtyId: string | null = null;
     if (body.specialty) {
@@ -138,12 +224,26 @@ export async function POST(req: Request) {
       if (spec) specialtyId = spec.id;
     }
 
-    const itemsSummary = items
-      .map((i: any) => `${i.name} (${Number(i.qty || 1)}×${Number(i.price || 0)})`)
+    const itemsSummary = resolvedItems
+      .map((i) =>
+        i.extraPrice > 0
+          ? `${i.name} (${i.qty}×${i.unitPrice} [أساسي ${i.basePrice} + زيادة ${i.extraPrice}])`
+          : `${i.name} (${i.qty}×${i.unitPrice})`
+      )
       .join(' | ');
+    const adjustmentLabel =
+      hasDiscount && hasSurcharge
+        ? 'سبب الخصم والزيادة'
+        : hasDiscount
+        ? 'سبب الخصم'
+        : 'سبب الزيادة';
     const notesParts = [
       body.nurseName ? `التمريض: ${body.nurseName}` : '',
       itemsSummary,
+      hasSurcharge ? `زيادة سعر عن الخدمة: +${totalSurcharge.toFixed(2)} EGP` : '',
+      hasDiscount ? `خصم: ${discount.toFixed(2)} EGP` : '',
+      hasDiscount || hasSurcharge ? `${adjustmentLabel}: ${adjustmentReason}` : '',
+      hasDiscount || hasSurcharge ? `المسؤول المعتمد: ${adjustmentApprovedBy}` : '',
       body.notes ? String(body.notes) : '',
     ].filter(Boolean);
 
@@ -207,24 +307,15 @@ export async function POST(req: Request) {
         })
         .returning();
 
-      for (const item of items) {
-        if (!item?.id) continue;
-        const [dbService] = await tx
-          .select()
-          .from(services)
-          .where(eq(services.id, String(item.id)))
-          .limit(1);
-        if (dbService) {
-          const qty = Math.max(1, Number(item.qty || 1));
-          const unitPrice = Number(item.price ?? dbService.price ?? 0);
-          await tx.insert(invoiceItems).values({
-            invoiceId: inv.id,
-            serviceId: dbService.id,
-            quantity: qty,
-            unitPrice,
-            totalPrice: qty * unitPrice,
-          });
-        }
+      for (const item of resolvedItems) {
+        if (!item.serviceId) continue;
+        await tx.insert(invoiceItems).values({
+          invoiceId: inv.id,
+          serviceId: item.serviceId,
+          quantity: item.qty,
+          unitPrice: item.unitPrice,
+          totalPrice: item.totalPrice,
+        });
       }
 
       if (paidAmount > 0) {
@@ -296,6 +387,25 @@ export async function POST(req: Request) {
       createdAt: createdInvoice.createdAt,
       createdById: auth.dbUser.id,
     });
+
+    if (hasDiscount || hasSurcharge) {
+      await logAudit({
+        userId: auth.dbUser.id,
+        action: 'INVOICE_PRICE_ADJUSTMENT',
+        entity: 'invoices',
+        entityId: createdInvoice.id,
+        newData: {
+          invoiceNumber: createdInvoice.invoiceNumber,
+          patientId,
+          discount,
+          surcharge: totalSurcharge,
+          subtotal,
+          totalAmount,
+          adjustmentReason,
+          adjustmentApprovedBy,
+        },
+      });
+    }
 
     if (invoiceLockCheck.isBackdated) {
       await logAudit({
