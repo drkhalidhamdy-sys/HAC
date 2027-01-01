@@ -96,6 +96,13 @@ export async function POST(req: Request) {
     let patientId = body.patientId ? String(body.patientId) : '';
     const patientName = String(body.patientName || '').trim();
 
+    let patientRecord: {
+      id: string;
+      fullName: string;
+      fileNumber: string;
+      phone: string;
+    } | null = null;
+
     if (!patientId) {
       if (!patientName) {
         return NextResponse.json({ error: 'يرجى اختيار أو كتابة اسم المريض' }, { status: 400 });
@@ -111,6 +118,24 @@ export async function POST(req: Request) {
         })
         .returning();
       patientId = createdPatient.id;
+      patientRecord = {
+        id: createdPatient.id,
+        fullName: createdPatient.fullName,
+        fileNumber: createdPatient.fileNumber,
+        phone: createdPatient.phone,
+      };
+    } else {
+      const [foundPatient] = await db
+        .select({
+          id: patients.id,
+          fullName: patients.fullName,
+          fileNumber: patients.fileNumber,
+          phone: patients.phone,
+        })
+        .from(patients)
+        .where(eq(patients.id, patientId))
+        .limit(1);
+      if (foundPatient) patientRecord = foundPatient;
     }
 
     const rawItems = Array.isArray(body.items) ? body.items : [];
@@ -283,6 +308,10 @@ export async function POST(req: Request) {
       );
     }
 
+    let createdReceiptNumber: string | null = null;
+    let createdSafeName: string | null = null;
+    let createdPaymentMethodName: string | null = null;
+
     const createdInvoice = await db.transaction(async (tx) => {
       const invoiceNumber = await generateNextInvoiceNumber(tx);
 
@@ -342,6 +371,9 @@ export async function POST(req: Request) {
           }
 
           const receiptNumber = await generateNextReceiptNumber(tx);
+          createdReceiptNumber = receiptNumber;
+          createdSafeName = targetSafe.name;
+          createdPaymentMethodName = method.name;
 
           await tx.insert(payments).values({
             receiptNumber,
@@ -440,7 +472,15 @@ export async function POST(req: Request) {
     revalidatePath('/dashboard/safes');
     revalidatePath('/dashboard/specialties/supplies');
 
-    return NextResponse.json({ success: true, invoice: createdInvoice });
+    return NextResponse.json({
+      success: true,
+      invoice: createdInvoice,
+      receiptNumber: createdReceiptNumber,
+      safeName: createdSafeName,
+      paymentMethodName: createdPaymentMethodName,
+      patient: patientRecord,
+      items: resolvedItems,
+    });
   } catch (error: any) {
     console.error('Invoices POST error:', error);
     return NextResponse.json(

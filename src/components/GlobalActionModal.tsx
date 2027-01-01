@@ -18,6 +18,9 @@ import PatientFormFields, {
   type PatientFormValues,
 } from "@/components/PatientFormFields";
 import { filterAndRankByName } from "@/lib/name-search";
+import InvoiceReceiptPrintModal, {
+  type IssuedInvoiceReceiptData,
+} from "@/components/InvoiceReceiptPrintModal";
 
 export type { ModalActionType };
 
@@ -35,6 +38,7 @@ export default function GlobalActionModal({
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [issuedReceipt, setIssuedReceipt] = useState<IssuedInvoiceReceiptData | null>(null);
 
   // بيانات القوائم المرجعية
   const [departments, setDepartments] = useState<any[]>([]);
@@ -545,7 +549,14 @@ export default function GlobalActionModal({
 
   const hasPriceAdjustment = totals.discountAmount > 0 || totals.surchargeTotal > 0;
 
-  if (!actionType) return null;
+  if (!actionType) {
+    return issuedReceipt ? (
+      <InvoiceReceiptPrintModal
+        receipt={issuedReceipt}
+        onClose={() => setIssuedReceipt(null)}
+      />
+    ) : null;
+  }
 
   const handleAddServiceItem = (serviceId: string) => {
     if (!serviceId) return;
@@ -805,6 +816,73 @@ export default function GlobalActionModal({
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.error || errData.message || "تعذر حفظ البيانات، تأكد من الحقول المطلوبة");
+      }
+
+      const responseData = await res.json().catch(() => ({}));
+
+      if (actionType === "invoice") {
+        const createdInv = responseData?.invoice;
+        const selectedDoc = doctorsList.find(
+          (d: any) => String(d.id) === String(invDoctorId)
+        );
+        const selectedSafe = safesList.find(
+          (s: any) => String(s.id) === String(invSafeId)
+        );
+        const selectedPatientObj = patientsList.find(
+          (p: any) => String(p.id) === String(selectedPatientId)
+        );
+        const receiptItems =
+          Array.isArray(responseData?.items) && responseData.items.length > 0
+            ? responseData.items.map((it: any, idx: number) => ({
+                id: String(it.id || idx),
+                name: String(it.name || "خدمة"),
+                qty: Number(it.qty || 1),
+                unitPrice: Number(it.unitPrice ?? it.price ?? 0),
+                totalPrice: Number(
+                  it.totalPrice ?? Number(it.unitPrice ?? it.price ?? 0) * Number(it.qty || 1)
+                ),
+              }))
+            : invItems.map((it) => ({
+                id: String(it.id),
+                name: it.name,
+                qty: it.qty,
+                unitPrice: it.price,
+                totalPrice: Math.round(it.price * it.qty * 100) / 100,
+              }));
+
+        const paidNum =
+          createdInv?.paidAmount !== undefined
+            ? Number(createdInv.paidAmount)
+            : Number(payload?.paidAmount ?? 0);
+
+        setIssuedReceipt({
+          invoiceId: String(createdInv?.id || ""),
+          invoiceNumber: String(createdInv?.invoiceNumber || createdInv?.id || "—"),
+          receiptNumber: responseData?.receiptNumber || null,
+          issuedAt: createdInv?.invoiceDate || createdInv?.createdAt || new Date().toISOString(),
+          status: String(createdInv?.status || payload?.status || "NEW"),
+          patientName:
+            responseData?.patient?.fullName ||
+            selectedPatientObj?.fullName ||
+            selectedPatientObj?.name ||
+            patientSearch.trim(),
+          patientFileNumber:
+            responseData?.patient?.fileNumber || selectedPatientObj?.fileNumber || null,
+          patientPhone:
+            responseData?.patient?.phone || selectedPatientObj?.phone || null,
+          doctorName: selectedDoc?.name || selectedDoc?.fullName || "",
+          specialty: invSpecialty || selectedDoc?.specialty?.name || selectedDoc?.specialty || null,
+          nurseName: invNurse.trim() || null,
+          safeName: responseData?.safeName || (paidNum > 0 ? selectedSafe?.name || null : null),
+          paymentMethodName: responseData?.paymentMethodName || null,
+          items: receiptItems,
+          subtotal: Number(createdInv?.subtotal ?? totals.subtotal),
+          discount: Number(createdInv?.discount ?? totals.discountAmount),
+          tax: Number(createdInv?.tax ?? totals.taxAmount),
+          totalAmount: Number(createdInv?.totalAmount ?? totals.grandTotal),
+          paidAmount: paidNum,
+          notes: invNotes.trim() || null,
+        });
       }
 
       resetFormState();
