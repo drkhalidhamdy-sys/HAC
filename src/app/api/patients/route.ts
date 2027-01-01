@@ -8,6 +8,10 @@ import { resolveEffectivePermissions } from '@/lib/permissions';
 import { logAudit } from '@/lib/security';
 import { generateNextPatientFileNumber } from '@/lib/numbering';
 import { normalizeLeadSourceForStorage } from '@/lib/crm';
+import {
+  normalizePatientNameForMatch,
+  normalizePatientPhoneForImport,
+} from '@/lib/data-management';
 
 export async function GET(req: Request) {
   const auth = await requireApiAuth(req);
@@ -33,27 +37,36 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json();
-    const fullName = String(body.fullName || body.name || '').trim();
-    const phone = String(body.phone || '').trim();
+    const fullName = String(body.fullName || body.name || '').replace(/\s+/g, ' ').trim();
+    const rawPhone = String(body.phone || '').trim();
 
     if (!fullName) {
       return NextResponse.json({ error: 'يرجى إدخال اسم المريض بالكامل' }, { status: 400 });
     }
-    if (!phone) {
+    if (!rawPhone) {
       return NextResponse.json({ error: 'يرجى إدخال رقم هاتف المريض' }, { status: 400 });
     }
 
-    const [existingByPhone] = await db
-      .select()
-      .from(patients)
-      .where(eq(patients.phone, phone))
-      .limit(1);
+    const phoneInfo = normalizePatientPhoneForImport(rawPhone);
+    const phone = phoneInfo.stored;
 
-    if (existingByPhone) {
-      return NextResponse.json(
-        { error: 'يوجد مريض مسجل بالفعل بنفس رقم الهاتف' },
-        { status: 400 }
+    if (!phoneInfo.isPlaceholder) {
+      const samePhonePatients = await db
+        .select({ id: patients.id, fullName: patients.fullName })
+        .from(patients)
+        .where(eq(patients.phone, phone));
+
+      const normNewName = normalizePatientNameForMatch(fullName);
+      const exactDuplicate = samePhonePatients.find(
+        (p) => normalizePatientNameForMatch(p.fullName) === normNewName
       );
+
+      if (exactDuplicate) {
+        return NextResponse.json(
+          { error: 'يوجد مريض مسجل بالفعل بنفس الاسم ورقم الهاتف' },
+          { status: 400 }
+        );
+      }
     }
 
     const fileNumber = await generateNextPatientFileNumber(db);
@@ -168,17 +181,26 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: 'ملف المريض غير موجود بالنظام' }, { status: 404 });
     }
 
-    const [phoneConflict] = await db
-      .select({ id: patients.id })
-      .from(patients)
-      .where(and(eq(patients.phone, phone), ne(patients.id, id)))
-      .limit(1);
+    const phoneInfo = normalizePatientPhoneForImport(phone);
+    const normalizedPhone = phoneInfo.stored;
 
-    if (phoneConflict) {
-      return NextResponse.json(
-        { error: 'يوجد مريض آخر مسجل بالفعل بنفس رقم الهاتف' },
-        { status: 400 }
+    if (!phoneInfo.isPlaceholder) {
+      const samePhoneOthers = await db
+        .select({ id: patients.id, fullName: patients.fullName })
+        .from(patients)
+        .where(and(eq(patients.phone, normalizedPhone), ne(patients.id, id)));
+
+      const normName = normalizePatientNameForMatch(fullName);
+      const exactDuplicate = samePhoneOthers.find(
+        (p) => normalizePatientNameForMatch(p.fullName) === normName
       );
+
+      if (exactDuplicate) {
+        return NextResponse.json(
+          { error: 'يوجد مريض آخر مسجل بالفعل بنفس الاسم ورقم الهاتف' },
+          { status: 400 }
+        );
+      }
     }
 
     const rawGender = String(body?.gender ?? existing.gender ?? 'MALE').trim().toUpperCase();
@@ -232,7 +254,7 @@ export async function PATCH(req: Request) {
       .update(patients)
       .set({
         fullName,
-        phone,
+        phone: normalizedPhone,
         gender,
         birthDate,
         nationalId,

@@ -6,6 +6,7 @@ import {
   createInvoiceNumberAllocator,
   createPatientFileNumberAllocator,
 } from '@/lib/numbering';
+import { normalizeLeadSourceForStorage } from '@/lib/crm';
 import {
   appointments,
   auditLogs,
@@ -55,6 +56,9 @@ import {
   detectExternalModuleKey,
   normalizeArabicHeaderKey,
   normalizeExternalJsonRows,
+  normalizePatientGender,
+  normalizePatientNameForMatch,
+  normalizePatientPhoneForImport,
   sanitizeBackupPolicy,
   type BackupPolicyConfig,
   type BackupValidationPayload,
@@ -979,9 +983,24 @@ const MODULE_HEADER_ALIASES: Record<
     nationalId: ['الرقم القومي', 'رقم الهوية', 'الهوية', 'national_id', 'id_number'],
     address: ['العنوان', 'address'],
     allergies: ['الحساسية', 'allergies'],
-    chronicDiseases: ['الأمراض المزمنة', 'chronic_diseases'],
-    leadSource: ['مصدر المريض', 'المصدر', 'lead_source', 'source'],
+    chronicDiseases: [
+      'الأمراض المزمنة',
+      'التاريخ المرضي',
+      'التاريخ الطبي',
+      'chronic_diseases',
+      'medical_history',
+    ],
+    leadSource: [
+      'مصدر المريض',
+      'مصدر المعرفة',
+      'المصدر',
+      'كيف عرفتنا',
+      'lead_source',
+      'referral_source',
+      'source',
+    ],
     loyaltyPoints: ['نقاط الولاء', 'النقاط', 'loyalty_points', 'points'],
+    createdAt: ['تاريخ التسجيل', 'تاريخ الإضافة', 'created_at', 'registered_at'],
   },
   specialties: {
     name: ['الاسم', 'اسم التخصص', 'التخصص', 'name', 'specialty_name'],
@@ -1605,110 +1624,224 @@ export async function runModuleImport(params: {
 
   if (params.moduleKey === 'patients') {
     const existing = await db.select().from(patients);
-    const byPhone = new Map(existing.map((p) => [p.phone.trim(), p]));
     const byFile = new Map(existing.map((p) => [p.fileNumber.trim().toLowerCase(), p]));
-    const seenPhones = new Set<string>();
+    const byNamePhone = new Map<string, (typeof existing)[number]>();
+    for (const p of existing) {
+      const pPhone = normalizePatientPhoneForImport(p.phone);
+      const pName = normalizePatientNameForMatch(p.fullName);
+      if (pName && pPhone.matchKey) {
+        byNamePhone.set(`${pName}::${pPhone.matchKey}`, p);
+      }
+    }
+
+    type PendingPatientInsert = {
+      fileNumber: string;
+      fullName: string;
+      phone: string;
+      gender: string | null;
+      birthDate: Date | null;
+      nationalId: string | null;
+      address: string | null;
+      allergies: string | null;
+      chronicDiseases: string | null;
+      leadSource: string | null;
+      loyaltyPoints: number;
+      createdAt?: Date;
+    };
+
+    const pendingInserts: PendingPatientInsert[] = [];
+    const pendingDbUpdates = new Map<
+      string,
+      {
+        fullName: string;
+        phone: string;
+        gender: string | null;
+        birthDate: Date | null;
+        nationalId: string | null;
+        address: string | null;
+        allergies: string | null;
+        chronicDiseases: string | null;
+        leadSource: string | null;
+        loyaltyPoints: number;
+      }
+    >();
+    const queuedByFile = new Map<string, number>();
+    const queuedByNamePhone = new Map<string, number>();
     const allocatePatientFile = await createPatientFileNumberAllocator(db);
+
+    const allocateUniqueFileNumber = (): string => {
+      let candidate = allocatePatientFile();
+      while (
+        byFile.has(candidate.toLowerCase()) ||
+        queuedByFile.has(candidate.toLowerCase())
+      ) {
+        candidate = allocatePatientFile();
+      }
+      return candidate;
+    };
 
     for (let i = 0; i < normalizedRows.length; i++) {
       const row = normalizedRows[i];
       const rowNumber = i + 2;
-      const fullName = row.fullName || '';
-      const phone = row.phone || '';
-      const fileNumber = row.fileNumber || allocatePatientFile();
+      const fullName = (row.fullName || '').replace(/\s+/g, ' ').trim();
+      const phoneInfo = normalizePatientPhoneForImport(row.phone);
+      const phone = phoneInfo.stored;
+      const rawFileNumber = (row.fileNumber || '').trim();
 
-      if (!fullName || !phone) {
+      if (!fullName) {
         errorCount += 1;
         previewRows.push({
           rowNumber,
           status: 'ERROR',
-          message: 'الاسم الكامل ورقم الهاتف حقول إجبارية',
-          preview: { fullName, phone, fileNumber },
+          message: 'الاسم الكامل حقل إجباري',
+          preview: { fullName, phone, fileNumber: rawFileNumber },
         });
         continue;
       }
 
-      if (seenPhones.has(phone)) {
-        errorCount += 1;
-        previewRows.push({
-          rowNumber,
-          status: 'ERROR',
-          message: `رقم الهاتف (${phone}) مكرر داخل ملف الاستيراد نفسه`,
-          preview: { fullName, phone, fileNumber },
-        });
-        continue;
-      }
-      seenPhones.add(phone);
+      const normName = normalizePatientNameForMatch(fullName);
+      const fileKey = rawFileNumber ? rawFileNumber.toLowerCase() : '';
+      const namePhoneKey =
+        normName && phoneInfo.matchKey ? `${normName}::${phoneInfo.matchKey}` : null;
 
-      const match =
-        byPhone.get(phone) || byFile.get(fileNumber.toLowerCase()) || null;
+      const parsedGender = normalizePatientGender(row.gender);
+      const parsedBirthDate = parseOptionalDate(row.birthDate);
+      const parsedCreatedAt = parseOptionalDate(row.createdAt);
+      const parsedLeadSource = row.leadSource
+        ? normalizeLeadSourceForStorage(row.leadSource)
+        : null;
 
-      if (match) {
+      const dbMatch =
+        (fileKey ? byFile.get(fileKey) : undefined) ||
+        (namePhoneKey ? byNamePhone.get(namePhoneKey) : undefined) ||
+        null;
+
+      const queuedIdx =
+        !dbMatch
+          ? (fileKey ? queuedByFile.get(fileKey) : undefined) ??
+            (namePhoneKey ? queuedByNamePhone.get(namePhoneKey) : undefined)
+          : undefined;
+
+      if (dbMatch) {
         duplicateCount += 1;
         if (params.duplicatePolicy === 'SKIP') {
           skippedCount += 1;
           previewRows.push({
             rowNumber,
             status: 'DUPLICATE_SKIP',
-            message: `موجود مسبقاً (${match.fullName}) — سيتم التخطي`,
-            preview: { fullName, phone, fileNumber: match.fileNumber },
+            message: `موجود مسبقاً (${dbMatch.fullName} · ${dbMatch.fileNumber}) — سيتم التخطي`,
+            preview: { fullName, phone, fileNumber: dbMatch.fileNumber },
           });
           continue;
         }
-        if (!params.dryRun) {
-          await db
-            .update(patients)
-            .set({
-              fullName,
-              gender: row.gender || match.gender,
-              birthDate: parseOptionalDate(row.birthDate) ?? match.birthDate,
-              nationalId: row.nationalId || match.nationalId,
-              address: row.address || match.address,
-              allergies: row.allergies || match.allergies,
-              chronicDiseases: row.chronicDiseases || match.chronicDiseases,
-              leadSource: row.leadSource || match.leadSource,
-              loyaltyPoints: row.loyaltyPoints
-                ? Math.max(0, Math.round(parseNum(row.loyaltyPoints, match.loyaltyPoints)))
-                : match.loyaltyPoints,
-            })
-            .where(eq(patients.id, match.id));
-          updatedCount += 1;
-        }
+
+        const merged = {
+          fullName,
+          phone: phoneInfo.isPlaceholder ? dbMatch.phone : phone,
+          gender: parsedGender || dbMatch.gender,
+          birthDate: parsedBirthDate ?? dbMatch.birthDate,
+          nationalId: row.nationalId || dbMatch.nationalId,
+          address: row.address || dbMatch.address,
+          allergies: row.allergies || dbMatch.allergies,
+          chronicDiseases: row.chronicDiseases || dbMatch.chronicDiseases,
+          leadSource: parsedLeadSource || dbMatch.leadSource,
+          loyaltyPoints: row.loyaltyPoints
+            ? Math.max(0, Math.round(parseNum(row.loyaltyPoints, dbMatch.loyaltyPoints)))
+            : dbMatch.loyaltyPoints,
+        };
+        Object.assign(dbMatch, merged);
+        pendingDbUpdates.set(dbMatch.id, merged);
+
         previewRows.push({
           rowNumber,
           status: 'DUPLICATE_UPDATE',
-          message: `موجود مسبقاً (${match.fullName}) — سيتم تحديث بياناته`,
-          preview: { fullName, phone, fileNumber: match.fileNumber },
+          message: `موجود مسبقاً (${dbMatch.fullName} · ${dbMatch.fileNumber}) — سيتم تحديث بياناته`,
+          preview: { fullName, phone, fileNumber: dbMatch.fileNumber },
+        });
+      } else if (queuedIdx !== undefined) {
+        const prev = pendingInserts[queuedIdx];
+        duplicateCount += 1;
+        if (params.duplicatePolicy === 'SKIP') {
+          skippedCount += 1;
+          previewRows.push({
+            rowNumber,
+            status: 'DUPLICATE_SKIP',
+            message: `مكرر داخل الملف (${prev.fullName} · ${prev.fileNumber}) — سيتم التخطي`,
+            preview: { fullName, phone, fileNumber: rawFileNumber || prev.fileNumber },
+          });
+          continue;
+        }
+
+        if (!phoneInfo.isPlaceholder) prev.phone = phone;
+        if (parsedGender) prev.gender = parsedGender;
+        if (parsedBirthDate) prev.birthDate = parsedBirthDate;
+        if (row.nationalId) prev.nationalId = row.nationalId;
+        if (row.address) prev.address = row.address;
+        if (row.allergies) prev.allergies = row.allergies;
+        if (row.chronicDiseases) prev.chronicDiseases = row.chronicDiseases;
+        if (parsedLeadSource) prev.leadSource = parsedLeadSource;
+        if (row.loyaltyPoints) {
+          prev.loyaltyPoints = Math.max(
+            0,
+            Math.round(parseNum(row.loyaltyPoints, prev.loyaltyPoints))
+          );
+        }
+        if (!params.dryRun) {
+          updatedCount += 1;
+        }
+
+        previewRows.push({
+          rowNumber,
+          status: 'DUPLICATE_UPDATE',
+          message: `مكرر داخل الملف (${prev.fullName} · ${prev.fileNumber}) — سيتم دمج وتحديث بياناته`,
+          preview: { fullName, phone, fileNumber: prev.fileNumber },
         });
       } else {
+        const fileNumber = rawFileNumber || allocateUniqueFileNumber();
         validNewCount += 1;
-        if (!params.dryRun) {
-          const [created] = await db
-            .insert(patients)
-            .values({
-              fileNumber,
-              fullName,
-              phone,
-              gender: row.gender || null,
-              birthDate: parseOptionalDate(row.birthDate),
-              nationalId: row.nationalId || null,
-              address: row.address || null,
-              allergies: row.allergies || null,
-              chronicDiseases: row.chronicDiseases || null,
-              leadSource: row.leadSource || null,
-              loyaltyPoints: Math.max(0, Math.round(parseNum(row.loyaltyPoints, 0))),
-            })
-            .returning();
-          byPhone.set(phone, created);
-          byFile.set(fileNumber.toLowerCase(), created);
-          insertedCount += 1;
+        const newIdx = pendingInserts.length;
+        pendingInserts.push({
+          fileNumber,
+          fullName,
+          phone,
+          gender: parsedGender,
+          birthDate: parsedBirthDate,
+          nationalId: row.nationalId || null,
+          address: row.address || null,
+          allergies: row.allergies || null,
+          chronicDiseases: row.chronicDiseases || null,
+          leadSource: parsedLeadSource,
+          loyaltyPoints: Math.max(0, Math.round(parseNum(row.loyaltyPoints, 0))),
+          ...(parsedCreatedAt ? { createdAt: parsedCreatedAt } : {}),
+        });
+        queuedByFile.set(fileNumber.toLowerCase(), newIdx);
+        if (namePhoneKey) {
+          queuedByNamePhone.set(namePhoneKey, newIdx);
         }
+
         previewRows.push({
           rowNumber,
           status: 'NEW',
           message: 'سجل مريض جديد جاهز للإضافة',
           preview: { fullName, phone, fileNumber },
         });
+      }
+    }
+
+    if (!params.dryRun) {
+      const CHUNK_SIZE = 200;
+      for (let start = 0; start < pendingInserts.length; start += CHUNK_SIZE) {
+        const chunk = pendingInserts.slice(start, start + CHUNK_SIZE);
+        await db.insert(patients).values(chunk);
+        insertedCount += chunk.length;
+      }
+
+      for (const [patientId, updates] of pendingDbUpdates.entries()) {
+        await db
+          .update(patients)
+          .set(updates)
+          .where(eq(patients.id, patientId));
+        updatedCount += 1;
       }
     }
   } else if (params.moduleKey === 'specialties') {

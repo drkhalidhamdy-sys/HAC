@@ -219,7 +219,7 @@ export const patients = pgTable('patients', {
     .$defaultFn(() => crypto.randomUUID()),
   fileNumber: text('file_number').notNull().unique(),
   fullName: text('full_name').notNull(),
-  phone: text('phone').notNull().unique(),
+  phone: text('phone').notNull(),
   gender: text('gender'),
   birthDate: timestamp('birth_date'),
   nationalId: text('national_id'),

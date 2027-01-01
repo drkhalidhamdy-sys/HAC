@@ -71,11 +71,12 @@ export const DATA_MODULE_DEFINITIONS: DataModuleDefinition[] = [
     description: 'سجل بيانات المرضى وأرقام الملفات والهواتف والتاريخ المرضي',
     importable: true,
     supportsDateRange: true,
-    uniqueHint: 'يتم مطابقة التكرار برقم الهاتف أو رقم الملف',
+    uniqueHint:
+      'يتم مطابقة التكرار برقم الملف أو (الاسم + رقم الهاتف) — يُسمح بتشارك نفس رقم الهاتف بين أفراد الأسرة أو تركه غير متوفر',
     columns: [
       { key: 'fileNumber', label: 'رقم الملف', example: 'P-1001' },
       { key: 'fullName', label: 'الاسم الكامل', required: true, example: 'أحمد محمد علي' },
-      { key: 'phone', label: 'رقم الهاتف', required: true, example: '01012345678' },
+      { key: 'phone', label: 'رقم الهاتف', example: '01012345678' },
       { key: 'gender', label: 'النوع (MALE/FEMALE)', example: 'MALE' },
       { key: 'birthDate', label: 'تاريخ الميلاد (YYYY-MM-DD)', example: '1992-05-14' },
       { key: 'nationalId', label: 'الرقم القومي', example: '29205140101234' },
@@ -928,6 +929,92 @@ export function normalizeArabicHeaderKey(raw: string): string {
     .replace(/ة/g, 'ه')
     .replace(/ى/g, 'ي')
     .replace(/\s+/g, ' ');
+}
+
+const PLACEHOLDER_PHONE_VALUES = new Set([
+  '',
+  '-',
+  '--',
+  '---',
+  'n/a',
+  'na',
+  'none',
+  'null',
+  'nil',
+  'غير متوفر',
+  'غير متاح',
+  'غير موجود',
+  'غير معروف',
+  'غير محدد',
+  'لا يوجد',
+  'لايوجد',
+  'بدون',
+  'بدون رقم',
+  'بدون هاتف',
+  'لا يوجد رقم',
+  'لا يوجد هاتف',
+]);
+
+export function normalizePatientNameForMatch(name: string): string {
+  return normalizeArabicHeaderKey(name);
+}
+
+export function normalizePatientPhoneForImport(raw: string | null | undefined): {
+  stored: string;
+  matchKey: string | null;
+  isPlaceholder: boolean;
+} {
+  const cleanedRaw = String(raw ?? '')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const normalizedLabel = normalizeArabicHeaderKey(cleanedRaw);
+  const digitsOnly = cleanedRaw.replace(/\D/g, '');
+
+  if (
+    !cleanedRaw ||
+    PLACEHOLDER_PHONE_VALUES.has(normalizedLabel) ||
+    (digitsOnly.length > 0 && /^0+$/.test(digitsOnly))
+  ) {
+    return {
+      stored: 'غير متوفر',
+      matchKey: null,
+      isPlaceholder: true,
+    };
+  }
+
+  // Strip spaces/dashes/parens inside numeric phone numbers like "+20 10 02111798" or "0 10 03104181"
+  const compact = /^[\d+\s().-]+$/.test(cleanedRaw)
+    ? cleanedRaw.replace(/[\s().-]+/g, '')
+    : cleanedRaw;
+
+  let matchKey = digitsOnly;
+  if (matchKey.startsWith('0020') && matchKey.length === 14) {
+    matchKey = `0${matchKey.slice(4)}`;
+  } else if (matchKey.startsWith('20') && matchKey.length === 12) {
+    matchKey = `0${matchKey.slice(2)}`;
+  }
+
+  return {
+    stored: compact || cleanedRaw,
+    matchKey: matchKey || normalizedLabel,
+    isPlaceholder: false,
+  };
+}
+
+export function normalizePatientGender(raw: string | null | undefined): 'MALE' | 'FEMALE' | null {
+  const norm = normalizeArabicHeaderKey(String(raw ?? ''));
+  if (!norm) return null;
+  if (['female', 'f', 'انثي', 'انثى', 'سيده', 'بنت', 'امراه'].includes(norm)) {
+    return 'FEMALE';
+  }
+  if (['male', 'm', 'ذكر', 'رجل', 'ولد'].includes(norm)) {
+    return 'MALE';
+  }
+  return null;
 }
 
 export function detectExternalModuleKey(
