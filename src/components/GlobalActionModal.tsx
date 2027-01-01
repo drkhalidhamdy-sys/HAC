@@ -102,6 +102,7 @@ export default function GlobalActionModal({
   const [invAdjustmentReason, setInvAdjustmentReason] = useState("");
   const [invAdjustmentApprovedBy, setInvAdjustmentApprovedBy] = useState("");
   const [invPaidAmount, setInvPaidAmount] = useState<string>("");
+  const [invSafeId, setInvSafeId] = useState<string>("");
   const [invNurse, setInvNurse] = useState("");
   const [invNotes, setInvNotes] = useState("");
 
@@ -200,9 +201,24 @@ export default function GlobalActionModal({
           fetch("/api/hr/employees", { headers: authHeaders }).then(safeJson).catch(() => []),
           fetch("/api/hr/departments", { headers: authHeaders }).then(safeJson).catch(() => []),
           fetch("/api/doctors/commissions", { headers: authHeaders }).then(safeJson).catch(() => []),
+          fetch("/api/finance/safes", { headers: authHeaders }).then(safeJson).catch(() => null),
         ])
-          .then(([pts, docs, srvs, apps, emps, depts, commRates]) => {
+          .then(([pts, docs, srvs, apps, emps, depts, commRates, safesData]) => {
             if (cancelled) return;
+            const rawSafes = Array.isArray(safesData)
+              ? safesData
+              : Array.isArray(safesData?.safes)
+              ? safesData.safes
+              : [];
+            const activeSafes = rawSafes.filter((s: any) => s && s.isActive !== false);
+            setSafesList(activeSafes);
+            if (activeSafes.length > 0) {
+              setInvSafeId((prev) =>
+                prev && activeSafes.some((s: any) => String(s.id) === String(prev))
+                  ? prev
+                  : String(activeSafes[0].id)
+              );
+            }
             setPatientsList(Array.isArray(pts) ? pts : pts?.patients || []);
             const resolvedDocs = Array.isArray(docs) ? docs : docs?.doctors || [];
             setDoctorsList(resolvedDocs);
@@ -603,6 +619,7 @@ export default function GlobalActionModal({
     setInvAdjustmentReason("");
     setInvAdjustmentApprovedBy("");
     setInvPaidAmount("");
+    setInvSafeId((prev) => prev || (safesList[0]?.id ? String(safesList[0].id) : ""));
     setInvNotes("");
     setAppPatientSearch("");
     setAppSelectedPatientId("");
@@ -669,6 +686,9 @@ export default function GlobalActionModal({
           invPaidAmount !== ""
             ? Math.max(0, Number(invPaidAmount))
             : totals.grandTotal;
+        if (paidAmountNum > 0 && safesList.length > 0 && !invSafeId) {
+          throw new Error("يرجى اختيار الخزينة المستلمة للدفع");
+        }
         const computedStatus =
           paidAmountNum >= totals.grandTotal
             ? "PAID"
@@ -694,6 +714,7 @@ export default function GlobalActionModal({
           tax: totals.taxAmount,
           totalAmount: totals.grandTotal,
           paidAmount: paidAmountNum,
+          safeId: paidAmountNum > 0 ? invSafeId || undefined : undefined,
           amount: totals.grandTotal,
           nurseName: invNurse.trim(),
           adjustmentReason: hasPriceAdjustment ? invAdjustmentReason.trim() : undefined,
@@ -1362,15 +1383,58 @@ export default function GlobalActionModal({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">ملاحظات</label>
-                  <input
-                    type="text"
-                    value={invNotes}
-                    onChange={(e) => setInvNotes(e.target.value)}
-                    placeholder="اختياري..."
-                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs outline-none focus:border-[#0284c7]"
-                  />
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    الخزينة المستلمة للدفع{" "}
+                    {((invPaidAmount === "" && totals.grandTotal > 0) ||
+                      Number(invPaidAmount || 0) > 0) &&
+                      safesList.length > 0 && <span className="text-rose-500">*</span>}
+                  </label>
+                  <select
+                    required={
+                      ((invPaidAmount === "" && totals.grandTotal > 0) ||
+                        Number(invPaidAmount || 0) > 0) &&
+                      safesList.length > 0
+                    }
+                    disabled={invPaidAmount !== "" && Number(invPaidAmount || 0) <= 0}
+                    value={invSafeId}
+                    onChange={(e) => setInvSafeId(e.target.value)}
+                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold bg-[#f8fafc] outline-none focus:border-[#0284c7] disabled:opacity-50"
+                  >
+                    {safesList.length === 0 ? (
+                      <option value="">الخزينة النشطة الافتراضية</option>
+                    ) : (
+                      <>
+                        <option value="">-- اختر الخزينة --</option>
+                        {safesList.map((s: any) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} (الرصيد:{" "}
+                            {Number(s.currentBalance ?? 0).toLocaleString("en-US", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}{" "}
+                            EGP)
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                  {invPaidAmount !== "" && Number(invPaidAmount || 0) <= 0 && (
+                    <p className="mt-1 text-[10px] font-semibold text-slate-400">
+                      لن يتم ترحيل مبلغ للخزينة لأن المبلغ المدفوع 0
+                    </p>
+                  )}
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">ملاحظات</label>
+                <input
+                  type="text"
+                  value={invNotes}
+                  onChange={(e) => setInvNotes(e.target.value)}
+                  placeholder="اختياري..."
+                  className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs outline-none focus:border-[#0284c7]"
+                />
               </div>
 
               <div className="bg-[#f4f7f9] rounded-2xl p-4 space-y-1.5 text-xs">

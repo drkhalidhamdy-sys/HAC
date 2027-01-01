@@ -47,7 +47,20 @@ export async function GET(req: Request) {
   const auth = await requireApiAuth(req);
   if ('errorResponse' in auth && auth.errorResponse) return auth.errorResponse;
 
-  if (!checkSafePermission(auth.dbUser, 'view')) {
+  const canViewSafesModule = checkSafePermission(auth.dbUser, 'view');
+  const eff = resolveEffectivePermissions(auth.dbUser.role, auth.dbUser.permissions);
+  const canUseSafesForPayments = Boolean(
+    canViewSafesModule ||
+      eff.subModules['invoices:list']?.view ||
+      eff.subModules['invoices:list']?.create ||
+      eff.subModules['invoices:list']?.edit ||
+      eff.subModules['invoices:receivables']?.view ||
+      eff.subModules['invoices:receivables']?.edit ||
+      eff.subModules['invoices:expenses']?.create ||
+      eff.subModules['invoices:payables']?.edit
+  );
+
+  if (!canUseSafesForPayments) {
     return NextResponse.json(
       { error: 'ليس لديك صلاحية عرض الخزائن' },
       { status: 403 }
@@ -60,9 +73,17 @@ export async function GET(req: Request) {
       .from(safes)
       .orderBy(asc(safes.createdAt), asc(safes.name));
 
-    const visibleRows = rows.filter((s) =>
-      hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, s.id, 'view')
-    );
+    const visibleRows = canViewSafesModule
+      ? rows.filter((s) =>
+          hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, s.id, 'view')
+        )
+      : rows.filter((s) => {
+          if (!s.isActive) return false;
+          if (hasExplicitSafePermissions(eff)) {
+            return hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, s.id, 'view');
+          }
+          return true;
+        });
 
     return NextResponse.json({ safes: visibleRows });
   } catch (error) {

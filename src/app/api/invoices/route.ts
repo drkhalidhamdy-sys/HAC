@@ -319,9 +319,14 @@ export async function POST(req: Request) {
       }
 
       if (paidAmount > 0) {
-        let [targetSafe] = body.safeId
-          ? await tx.select().from(safes).where(eq(safes.id, String(body.safeId))).limit(1)
+        const requestedSafeId = body.safeId ? String(body.safeId).trim() : '';
+        let [targetSafe] = requestedSafeId
+          ? await tx.select().from(safes).where(eq(safes.id, requestedSafeId)).limit(1)
           : await tx.select().from(safes).where(eq(safes.isActive, true)).limit(1);
+
+        if (requestedSafeId && !targetSafe) {
+          throw new Error('الخزينة المختارة غير موجودة');
+        }
 
         if (targetSafe) {
           let [method] = await tx
@@ -453,7 +458,9 @@ export async function PATCH(req: Request) {
   if (dbUser.role !== 'SUPER_ADMIN') {
     const eff = resolveEffectivePermissions(dbUser.role, dbUser.permissions);
     const allowed = Boolean(
-      eff.subModules['invoices:all-invoices']?.edit ||
+      eff.subModules['invoices:list']?.edit ||
+        eff.subModules['invoices:list']?.create ||
+        eff.subModules['invoices:all-invoices']?.edit ||
         eff.subModules['invoices:receivables']?.edit
     );
     if (!allowed) {
@@ -760,6 +767,10 @@ export async function PATCH(req: Request) {
       let [targetSafe] = safeId
         ? await tx.select().from(safes).where(eq(safes.id, safeId)).limit(1)
         : await tx.select().from(safes).where(eq(safes.isActive, true)).limit(1);
+
+      if (safeId && !targetSafe) {
+        throw new Error('الخزينة المختارة غير موجودة');
+      }
 
       if (targetSafe) {
         let [method] = await tx

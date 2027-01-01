@@ -188,6 +188,7 @@ export const SYSTEM_NAVIGATION: MainModuleItem[] = [
     description: "الفواتير، الخزائن، المصروفات، الجرد والإقفال اليومي، والمديونيات",
     quickActions: [
       { label: "فاتورة جديدة", href: "/dashboard/invoices?modal=invoice" },
+      { label: "إرجاع فاتورة", href: "/dashboard/invoices/list?action=refund" },
       { label: "تسجيل مصروف", href: "/dashboard/invoices/expenses?modal=expense" },
       { label: "كشف الإيرادات والمصروفات", href: "/dashboard/invoices/revenue-expenses" },
       { label: "دفعة طبيب", href: "/dashboard/doctors/statement" },

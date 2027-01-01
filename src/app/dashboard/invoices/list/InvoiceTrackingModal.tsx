@@ -74,6 +74,7 @@ const STATUS_SELECT_OPTIONS = [
   { id: "PARTIAL", label: "مدفوعة جزئياً" },
   { id: "NEW", label: "صادرة / معلقة" },
   { id: "DEFERRED", label: "مؤجلة / آجل" },
+  { id: "REFUNDED", label: "إرجاع / مرتجع فاتورة" },
   { id: "CANCELLED", label: "ملغاة" },
 ];
 
@@ -139,17 +140,20 @@ function getStatusPill(status: string) {
 export default function InvoiceTrackingModal({
   invoice,
   safes = [],
+  initialTab = "details",
   onClose,
   onInvoiceUpdated,
   onRequestRefund,
 }: {
   invoice: InvoiceTrackingItem;
   safes?: SafeOption[];
+  initialTab?: "details" | "payments";
   onClose: () => void;
   onInvoiceUpdated: (updated: InvoiceTrackingItem) => void;
   onRequestRefund: (invoice: InvoiceTrackingItem) => void;
 }) {
-  const [activeTab, setActiveTab] = useState<"details" | "payments">("details");
+  const [activeTab, setActiveTab] = useState<"details" | "payments">(initialTab);
+  const [liveSafes, setLiveSafes] = useState<SafeOption[]>(safes);
 
   const subtotal = Number(invoice.subtotal ?? invoice.totalAmount ?? 0);
   const discount = Number(invoice.discount ?? 0);
@@ -194,15 +198,41 @@ export default function InvoiceTrackingModal({
   } | null>(null);
 
   useEffect(() => {
+    setActiveTab(initialTab);
+  }, [invoice.id, initialTab]);
+
+  useEffect(() => {
+    if (safes.length > 0 && liveSafes.length === 0) {
+      setLiveSafes(safes);
+    }
+  }, [safes, liveSafes.length]);
+
+  useEffect(() => {
     let active = true;
     (async () => {
       try {
         const headers = await getAuthHeaders();
-        const res = await fetch("/api/settings/center", { headers, cache: "no-store" });
-        if (!res.ok) return;
-        const json = await res.json();
-        if (active && json?.settings) {
-          setCenterSettings(json.settings as UnifiedCenterSettings);
+        const [centerRes, safesRes] = await Promise.all([
+          fetch("/api/settings/center", { headers, cache: "no-store" }).catch(() => null),
+          fetch("/api/finance/safes", { headers, cache: "no-store" }).catch(() => null),
+        ]);
+        if (centerRes && centerRes.ok) {
+          const json = await centerRes.json();
+          if (active && json?.settings) {
+            setCenterSettings(json.settings as UnifiedCenterSettings);
+          }
+        }
+        if (safesRes && safesRes.ok) {
+          const json = await safesRes.json();
+          const list: SafeOption[] = (Array.isArray(json?.safes) ? json.safes : []).filter(
+            (s: any) => s && s.isActive !== false
+          );
+          if (active && list.length > 0) {
+            setLiveSafes(list);
+            setSelectedSafeId((prev) =>
+              prev && list.some((s) => s.id === prev) ? prev : list[0].id
+            );
+          }
         }
       } catch {
         // fallback to defaults cleanly
@@ -211,17 +241,17 @@ export default function InvoiceTrackingModal({
     return () => {
       active = false;
     };
-  }, []);
+  }, [invoice.id]);
 
   useEffect(() => {
     const invTotal = Number(invoice.totalAmount ?? invoice.subtotal ?? 0);
     const invPaid = Number(invoice.paidAmount ?? 0);
     const invRem = Math.max(0, Number((invTotal - invPaid).toFixed(2)));
     setCollectAmount(invRem > 0 ? String(invRem) : "");
-    setSelectedSafeId((prev) => prev || safes[0]?.id || "");
+    setSelectedSafeId((prev) => prev || liveSafes[0]?.id || safes[0]?.id || "");
     setDraftStatus(invoice.status || "NEW");
     setFeedback(null);
-  }, [invoice.id, invoice.status, invoice.paidAmount, invoice.totalAmount, invoice.subtotal, safes]);
+  }, [invoice.id, invoice.status, invoice.paidAmount, invoice.totalAmount, invoice.subtotal, safes, liveSafes]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -252,6 +282,10 @@ export default function InvoiceTrackingModal({
 
   const handleStatusChange = async (nextStatus: string) => {
     if (nextStatus === status || status === "REFUNDED") return;
+    if (nextStatus === "REFUNDED") {
+      onRequestRefund(invoice);
+      return;
+    }
     setDraftStatus(nextStatus);
     setSavingStatus(true);
     setFeedback(null);
@@ -290,6 +324,11 @@ export default function InvoiceTrackingModal({
     const numericAmount = Number(collectAmount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       setFeedback({ type: "error", text: "يرجى إدخال مبلغ تحصيل صحيح أكبر من الصفر" });
+      return;
+    }
+    const availableSafes = liveSafes.length > 0 ? liveSafes : safes;
+    if (availableSafes.length > 0 && !selectedSafeId) {
+      setFeedback({ type: "error", text: "يرجى اختيار الخزينة المستلمة للدفع" });
       return;
     }
     setCollecting(true);
@@ -393,7 +432,7 @@ export default function InvoiceTrackingModal({
   const doctorName = formatDoctorName(invoice.doctor?.fullName || invoice.doctor?.name);
   const specialtyName = invoice.specialty?.name || "";
   const issueDateStr = formatDateSlash(invoice.createdAt);
-  const canRefund = paid > 0 && status !== "REFUNDED" && status !== "CANCELLED";
+  const canRefund = status !== "REFUNDED" && status !== "CANCELLED";
   const canCollect = remaining > 0 && status !== "REFUNDED" && status !== "CANCELLED";
 
   const displayItems =
@@ -694,8 +733,19 @@ export default function InvoiceTrackingModal({
                 </div>
               )}
 
-              {/* 3 Action Buttons Row */}
+              {/* Action Buttons Row */}
               <div className="flex flex-wrap items-center gap-2 pt-1">
+                {canCollect && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("payments")}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Banknote className="w-3.5 h-3.5 shrink-0" />
+                    دفع / تحصيل
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => triggerPrint("invoice")}
@@ -721,7 +771,7 @@ export default function InvoiceTrackingModal({
                     className="bg-[#ff4757] hover:bg-[#e83848] text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                    مرتجع فاتورة
+                    إرجاع فاتورة
                   </button>
                 )}
               </div>
@@ -743,7 +793,6 @@ export default function InvoiceTrackingModal({
                         {opt.label}
                       </option>
                     ))}
-                    {status === "REFUNDED" && <option value="REFUNDED">مرتجع</option>}
                   </select>
                   {savingStatus && (
                     <span className="text-[11px] font-semibold text-slate-400">
@@ -851,21 +900,25 @@ export default function InvoiceTrackingModal({
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        الخزينة
+                        الخزينة المستلمة للدفع *
                       </label>
                       <select
+                        required={(liveSafes.length > 0 ? liveSafes : safes).length > 0}
                         value={selectedSafeId}
                         onChange={(e) => setSelectedSafeId(e.target.value)}
                         className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-[#6d5ce7]"
                       >
-                        {safes.length === 0 ? (
+                        {(liveSafes.length > 0 ? liveSafes : safes).length === 0 ? (
                           <option value="">الخزينة النشطة</option>
                         ) : (
-                          safes.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name}
-                            </option>
-                          ))
+                          <>
+                            <option value="">-- اختر الخزينة --</option>
+                            {(liveSafes.length > 0 ? liveSafes : safes).map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.name} (الرصيد: {formatMoney(Number(s.currentBalance ?? 0))} EGP)
+                              </option>
+                            ))}
+                          </>
                         )}
                       </select>
                     </div>
