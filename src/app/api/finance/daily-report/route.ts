@@ -73,7 +73,11 @@ export async function GET(req: Request) {
     ] = await Promise.all([
       db.query.invoices.findMany({
         where: and(gte(invoices.createdAt, dayStart), lt(invoices.createdAt, dayEnd)),
-        with: { patient: true, doctor: true, specialty: true },
+        with: {
+          patient: true,
+          doctor: { with: { specialty: true } },
+          specialty: true,
+        },
         orderBy: [desc(invoices.createdAt)],
       }),
       db.query.payments.findMany({
@@ -81,7 +85,13 @@ export async function GET(req: Request) {
         with: {
           safe: true,
           paymentMethod: true,
-          invoice: { with: { doctor: true, patient: true } },
+          invoice: {
+            with: {
+              doctor: { with: { specialty: true } },
+              specialty: true,
+              patient: true,
+            },
+          },
         },
         orderBy: [desc(payments.paidAt)],
       }),
@@ -162,22 +172,34 @@ export async function GET(req: Request) {
     // 1) الإيرادات حسب الطبيب (من الفواتير النشطة والمدفوعات غير المرتجعة فقط)
     const doctorMap = new Map<
       string,
-      { name: string; amount: number; count: number; patients: Set<string> }
+      {
+        name: string;
+        specialty: string;
+        amount: number;
+        count: number;
+        patients: Set<string>;
+      }
     >();
 
     const addDoctorEntry = (
       rawName: string | null | undefined,
+      rawSpecialty: string | null | undefined,
       amount: number,
       patientKey: string | null | undefined
     ) => {
       if (amount <= 0) return;
       const name = formatDoctorDisplayName(rawName);
+      const specialty = (rawSpecialty || '').trim();
       const entry = doctorMap.get(name) ?? {
         name,
+        specialty,
         amount: 0,
         count: 0,
         patients: new Set<string>(),
       };
+      if (!entry.specialty && specialty) {
+        entry.specialty = specialty;
+      }
       entry.amount += amount;
       entry.count += 1;
       if (patientKey) entry.patients.add(patientKey);
@@ -189,6 +211,7 @@ export async function GET(req: Request) {
         const inv = pay.invoice;
         addDoctorEntry(
           inv?.doctor?.fullName,
+          inv?.doctor?.specialty?.name || inv?.specialty?.name,
           Number(pay.amount ?? 0),
           inv?.patientId || inv?.id || pay.id
         );
@@ -196,6 +219,7 @@ export async function GET(req: Request) {
       for (const inv of unlinkedPaidInvoices) {
         addDoctorEntry(
           inv.doctor?.fullName,
+          inv.doctor?.specialty?.name || inv.specialty?.name,
           Number(inv.paidAmount ?? 0),
           inv.patientId || inv.id
         );
@@ -204,6 +228,7 @@ export async function GET(req: Request) {
       for (const inv of activeDayInvoices) {
         addDoctorEntry(
           inv.doctor?.fullName,
+          inv.doctor?.specialty?.name || inv.specialty?.name,
           Number(inv.totalAmount ?? 0),
           inv.patientId || inv.id
         );
@@ -213,6 +238,7 @@ export async function GET(req: Request) {
     const byDoctor = Array.from(doctorMap.values())
       .map((d) => ({
         name: d.name,
+        specialty: d.specialty || null,
         amount: Math.round(d.amount * 100) / 100,
         count: d.count,
         patientCount: d.patients.size || d.count,
@@ -395,7 +421,8 @@ export async function GET(req: Request) {
     if (byDoctor.length > 0) {
       lines.push('', 'الإيرادات حسب الطبيب:');
       for (const d of byDoctor) {
-        lines.push(`- ${d.name} (${d.patientCount} مريض): EGP ${fmtMoney(d.amount)}`);
+        const specPart = d.specialty ? ` — ${d.specialty}` : '';
+        lines.push(`- ${d.name}${specPart} (${d.patientCount} مريض): EGP ${fmtMoney(d.amount)}`);
       }
     }
     if (expensesByCategory.length > 0) {

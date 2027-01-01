@@ -36,6 +36,7 @@ interface DailyReportResponse {
   };
   byDoctor: {
     name: string;
+    specialty?: string | null;
     amount: number;
     count: number;
     patientCount: number;
@@ -267,7 +268,12 @@ export default function DailyReportPage() {
                         className="hover:bg-slate-50/70 transition-colors"
                       >
                         <td className="px-5 py-2.5 text-slate-800 font-medium whitespace-nowrap">
-                          {doc.name}
+                          <span>{doc.name}</span>
+                          {doc.specialty && (
+                            <span className="mr-2 text-xs font-normal text-slate-500">
+                              — {doc.specialty}
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-2.5 text-center text-slate-700 font-mono tabular-nums whitespace-nowrap">
                           {doc.patientCount}
