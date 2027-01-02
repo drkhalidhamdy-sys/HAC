@@ -228,9 +228,20 @@ export function getLeadSourceLabel(
 }
 
 export function buildWhatsappHref(phone: string | null | undefined, text?: string): string {
-  const digits = String(phone || '').replace(/\D/g, '');
+  const westernized = String(phone || '')
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+  let digits = westernized.replace(/\D/g, '');
+  if (digits.startsWith('00')) {
+    digits = digits.slice(2);
+  }
   if (digits.length < 8) return '';
-  const normalized = digits.startsWith('01') && digits.length === 11 ? `2${digits}` : digits;
+  const normalized =
+    digits.startsWith('01') && digits.length === 11
+      ? `2${digits}`
+      : digits.startsWith('1') && digits.length === 10
+        ? `20${digits}`
+        : digits;
   const query = text ? `?text=${encodeURIComponent(text)}` : '';
   return `https://wa.me/${normalized}${query}`;
 }

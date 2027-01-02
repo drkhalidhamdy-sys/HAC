@@ -544,7 +544,7 @@ export async function GET(req: Request) {
       `────────────────────`,
       `• إجمالي الإيرادات: EGP ${fmtMoney(totalCollected)}`,
       `• إجمالي المصروفات: EGP ${fmtMoney(totalOutflow)}`,
-      `• الصافي: EGP ${fmtMoney(netDay)}`,
+      `• السيولة: EGP ${fmtMoney(netDay)}`,
       `• المطلوب توريده لـ ${storeSafeName}: EGP ${fmtMoney(storeSupplyTotal)}`,
     ];
     if (totalRefunds > 0) {

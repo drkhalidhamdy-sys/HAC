@@ -249,7 +249,7 @@ export default function DailyReportPage() {
                 subtitle={`${data.summary.expenseCount} مصروف${(data.summary.priorDayRefundCount ?? 0) > 0 ? ` · ${data.summary.priorDayRefundCount} مرتجع سابق` : ''}`}
               />
               <PastelKpiCard
-                label="صافي التدفق اليومي"
+                label="السيولة"
                 value={fmtEgp(netDay)}
                 tone={netDay >= 0 ? 'sky' : 'rose'}
                 subtitle={netDay >= 0 ? 'فائض نقدي موجب' : 'عجز نقدي عن اليوم'}
