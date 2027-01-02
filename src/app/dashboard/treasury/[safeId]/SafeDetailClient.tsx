@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -112,6 +112,16 @@ type SafeModal =
   | "CLOSING"
   | "EDIT";
 
+interface MoveTarget {
+  kind: "TRANSACTION" | "PAYMENT";
+  id: string;
+  type: string;
+  amount: number;
+  notes: string;
+  referenceId?: string | null;
+  createdAt: string;
+}
+
 export default function SafeDetailClient({
   initialSafe,
   transactions = [],
@@ -132,6 +142,9 @@ export default function SafeDetailClient({
   const router = useRouter();
   const { dbUser, loading: authLoading } = useAuth();
   const [safe, setSafe] = useState<SafeRecord>(initialSafe);
+  useEffect(() => {
+    setSafe(initialSafe);
+  }, [initialSafe]);
   const [activeTab, setActiveTab] = useState<"LEDGER" | "EXPENSES" | "PAYMENTS" | "CLOSINGS">(
     "LEDGER"
   );
@@ -195,6 +208,19 @@ export default function SafeDetailClient({
       ),
     [allSafes, safe.id, dbUser]
   );
+  const otherEditableSafes = useMemo(
+    () =>
+      allSafes.filter(
+        (s) =>
+          s.id !== safe.id &&
+          s.isActive &&
+          (dbUser
+            ? dbUser.role === "SUPER_ADMIN" ||
+              hasSafePermission(dbUser.role, dbUser.permissions, s.id, "edit")
+            : false)
+      ),
+    [allSafes, safe.id, dbUser]
+  );
   const [targetSafeId, setTargetSafeId] = useState(otherActiveSafes[0]?.id || "");
   const [transferKind, setTransferKind] = useState<TransferKind>("DEBT");
   const [transferExpenseCategoryId, setTransferExpenseCategoryId] = useState(
@@ -202,6 +228,13 @@ export default function SafeDetailClient({
   );
   const [transferAmount, setTransferAmount] = useState("");
   const [transferNotes, setTransferNotes] = useState("");
+
+  // Move single transaction / payment to another safe
+  const [moveTarget, setMoveTarget] = useState<MoveTarget | null>(null);
+  const [moveDestSafeId, setMoveDestSafeId] = useState("");
+  const [moveReason, setMoveReason] = useState("");
+  const [moveSubmitting, setMoveSubmitting] = useState(false);
+  const [moveError, setMoveError] = useState("");
 
   const [closingDate, setClosingDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [actualBalance, setActualBalance] = useState("");
@@ -296,6 +329,104 @@ export default function SafeDetailClient({
       showFeedback("error", "حدث خطأ أثناء الاتصال بالخادم");
     } finally {
       setRegisteringTxId(null);
+    }
+  };
+
+  const openMoveTxModal = (tx: SafeTransactionRow) => {
+    setMoveTarget({
+      kind: "TRANSACTION",
+      id: tx.id,
+      type: tx.type,
+      amount: Number(tx.amount || 0),
+      notes: tx.notes || "",
+      referenceId: tx.referenceId,
+      createdAt: tx.createdAt,
+    });
+    setMoveDestSafeId(otherEditableSafes[0]?.id || "");
+    setMoveReason("");
+    setMoveError("");
+  };
+
+  const openMovePaymentModal = (pay: SafePaymentRow) => {
+    const descParts = [
+      pay.invoiceNumber ? `تحصيل فاتورة ${pay.invoiceNumber}` : "تحصيل فاتورة",
+      pay.patientName ? `المريض: ${pay.patientName}` : "",
+      pay.receiptNumber ? `إيصال: ${pay.receiptNumber}` : "",
+    ].filter(Boolean);
+
+    setMoveTarget({
+      kind: "PAYMENT",
+      id: pay.id,
+      type: "INCOME",
+      amount: Number(pay.amount || 0),
+      notes: descParts.join(" — "),
+      referenceId: pay.invoiceNumber || pay.receiptNumber,
+      createdAt: pay.paidAt,
+    });
+    setMoveDestSafeId(otherEditableSafes[0]?.id || "");
+    setMoveReason("تصحيح خزنة دفع خاطئة بالاستقبال");
+    setMoveError("");
+  };
+
+  const handleMoveSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!moveTarget) return;
+    if (!moveDestSafeId) {
+      setMoveError("يرجى اختيار الخزنة المنقول إليها");
+      return;
+    }
+    if (moveReason.trim().length < 2) {
+      setMoveError("يرجى كتابة سبب نقل المعاملة");
+      return;
+    }
+
+    setMoveSubmitting(true);
+    setMoveError("");
+    try {
+      const authHeaders = await getAuthHeaders();
+      const payload =
+        moveTarget.kind === "PAYMENT"
+          ? {
+              paymentId: moveTarget.id,
+              sourceSafeId: safe.id,
+              targetSafeId: moveDestSafeId,
+              reason: moveReason.trim(),
+            }
+          : {
+              transactionId: moveTarget.id,
+              sourceSafeId: safe.id,
+              targetSafeId: moveDestSafeId,
+              reason: moveReason.trim(),
+            };
+
+      const res = await fetch("/api/finance/treasury-tx/move", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "تعذر نقل المعاملة إلى الخزنة المختارة");
+      }
+
+      if (typeof data.sourceBalanceAfter === "number") {
+        setSafe((prev) => ({ ...prev, currentBalance: data.sourceBalanceAfter }));
+      }
+      const targetName =
+        data?.targetSafeName ||
+        otherEditableSafes.find((s) => s.id === moveDestSafeId)?.name ||
+        "الخزنة المختارة";
+      setMoveTarget(null);
+      setMoveReason("");
+      router.refresh();
+      showFeedback(
+        "success",
+        `تم نقل المعاملة (${formatEGP(moveTarget.amount)}) إلى «${targetName}» وتحديث أرصدة الخزنتين بنجاح`
+      );
+    } catch (err: any) {
+      setMoveError(err?.message || "تعذر نقل المعاملة");
+    } finally {
+      setMoveSubmitting(false);
     }
   };
 
@@ -1085,12 +1216,18 @@ export default function SafeDetailClient({
                   <th className="p-3.5 whitespace-nowrap">الرصيد قبل</th>
                   <th className="p-3.5 whitespace-nowrap">المبلغ</th>
                   <th className="p-3.5 whitespace-nowrap">الرصيد بعد</th>
+                  {canEditSafe && otherEditableSafes.length > 0 && (
+                    <th className="p-3.5 text-center whitespace-nowrap print:hidden">نقل لخزنة</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredTransactions.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="p-10 text-center text-slate-400 font-bold whitespace-nowrap">
+                    <td
+                      colSpan={canEditSafe && otherEditableSafes.length > 0 ? 9 : 8}
+                      className="p-10 text-center text-slate-400 font-bold whitespace-nowrap"
+                    >
                       لا توجد حركات مالية مسجلة على هذه الخزنة حتى الآن
                     </td>
                   </tr>
@@ -1207,6 +1344,31 @@ export default function SafeDetailClient({
                         <td className="p-3.5 font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap" dir="ltr">
                           {formatEGP(tx.balanceAfter)}
                         </td>
+                        {canEditSafe && otherEditableSafes.length > 0 && (
+                          <td className="p-3.5 text-center whitespace-nowrap print:hidden">
+                            {tx.type === "OPENING_BALANCE" ? (
+                              <span className="text-[11px] text-slate-300">—</span>
+                            ) : isRegistered && dbUser?.role !== "SUPER_ADMIN" ? (
+                              <span
+                                title="معاملة مؤكد تسجيلها — يمكن نقلها بصلاحية المدير العام فقط"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-400 text-[11px] font-bold cursor-not-allowed"
+                              >
+                                <Lock className="w-3 h-3" />
+                                مقفلة
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => openMoveTxModal(tx)}
+                                title="نقل هذه المعاملة إلى خزنة أخرى وتصحيح الأرصدة"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-[#0284c7] text-[11px] font-bold transition cursor-pointer whitespace-nowrap"
+                              >
+                                <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                                نقل لخزنة
+                              </button>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })
@@ -1336,12 +1498,18 @@ export default function SafeDetailClient({
                   <th className="p-3.5">طريقة الدفع</th>
                   <th className="p-3.5">تاريخ التحصيل</th>
                   <th className="p-3.5">المبلغ المحصل</th>
+                  {canEditSafe && otherEditableSafes.length > 0 && (
+                    <th className="p-3.5 text-center whitespace-nowrap print:hidden">نقل لخزنة</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {payments.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-10 text-center text-slate-400 font-bold">
+                    <td
+                      colSpan={canEditSafe && otherEditableSafes.length > 0 ? 7 : 6}
+                      className="p-10 text-center text-slate-400 font-bold"
+                    >
                       لا توجد تحصيلات فواتير مسجلة على هذه الخزنة بعد
                     </td>
                   </tr>
@@ -1358,6 +1526,19 @@ export default function SafeDetailClient({
                       <td className="p-3.5 font-mono font-black text-emerald-700 tabular-nums" dir="ltr">
                         +{formatEGP(pay.amount)}
                       </td>
+                      {canEditSafe && otherEditableSafes.length > 0 && (
+                        <td className="p-3.5 text-center whitespace-nowrap print:hidden">
+                          <button
+                            type="button"
+                            onClick={() => openMovePaymentModal(pay)}
+                            title="نقل تحصيل هذه الفاتورة إلى خزنة أخرى وتصحيح الأرصدة"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-[#0284c7] text-[11px] font-bold transition cursor-pointer whitespace-nowrap"
+                          >
+                            <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                            نقل لخزنة
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}
@@ -1889,6 +2070,195 @@ export default function SafeDetailClient({
           </div>
         </div>
       )}
+
+      {/* Move Single Transaction / Payment Modal */}
+      {moveTarget && (() => {
+        const txMeta = getSafeTxMeta(moveTarget.type);
+        const absAmt = Math.abs(Number(moveTarget.amount || 0));
+        const signedDelta = txMeta.isInflow ? absAmt : -absAmt;
+        const destSafe = otherEditableSafes.find((s) => s.id === moveDestSafeId) || null;
+        const nextSourceBal =
+          Math.round((Number(safe.currentBalance ?? 0) - signedDelta) * 100) / 100;
+        const nextDestBal = destSafe
+          ? Math.round((Number(destSafe.currentBalance ?? 0) + signedDelta) * 100) / 100
+          : null;
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-black text-slate-900">
+                    نقل معاملة إلى خزنة أخرى
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    نقل الحركة من «{safe.name}» وتحديث أرصدة الخزنتين والسجلات المرتبطة تلقائياً
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMoveTarget(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleMoveSubmit} className="p-6 space-y-4">
+                {moveError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                    {moveError}
+                  </div>
+                )}
+
+                {/* Transaction Summary */}
+                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1 font-black ${
+                        txMeta.isInflow ? "text-emerald-700" : "text-rose-700"
+                      }`}
+                    >
+                      {txMeta.isInflow ? (
+                        <ArrowDownLeft className="w-3.5 h-3.5" />
+                      ) : (
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      )}
+                      {txMeta.label}
+                    </span>
+                    <span
+                      className={`font-mono font-black tabular-nums ${
+                        txMeta.isInflow ? "text-emerald-700" : "text-rose-700"
+                      }`}
+                      dir="ltr"
+                    >
+                      {txMeta.isInflow ? "+" : "-"}
+                      {formatEGP(absAmt)}
+                    </span>
+                  </div>
+                  <p className="text-slate-700 font-semibold leading-snug">
+                    {formatCompactTreasuryNote(moveTarget.notes)}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1 border-t border-slate-200/60">
+                    <span>
+                      التاريخ:{" "}
+                      <span className="font-mono">
+                        {new Date(moveTarget.createdAt).toLocaleString("ar-EG")}
+                      </span>
+                    </span>
+                    {moveTarget.referenceId && (
+                      <span className="font-mono">مرجع: {moveTarget.referenceId}</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Target Safe Selector */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    الخزنة الصحيحة المنقول إليها *
+                  </label>
+                  <select
+                    required
+                    value={moveDestSafeId}
+                    onChange={(e) => setMoveDestSafeId(e.target.value)}
+                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold bg-white focus:outline-none focus:border-[#0284c7]"
+                  >
+                    <option value="">— اختر الخزنة المستهدفة —</option>
+                    {otherEditableSafes.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({getSafeTypeLabel(s.type)}) — الرصيد: {formatEGP(s.currentBalance)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Dual-Safe Impact Preview */}
+                {destSafe && nextDestBal !== null && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-1">
+                      <div className="text-[11px] font-bold text-slate-500 truncate">
+                        الخزنة الحالية: {safe.name}
+                      </div>
+                      <div className="flex items-center justify-between font-mono tabular-nums text-[11px] text-slate-500">
+                        <span>قبل:</span>
+                        <span dir="ltr">{formatEGP(safe.currentBalance)}</span>
+                      </div>
+                      <div className="flex items-center justify-between font-mono tabular-nums font-black text-slate-900">
+                        <span>بعد:</span>
+                        <span dir="ltr">{formatEGP(nextSourceBal)}</span>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-3 space-y-1">
+                      <div className="text-[11px] font-bold text-sky-800 truncate">
+                        الخزنة المستلمة: {destSafe.name}
+                      </div>
+                      <div className="flex items-center justify-between font-mono tabular-nums text-[11px] text-slate-500">
+                        <span>قبل:</span>
+                        <span dir="ltr">{formatEGP(destSafe.currentBalance)}</span>
+                      </div>
+                      <div className="flex items-center justify-between font-mono tabular-nums font-black text-sky-900">
+                        <span>بعد:</span>
+                        <span dir="ltr">{formatEGP(nextDestBal)}</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Reason Input */}
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-700">
+                    سبب نقل المعاملة (إلزامي للتوثيق) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={300}
+                    value={moveReason}
+                    onChange={(e) => setMoveReason(e.target.value)}
+                    placeholder="مثال: تصحيح خزنة دفع خاطئة بالاستقبال"
+                    className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#0284c7]"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      "تصحيح خزنة دفع خاطئة بالاستقبال",
+                      "تحويل المعاملة لخزنة الدفع الفعلية",
+                    ].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setMoveReason(preset)}
+                        className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 transition cursor-pointer"
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-2 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMoveTarget(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
+                  >
+                    إلغاء
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={moveSubmitting || !moveDestSafeId}
+                    className="bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-50 text-white px-5 py-2 rounded-xl text-xs font-black cursor-pointer flex items-center gap-1.5"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                    {moveSubmitting ? "جاري النقل..." : "تأكيد نقل المعاملة"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
