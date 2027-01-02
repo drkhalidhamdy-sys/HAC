@@ -2467,14 +2467,14 @@ export default function UsersRolesClient() {
       {/* Add / Edit User Modal */}
       {modalMode && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
           onClick={() => setModalMode(null)}
         >
           <div
-            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden my-auto"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div className="px-5 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
               <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
                 {modalMode === 'create' ? (
                   <>
@@ -2491,13 +2491,17 @@ export default function UsersRolesClient() {
               <button
                 type="button"
                 onClick={() => setModalMode(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleModalSubmit} className="p-6 space-y-4">
+            <form
+              onSubmit={handleModalSubmit}
+              className="flex flex-col flex-1 min-h-0"
+            >
+              <div className="p-5 sm:p-6 space-y-4 overflow-y-auto overscroll-contain flex-1 min-h-0">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -2693,19 +2697,20 @@ export default function UsersRolesClient() {
                 <strong className="text-slate-800">{getRoleMeta(formRole).label}:</strong>{' '}
                 {getRoleMeta(formRole).description}
               </div>
+              </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="px-5 sm:px-6 py-3.5 border-t border-slate-100 bg-white flex items-center justify-end gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setModalMode(null)}
-                  className="px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50"
+                  className="px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
                   disabled={modalSubmitting}
-                  className="px-5 py-2.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-black flex items-center gap-1.5 shadow-sm disabled:opacity-60"
+                  className="px-5 py-2.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-black flex items-center gap-1.5 shadow-sm disabled:opacity-60 cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
                   {modalSubmitting

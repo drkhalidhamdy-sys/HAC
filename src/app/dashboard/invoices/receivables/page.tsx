@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Search, RefreshCw, Banknote, X } from 'lucide-react';
 import { getAuthHeaders } from '@/lib/firebase';
 import { filterAndRankByName } from '@/lib/name-search';
+import { useAuth } from '@/components/AuthProvider';
+import { canViewSafeBalance } from '@/lib/permissions';
 
 interface ReceivableItem {
   id: string;
@@ -23,7 +25,7 @@ interface ReceivableItem {
 interface SafeOption {
   id: string;
   name: string;
-  currentBalance: number;
+  currentBalance?: number | null;
 }
 
 interface MethodOption {
@@ -36,6 +38,10 @@ function fmtMoney(v: number) {
 }
 
 export default function ReceivablesPage() {
+  const { dbUser } = useAuth();
+  const canSeeSafeBalance = Boolean(
+    dbUser && canViewSafeBalance(dbUser.role, dbUser.permissions)
+  );
   const [items, setItems] = useState<ReceivableItem[]>([]);
   const [safes, setSafes] = useState<SafeOption[]>([]);
   const [methods, setMethods] = useState<MethodOption[]>([]);
@@ -353,7 +359,9 @@ export default function ReceivablesPage() {
                   <option value="">اختر الخزينة</option>
                   {safes.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name} (الرصيد: {fmtMoney(Number(s.currentBalance || 0))})
+                      {canSeeSafeBalance && s.currentBalance != null
+                        ? `${s.name} (الرصيد: ${fmtMoney(Number(s.currentBalance))})`
+                        : s.name}
                     </option>
                   ))}
                 </select>

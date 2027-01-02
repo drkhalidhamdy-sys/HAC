@@ -10,7 +10,7 @@ import {
   safeTransactions,
 } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
-import { hasPermission } from '@/lib/permissions';
+import { canViewSafeBalance, hasPermission } from '@/lib/permissions';
 import { logAudit } from '@/lib/security';
 import { lockDoctorInvoiceEarnings } from '@/lib/doctor-earnings';
 import { settleInvoiceServiceSuppliesToStoreSafe } from '@/lib/service-supplies';
@@ -69,10 +69,18 @@ export async function GET(req: Request) {
         };
       });
 
+    const allowSafeBalance = canViewSafeBalance(
+      auth.dbUser.role,
+      auth.dbUser.permissions
+    );
+
     return NextResponse.json({
       receivables,
-      safes: safeRows,
+      safes: allowSafeBalance
+        ? safeRows
+        : safeRows.map((s) => ({ ...s, currentBalance: null })),
       paymentMethods: methodRows,
+      canViewSafeBalance: allowSafeBalance,
     });
   } catch (error) {
     console.error('GET /api/finance/receivables error:', error);

@@ -5,9 +5,15 @@ import { useRouter } from "next/navigation";
 import { getAuthHeaders } from "@/lib/firebase";
 import { recordDoctorExpenseAction } from "./actions";
 import { Percent, Calculator, CheckCircle2, AlertCircle } from "lucide-react";
+import { useAuth } from "@/components/AuthProvider";
+import { canViewSafeBalance } from "@/lib/permissions";
 
 export default function DoctorExpensesClient({ doctors, safes, recentExpenses }: any) {
   const router = useRouter();
+  const { dbUser } = useAuth();
+  const canSeeSafeBalance = Boolean(
+    dbUser && canViewSafeBalance(dbUser.role, dbUser.permissions)
+  );
   const [doctorId, setDoctorId] = useState(doctors[0]?.id || "");
   const [safeId, setSafeId] = useState(safes[0]?.id || "");
   const [title, setTitle] = useState("");
@@ -109,7 +115,9 @@ export default function DoctorExpensesClient({ doctors, safes, recentExpenses }:
             >
               {safes.map((s: any) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} ({Number(s.currentBalance ?? s.balance ?? 0).toLocaleString()} ج.م)
+                  {canSeeSafeBalance && (s.currentBalance ?? s.balance) != null
+                    ? `${s.name} (${Number(s.currentBalance ?? s.balance).toLocaleString()} ج.م)`
+                    : s.name}
                 </option>
               ))}
             </select>

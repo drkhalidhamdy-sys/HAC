@@ -910,3 +910,40 @@ export function getFirstAllowedRoute(role: string, rawPermissions: unknown): str
   return '/dashboard/workspace';
 }
 
+/**
+ * Determines whether a user is allowed to see safe balances (رصيد الخزينة).
+ * Receptionists are strictly blocked from seeing safe balances even when granted
+ * invoice collection or expense creation access.
+ */
+export function canViewSafeBalance(
+  role: string,
+  rawPermissions: unknown
+): boolean {
+  if (role === 'SUPER_ADMIN') return true;
+  if (role === 'RECEPTIONIST') return false;
+  const eff = resolveEffectivePermissions(role, rawPermissions);
+  return Boolean(
+    eff.critical.viewFinancialTotals || eff.subModules['invoices:safes']?.view
+  );
+}
+
+/**
+ * Determines whether a user is allowed to see doctor commission percentages,
+ * revenue totals, earned shares, and net balance due (نسبة الطبيب ومستحقاته).
+ * Receptionists are strictly blocked from seeing doctor commission/financial details.
+ */
+export function canViewDoctorFinancialDetails(
+  role: string,
+  rawPermissions: unknown
+): boolean {
+  if (role === 'SUPER_ADMIN') return true;
+  if (role === 'RECEPTIONIST') return false;
+  const eff = resolveEffectivePermissions(role, rawPermissions);
+  return Boolean(
+    eff.critical.viewFinancialTotals ||
+      eff.subModules['doctors:commissions']?.view ||
+      eff.subModules['doctors:statement']?.view
+  );
+}
+
+

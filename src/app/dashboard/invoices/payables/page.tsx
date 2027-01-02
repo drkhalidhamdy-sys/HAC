@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Search, RefreshCw, Banknote, X } from 'lucide-react';
 import { getAuthHeaders } from '@/lib/firebase';
+import { useAuth } from '@/components/AuthProvider';
+import { canViewSafeBalance } from '@/lib/permissions';
 
 interface PayableInvoice {
   id: string;
@@ -30,7 +32,7 @@ interface SupplierSummary {
 interface SafeOption {
   id: string;
   name: string;
-  currentBalance: number;
+  currentBalance?: number | null;
 }
 
 function fmtMoney(v: number) {
@@ -38,6 +40,10 @@ function fmtMoney(v: number) {
 }
 
 export default function PayablesPage() {
+  const { dbUser } = useAuth();
+  const canSeeSafeBalance = Boolean(
+    dbUser && canViewSafeBalance(dbUser.role, dbUser.permissions)
+  );
   const [payables, setPayables] = useState<PayableInvoice[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierSummary[]>([]);
   const [safes, setSafes] = useState<SafeOption[]>([]);
@@ -480,7 +486,9 @@ export default function PayablesPage() {
                   <option value="">اختر الخزينة</option>
                   {safes.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name} (الرصيد: {fmtMoney(Number(s.currentBalance || 0))})
+                      {canSeeSafeBalance && s.currentBalance != null
+                        ? `${s.name} (الرصيد: ${fmtMoney(Number(s.currentBalance))})`
+                        : s.name}
                     </option>
                   ))}
                 </select>

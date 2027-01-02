@@ -67,7 +67,7 @@ export default function PatientsClient({
   const [patientsList, setPatientsList] = useState<PatientItem[]>(initialPatients);
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('table');
-  const [sortMode, setSortMode] = useState<SortMode>('amount');
+  const [sortMode, setSortMode] = useState<SortMode>('recent');
   const [showModal, setShowModal] = useState(false);
   const [editingPatient, setEditingPatient] = useState<PatientItem | null>(null);
   const [loading, setLoading] = useState(false);
@@ -97,7 +97,10 @@ export default function PatientsClient({
       }
       const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
       const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-      return timeB - timeA;
+      if (timeB !== timeA) return timeB - timeA;
+      const numA = Number.parseInt(String(a.fileNumber || '').replace(/\D/g, ''), 10) || 0;
+      const numB = Number.parseInt(String(b.fileNumber || '').replace(/\D/g, ''), 10) || 0;
+      return numB - numA;
     };
 
     return filterAndRankByName(
@@ -387,16 +390,35 @@ export default function PatientsClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                setSortMode((prev) => (prev === 'amount' ? 'recent' : 'amount'))
-              }
-              className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+            <div
+              className="inline-flex items-center p-1 rounded-xl bg-slate-100/80 border border-slate-200/60"
+              role="group"
+              aria-label="ترتيب المرضى"
             >
-              <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
-              {sortMode === 'amount' ? 'الأعلى قيمة' : 'الأحدث'}
-            </button>
+              <button
+                type="button"
+                onClick={() => setSortMode('recent')}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  sortMode === 'recent'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <ArrowUpDown className="w-3.5 h-3.5" />
+                الأحدث
+              </button>
+              <button
+                type="button"
+                onClick={() => setSortMode('amount')}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  sortMode === 'amount'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                الأعلى قيمة
+              </button>
+            </div>
 
             <div className="inline-flex items-center p-1 rounded-xl bg-slate-100/80 border border-slate-200/60">
               <button

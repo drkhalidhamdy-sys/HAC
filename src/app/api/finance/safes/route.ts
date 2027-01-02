@@ -13,6 +13,7 @@ import {
 } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
 import {
+  canViewSafeBalance,
   hasExplicitSafePermissions,
   hasSafePermission,
   resolveEffectivePermissions,
@@ -85,7 +86,17 @@ export async function GET(req: Request) {
           return true;
         });
 
-    return NextResponse.json({ safes: visibleRows });
+    const allowSafeBalance = canViewSafeBalance(
+      auth.dbUser.role,
+      auth.dbUser.permissions
+    );
+
+    return NextResponse.json({
+      safes: allowSafeBalance
+        ? visibleRows
+        : visibleRows.map((s) => ({ ...s, currentBalance: null })),
+      canViewSafeBalance: allowSafeBalance,
+    });
   } catch (error) {
     console.error('GET /api/finance/safes error:', error);
     return NextResponse.json(

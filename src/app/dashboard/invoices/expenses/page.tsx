@@ -109,14 +109,30 @@ export default async function ExpensesPage() {
     console.error("ExpensesPage query error:", error);
   }
 
+  const ssrSafes = safeRows.map((s) => ({
+    ...s,
+    currentBalance: null,
+  }));
+
+  const ssrDoctors = doctorsList.map((d) => ({
+    id: d.id,
+    fullName: d.fullName,
+    commissionRate: 0,
+    totalRevenue: 0,
+    doctorEarnedShare: 0,
+    totalDoctorExpensesShare: 0,
+    totalPaidOut: 0,
+    netBalanceDue: 0,
+  }));
+
   return (
     <ExpensesClient
       initialExpenses={JSON.parse(JSON.stringify(expenseRows))}
       initialCategories={JSON.parse(JSON.stringify(categoryRows))}
-      initialSafes={JSON.parse(JSON.stringify(safeRows))}
+      initialSafes={JSON.parse(JSON.stringify(ssrSafes))}
       initialSpecialExpenses={JSON.parse(JSON.stringify(specialExpenses))}
       initialEmployees={JSON.parse(JSON.stringify(employees))}
-      initialDoctors={JSON.parse(JSON.stringify(doctorsList))}
+      initialDoctors={JSON.parse(JSON.stringify(ssrDoctors))}
     />
   );
 }

@@ -20,6 +20,8 @@ import PrescriptionPrintModal from "@/components/prescription/PrescriptionPrintM
 import type { PrescriptionSheetData } from "@/components/prescription/PrescriptionA5Sheet";
 import InvoiceReceiptPrintModal from "@/components/InvoiceReceiptPrintModal";
 import { getUserSystemSignature } from "@/lib/user-signature";
+import { useAuth } from "@/components/AuthProvider";
+import { canViewSafeBalance } from "@/lib/permissions";
 
 export interface InvoiceTrackingItem {
   id: string;
@@ -73,7 +75,7 @@ export interface InvoiceTrackingItem {
 interface SafeOption {
   id: string;
   name: string;
-  currentBalance?: number;
+  currentBalance?: number | null;
 }
 
 const STATUS_SELECT_OPTIONS = [
@@ -163,6 +165,10 @@ export default function InvoiceTrackingModal({
   onInvoiceUpdated: (updated: InvoiceTrackingItem) => void;
   onRequestRefund: (invoice: InvoiceTrackingItem) => void;
 }) {
+  const { dbUser } = useAuth();
+  const canSeeSafeBalance = Boolean(
+    dbUser && canViewSafeBalance(dbUser.role, dbUser.permissions)
+  );
   const [activeTab, setActiveTab] = useState<"details" | "payments">(initialTab);
   const [liveSafes, setLiveSafes] = useState<SafeOption[]>(safes);
 
@@ -954,7 +960,9 @@ export default function InvoiceTrackingModal({
                             <option value="">-- اختر الخزينة --</option>
                             {(liveSafes.length > 0 ? liveSafes : safes).map((s) => (
                               <option key={s.id} value={s.id}>
-                                {s.name} (الرصيد: {formatMoney(Number(s.currentBalance ?? 0))} EGP)
+                                {canSeeSafeBalance && s.currentBalance != null
+                                  ? `${s.name} (الرصيد: ${formatMoney(Number(s.currentBalance))} EGP)`
+                                  : s.name}
                               </option>
                             ))}
                           </>

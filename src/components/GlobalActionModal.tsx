@@ -23,6 +23,10 @@ import InvoiceReceiptPrintModal, {
 } from "@/components/InvoiceReceiptPrintModal";
 import { useAuth } from "@/components/AuthProvider";
 import { getUserSystemSignature } from "@/lib/user-signature";
+import {
+  canViewDoctorFinancialDetails,
+  canViewSafeBalance,
+} from "@/lib/permissions";
 
 export type { ModalActionType };
 
@@ -39,6 +43,12 @@ export default function GlobalActionModal({
 }: GlobalActionModalProps) {
   const router = useRouter();
   const { dbUser } = useAuth();
+  const canSeeSafeBalance = Boolean(
+    dbUser && canViewSafeBalance(dbUser.role, dbUser.permissions)
+  );
+  const canSeeDoctorFinance = Boolean(
+    dbUser && canViewDoctorFinancialDetails(dbUser.role, dbUser.permissions)
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [issuedReceipt, setIssuedReceipt] = useState<IssuedInvoiceReceiptData | null>(null);
@@ -207,7 +217,9 @@ export default function GlobalActionModal({
           fetch("/api/appointments", { headers: authHeaders }).then(safeJson).catch(() => []),
           fetch("/api/hr/employees", { headers: authHeaders }).then(safeJson).catch(() => []),
           fetch("/api/hr/departments", { headers: authHeaders }).then(safeJson).catch(() => []),
-          fetch("/api/doctors/commissions", { headers: authHeaders }).then(safeJson).catch(() => []),
+          canSeeDoctorFinance
+            ? fetch("/api/doctors/commissions", { headers: authHeaders }).then(safeJson).catch(() => [])
+            : Promise.resolve([]),
           fetch("/api/finance/safes", { headers: authHeaders, cache: "no-store" }).then(safeJson).catch(() => null),
         ])
           .then(([pts, docs, srvs, apps, emps, depts, commRates, safesData]) => {
@@ -1493,12 +1505,12 @@ export default function GlobalActionModal({
                         <option value="">-- اختر الخزينة --</option>
                         {safesList.map((s: any) => (
                           <option key={s.id} value={s.id}>
-                            {s.name} (الرصيد:{" "}
-                            {Number(s.currentBalance ?? 0).toLocaleString("en-US", {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}{" "}
-                            EGP)
+                            {canSeeSafeBalance && s.currentBalance != null
+                              ? `${s.name} (الرصيد: ${Number(s.currentBalance).toLocaleString("en-US", {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })} EGP)`
+                              : s.name}
                           </option>
                         ))}
                       </>
@@ -1559,7 +1571,7 @@ export default function GlobalActionModal({
                   <span>الإجمالي</span>
                   <span className="font-mono text-[#0284c7]" dir="ltr">EGP {totals.grandTotal.toFixed(2)}</span>
                 </div>
-                {totals.hasDoctorFormula && (
+                {canSeeDoctorFinance && totals.hasDoctorFormula && (
                   <div className="pt-1.5 mt-1 border-t border-slate-200/80 flex items-center justify-between text-[11px] font-bold text-indigo-700">
                     <span>
                       نصيب الطبيب (حسب معادلة نسبته المسجلة)
@@ -1949,7 +1961,7 @@ export default function GlobalActionModal({
                         </select>
                       </div>
 
-                      {selectedExpDoctorSummary && (
+                      {canSeeDoctorFinance && selectedExpDoctorSummary && (
                         <div className="bg-white rounded-xl border border-slate-200/80 p-3 space-y-2.5">
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
                             <div>
@@ -2114,7 +2126,9 @@ export default function GlobalActionModal({
                     .filter((s: any) => s.isActive)
                     .map((s: any) => (
                       <option key={s.id} value={s.id}>
-                        {s.name} ({Number(s.currentBalance ?? 0).toLocaleString()} ج.م)
+                        {canSeeSafeBalance && s.currentBalance != null
+                          ? `${s.name} (${Number(s.currentBalance).toLocaleString()} ج.م)`
+                          : s.name}
                       </option>
                     ))}
                   <option value="">بدون خصم من خزينة</option>

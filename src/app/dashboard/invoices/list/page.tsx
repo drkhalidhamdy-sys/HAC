@@ -38,10 +38,15 @@ export default async function InvoicesListPage() {
     console.error("InvoicesListPage query error:", error);
   }
 
+  const ssrSafes = safeRows.map((s) => ({
+    ...s,
+    currentBalance: null,
+  }));
+
   return (
     <InvoicesListClient
       initialInvoices={JSON.parse(JSON.stringify(invoiceRows))}
-      safes={JSON.parse(JSON.stringify(safeRows))}
+      safes={JSON.parse(JSON.stringify(ssrSafes))}
     />
   );
 }

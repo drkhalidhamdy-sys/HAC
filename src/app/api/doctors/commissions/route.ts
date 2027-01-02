@@ -9,7 +9,10 @@ import {
   specialties,
 } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
-import { resolveEffectivePermissions } from '@/lib/permissions';
+import {
+  canViewDoctorFinancialDetails,
+  resolveEffectivePermissions,
+} from '@/lib/permissions';
 import { logAudit, logDeletion } from '@/lib/security';
 
 const ALLOWED_COMMISSION_TYPES = new Set(['PERCENTAGE', 'FIXED']);
@@ -34,6 +37,13 @@ function revalidateCommissionPaths() {
 export async function GET(req: Request) {
   const auth = await requireApiAuth(req);
   if ('errorResponse' in auth && auth.errorResponse) return auth.errorResponse;
+
+  if (!canViewDoctorFinancialDetails(auth.dbUser.role, auth.dbUser.permissions)) {
+    return NextResponse.json(
+      { error: 'ليس لديك صلاحية الاطلاع على نسب الأطباء' },
+      { status: 403 }
+    );
+  }
 
   try {
     const { searchParams } = new URL(req.url);

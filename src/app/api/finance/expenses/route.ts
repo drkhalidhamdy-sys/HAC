@@ -14,6 +14,8 @@ import {
 } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
 import {
+  canViewDoctorFinancialDetails,
+  canViewSafeBalance,
   hasExplicitSafePermissions,
   hasPermission,
   hasSafePermission,
@@ -180,13 +182,41 @@ export async function GET(req: Request) {
             hasSafePermission(auth.dbUser.role, auth.dbUser.permissions, s.id, 'view')
           );
 
+    const allowSafeBalance = canViewSafeBalance(
+      auth.dbUser.role,
+      auth.dbUser.permissions
+    );
+    const allowDoctorFinance = canViewDoctorFinancialDetails(
+      auth.dbUser.role,
+      auth.dbUser.permissions
+    );
+
+    const sanitizedSafes = allowSafeBalance
+      ? visibleSafes
+      : visibleSafes.map((s) => ({ ...s, currentBalance: null }));
+
+    const sanitizedDoctors = allowDoctorFinance
+      ? specialCtx.doctors
+      : specialCtx.doctors.map((d) => ({
+          id: d.id,
+          fullName: d.fullName,
+          commissionRate: 0,
+          totalRevenue: 0,
+          doctorEarnedShare: 0,
+          totalDoctorExpensesShare: 0,
+          totalPaidOut: 0,
+          netBalanceDue: 0,
+        }));
+
     return NextResponse.json({
       expenses: expenseRows,
       categories,
-      safes: visibleSafes,
+      safes: sanitizedSafes,
       specialExpenses: specialCtx.specialExpenses,
       employees: specialCtx.employees,
-      doctors: specialCtx.doctors,
+      doctors: sanitizedDoctors,
+      canViewSafeBalance: allowSafeBalance,
+      canViewDoctorFinancialDetails: allowDoctorFinance,
     });
   } catch (error) {
     console.error('GET /api/finance/expenses error:', error);

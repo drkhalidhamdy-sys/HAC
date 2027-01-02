@@ -5,7 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getAuthHeaders, onAnyAuthStateChanged } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
-import { hasPermission } from "@/lib/permissions";
+import {
+  canViewDoctorFinancialDetails,
+  canViewSafeBalance,
+  hasPermission,
+} from "@/lib/permissions";
 import {
   Receipt,
   Plus,
@@ -72,7 +76,7 @@ interface CategoryRow {
 interface SafeRow {
   id: string;
   name: string;
-  currentBalance: number;
+  currentBalance: number | null;
   isActive: boolean;
 }
 
@@ -155,6 +159,12 @@ export default function ExpensesClient({
       hasPermission(dbUser.role, dbUser.permissions, "invoices", "expenses", "delete")
   );
   const canDeleteCategory = canEditExpense && canDeleteExpense;
+  const canSeeSafeBalance = Boolean(
+    dbUser && canViewSafeBalance(dbUser.role, dbUser.permissions)
+  );
+  const canSeeDoctorFinance = Boolean(
+    dbUser && canViewDoctorFinancialDetails(dbUser.role, dbUser.permissions)
+  );
 
   const [expensesList, setExpensesList] =
     useState<ExpenseRow[]>(initialExpenses);
@@ -1567,7 +1577,7 @@ export default function ExpensesClient({
                         </select>
                       </div>
 
-                      {selectedDoctorSummary && (
+                      {canSeeDoctorFinance && selectedDoctorSummary && (
                         <div className="bg-white rounded-xl border border-slate-200/80 p-3 space-y-2.5">
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
                             <div>
@@ -1732,8 +1742,9 @@ export default function ExpensesClient({
                     .filter((s) => s.isActive)
                     .map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.name} ({Number(s.currentBalance ?? 0).toLocaleString()}{" "}
-                        ج.م)
+                        {canSeeSafeBalance && s.currentBalance != null
+                          ? `${s.name} (${Number(s.currentBalance).toLocaleString()} ج.م)`
+                          : s.name}
                       </option>
                     ))}
                   <option value="">بدون خصم من خزينة</option>
