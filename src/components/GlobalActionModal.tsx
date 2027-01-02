@@ -21,6 +21,8 @@ import { filterAndRankByName } from "@/lib/name-search";
 import InvoiceReceiptPrintModal, {
   type IssuedInvoiceReceiptData,
 } from "@/components/InvoiceReceiptPrintModal";
+import { useAuth } from "@/components/AuthProvider";
+import { getUserSystemSignature } from "@/lib/user-signature";
 
 export type { ModalActionType };
 
@@ -36,6 +38,7 @@ export default function GlobalActionModal({
   onSuccess,
 }: GlobalActionModalProps) {
   const router = useRouter();
+  const { dbUser } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [issuedReceipt, setIssuedReceipt] = useState<IssuedInvoiceReceiptData | null>(null);
@@ -205,7 +208,7 @@ export default function GlobalActionModal({
           fetch("/api/hr/employees", { headers: authHeaders }).then(safeJson).catch(() => []),
           fetch("/api/hr/departments", { headers: authHeaders }).then(safeJson).catch(() => []),
           fetch("/api/doctors/commissions", { headers: authHeaders }).then(safeJson).catch(() => []),
-          fetch("/api/finance/safes", { headers: authHeaders }).then(safeJson).catch(() => null),
+          fetch("/api/finance/safes", { headers: authHeaders, cache: "no-store" }).then(safeJson).catch(() => null),
         ])
           .then(([pts, docs, srvs, apps, emps, depts, commRates, safesData]) => {
             if (cancelled) return;
@@ -214,7 +217,9 @@ export default function GlobalActionModal({
               : Array.isArray(safesData?.safes)
               ? safesData.safes
               : [];
-            const activeSafes = rawSafes.filter((s: any) => s && s.isActive !== false);
+            const activeSafes = rawSafes.filter(
+              (s: any) => s && s.isActive !== false && s.isLinkedToAccounts !== false
+            );
             setSafesList(activeSafes);
             if (activeSafes.length > 0) {
               setInvSafeId((prev) =>
@@ -222,6 +227,8 @@ export default function GlobalActionModal({
                   ? prev
                   : String(activeSafes[0].id)
               );
+            } else {
+              setInvSafeId("");
             }
             setPatientsList(Array.isArray(pts) ? pts : pts?.patients || []);
             const resolvedDocs = Array.isArray(docs) ? docs : docs?.doctors || [];
@@ -873,6 +880,7 @@ export default function GlobalActionModal({
           doctorName: selectedDoc?.name || selectedDoc?.fullName || "",
           specialty: invSpecialty || selectedDoc?.specialty?.name || selectedDoc?.specialty || null,
           nurseName: invNurse.trim() || null,
+          cashierName: dbUser ? getUserSystemSignature(dbUser, "") || null : null,
           safeName: responseData?.safeName || (paidNum > 0 ? selectedSafe?.name || null : null),
           paymentMethodName: responseData?.paymentMethodName || null,
           items: receiptItems,

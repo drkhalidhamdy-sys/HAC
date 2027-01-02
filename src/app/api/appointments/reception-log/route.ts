@@ -10,6 +10,7 @@ import {
   users,
 } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
+import { getUserSystemSignature } from '@/lib/user-signature';
 
 function extractDateChangeLabel(
   logs: { action: string; oldData: unknown; newData: unknown; createdAt: Date }[]
@@ -67,6 +68,7 @@ export async function GET(req: Request) {
           .select({
             id: users.id,
             fullName: users.fullName,
+            systemSignature: users.systemSignature,
             email: users.email,
           })
           .from(users),
@@ -95,7 +97,7 @@ export async function GET(req: Request) {
       ]);
 
     const userMap = new Map(
-      userRows.map((u) => [u.id, u.fullName || u.email || 'موظف الاستقبال'])
+      userRows.map((u) => [u.id, getUserSystemSignature(u, 'موظف الاستقبال')])
     );
 
     const refundsByInvoice = new Map<string, string[]>();

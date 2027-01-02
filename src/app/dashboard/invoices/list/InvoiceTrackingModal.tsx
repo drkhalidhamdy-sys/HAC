@@ -19,6 +19,7 @@ import type { UnifiedCenterSettings } from "@/lib/center-settings";
 import PrescriptionPrintModal from "@/components/prescription/PrescriptionPrintModal";
 import type { PrescriptionSheetData } from "@/components/prescription/PrescriptionA5Sheet";
 import InvoiceReceiptPrintModal from "@/components/InvoiceReceiptPrintModal";
+import { getUserSystemSignature } from "@/lib/user-signature";
 
 export interface InvoiceTrackingItem {
   id: string;
@@ -46,6 +47,11 @@ export interface InvoiceTrackingItem {
   specialty?: {
     id?: string;
     name?: string;
+  } | null;
+  createdBy?: {
+    id?: string;
+    fullName?: string;
+    systemSignature?: string | null;
   } | null;
   items?: Array<{
     id: string;
@@ -207,8 +213,11 @@ export default function InvoiceTrackingModal({
   }, [invoice.id, initialTab]);
 
   useEffect(() => {
-    if (safes.length > 0 && liveSafes.length === 0) {
-      setLiveSafes(safes);
+    const linkedProps = safes.filter(
+      (s: any) => s && s.isActive !== false && s.isLinkedToAccounts !== false
+    );
+    if (linkedProps.length > 0 && liveSafes.length === 0) {
+      setLiveSafes(linkedProps);
     }
   }, [safes, liveSafes.length]);
 
@@ -230,12 +239,12 @@ export default function InvoiceTrackingModal({
         if (safesRes && safesRes.ok) {
           const json = await safesRes.json();
           const list: SafeOption[] = (Array.isArray(json?.safes) ? json.safes : []).filter(
-            (s: any) => s && s.isActive !== false
+            (s: any) => s && s.isActive !== false && s.isLinkedToAccounts !== false
           );
-          if (active && list.length > 0) {
+          if (active) {
             setLiveSafes(list);
             setSelectedSafeId((prev) =>
-              prev && list.some((s) => s.id === prev) ? prev : list[0].id
+              prev && list.some((s) => s.id === prev) ? prev : list[0]?.id || ""
             );
           }
         }
@@ -590,10 +599,22 @@ export default function InvoiceTrackingModal({
                 </div>
               </div>
 
-              {/* Doctor */}
-              <div className="space-y-0.5">
-                <div className="text-[11px] font-medium text-slate-400">الطبيب</div>
-                <div className="text-sm font-bold text-slate-800">{doctorName}</div>
+              {/* Doctor & Issuer Signature */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-0.5">
+                  <div className="text-[11px] font-medium text-slate-400">الطبيب</div>
+                  <div className="text-sm font-bold text-slate-800">{doctorName}</div>
+                </div>
+                {invoice.createdBy && (
+                  <div className="space-y-0.5">
+                    <div className="text-[11px] font-medium text-slate-400">
+                      الموظف / الإمضاء
+                    </div>
+                    <div className="text-sm font-bold text-slate-800">
+                      {getUserSystemSignature(invoice.createdBy, "—")}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Line Items Card */}
@@ -971,6 +992,9 @@ export default function InvoiceTrackingModal({
             patientPhone: invoice.patient?.phone || null,
             doctorName,
             specialty: specialtyName || null,
+            cashierName: invoice.createdBy
+              ? getUserSystemSignature(invoice.createdBy, "") || null
+              : null,
             safeName: invoice.payments?.[0]?.safe?.name || null,
             paymentMethodName: invoice.payments?.[0]?.paymentMethod?.name || null,
             items: displayItems.map((line) => ({

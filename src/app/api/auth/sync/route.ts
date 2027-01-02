@@ -50,6 +50,7 @@ export async function POST(req: Request) {
           uid: u.uid,
           email: u.email,
           fullName: u.fullName,
+          systemSignature: u.systemSignature ?? null,
           role: u.role,
           department: u.department,
           jobTitle: u.jobTitle,

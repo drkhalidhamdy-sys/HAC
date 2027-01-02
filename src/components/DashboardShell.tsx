@@ -730,8 +730,11 @@ export default function DashboardShell({
               </div>
               {!isNarrow && (
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-800 group-hover:text-teal-700 truncate transition-colors">
-                    {dbUser?.fullName || user.displayName || user.email}
+                  <div
+                    className="text-xs font-bold text-slate-800 group-hover:text-teal-700 truncate transition-colors"
+                    title={dbUser?.fullName || user.displayName || user.email || undefined}
+                  >
+                    {dbUser?.systemSignature?.trim() || dbUser?.fullName || user.displayName || user.email}
                   </div>
                   <div className="text-[11px] text-slate-400 truncate">
                     {dbUser ? getRoleMeta(dbUser.role).label : user.email}

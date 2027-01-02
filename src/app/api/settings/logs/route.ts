@@ -4,6 +4,7 @@ import { db } from '@/db/index.ts';
 import { auditLogs, deletedLogs, users } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
 import { hasPermission } from '@/lib/permissions';
+import { getUserSystemSignature } from '@/lib/user-signature';
 
 export async function GET(req: Request) {
   try {
@@ -33,6 +34,7 @@ export async function GET(req: Request) {
       .select({
         id: users.id,
         fullName: users.fullName,
+        systemSignature: users.systemSignature,
         email: users.email,
         role: users.role,
       })
@@ -52,7 +54,7 @@ export async function GET(req: Request) {
         return {
           id: r.id,
           userId: r.userId,
-          userName: u?.fullName || u?.email || 'النظام',
+          userName: getUserSystemSignature(u, 'النظام'),
           userEmail: u?.email || '',
           userRole: u?.role || '',
           entity: r.entity,
@@ -77,7 +79,7 @@ export async function GET(req: Request) {
       return {
         id: r.id,
         userId: r.userId,
-        userName: u?.fullName || u?.email || 'النظام',
+        userName: getUserSystemSignature(u, 'النظام'),
         userEmail: u?.email || '',
         userRole: u?.role || '',
         action: r.action,

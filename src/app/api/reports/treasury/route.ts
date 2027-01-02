@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { asc, desc, eq, inArray } from 'drizzle-orm';
+import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '@/db/index.ts';
 import {
   centerSettings,
@@ -216,7 +216,7 @@ export async function GET(req: Request) {
             notes: safeTransactions.notes,
             isRegistered: safeTransactions.isRegistered,
             createdAt: safeTransactions.createdAt,
-            userName: users.fullName,
+            userName: sql<string | null>`coalesce(nullif(trim(${users.systemSignature}), ''), ${users.fullName})`,
           })
           .from(safeTransactions)
           .leftJoin(users, eq(safeTransactions.userId, users.id))
@@ -243,7 +243,7 @@ export async function GET(req: Request) {
             actualBalance: safeClosings.actualBalance,
             difference: safeClosings.difference,
             isClosed: safeClosings.isClosed,
-            closedByName: users.fullName,
+            closedByName: sql<string | null>`coalesce(nullif(trim(${users.systemSignature}), ''), ${users.fullName})`,
           })
           .from(safeClosings)
           .leftJoin(users, eq(safeClosings.closedById, users.id))

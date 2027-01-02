@@ -186,8 +186,11 @@ export default function Navbar({
             )}
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-bold text-slate-800 group-hover:text-teal-700 truncate transition-colors">
-              {dbUser?.fullName || user.displayName || user.email}
+            <div
+              className="text-xs font-bold text-slate-800 group-hover:text-teal-700 truncate transition-colors"
+              title={dbUser?.fullName || user.displayName || user.email || undefined}
+            >
+              {dbUser?.systemSignature?.trim() || dbUser?.fullName || user.displayName || user.email}
             </div>
             <div className="text-[10px] text-slate-500 truncate">
               {dbUser ? getRoleMeta(dbUser.role).label : user.email}

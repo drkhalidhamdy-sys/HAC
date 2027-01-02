@@ -41,6 +41,7 @@ export interface AppDbUser {
   username?: string | null;
   email: string | null;
   fullName: string;
+  systemSignature?: string | null;
   role: string;
   department: string | null;
   jobTitle: string | null;

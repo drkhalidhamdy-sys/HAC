@@ -26,6 +26,7 @@ export interface IssuedInvoiceReceiptData {
   doctorName?: string | null;
   specialty?: string | null;
   nurseName?: string | null;
+  cashierName?: string | null;
   safeName?: string | null;
   paymentMethodName?: string | null;
   items: IssuedInvoiceReceiptItem[];
@@ -265,6 +266,14 @@ function ReceiptSheetContent({
               </span>
             </div>
           )}
+          {receipt.cashierName && (
+            <div className="flex justify-between gap-1.5">
+              <span className="text-slate-500 print:text-black">الموظف:</span>
+              <span className="font-semibold text-slate-900 print:text-black text-left">
+                {receipt.cashierName}
+              </span>
+            </div>
+          )}
           <div className="flex justify-between gap-1.5">
             <span className="text-slate-500 print:text-black">الحالة:</span>
             <span className="font-bold text-slate-900 print:text-black">{statusInfo.label}</span>
@@ -434,6 +443,12 @@ function ReceiptSheetContent({
             <strong className="font-mono text-slate-900" dir="ltr">
               {receipt.patientPhone}
             </strong>
+          </div>
+        )}
+        {receipt.cashierName && (
+          <div>
+            <span className="text-slate-500">الموظف / الإمضاء: </span>
+            <strong className="text-slate-900">{receipt.cashierName}</strong>
           </div>
         )}
       </div>

@@ -15,6 +15,7 @@ import {
   users,
 } from "@/db/schema.ts";
 import SafeDetailClient from "./SafeDetailClient";
+import { getUserSystemSignature } from "@/lib/user-signature";
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +61,9 @@ export default async function SafeDetailPage({
         registeredById: safeTransactions.registeredById,
         createdAt: safeTransactions.createdAt,
         userName: users.fullName,
+        userSignature: users.systemSignature,
         registeredByName: registeredByUser.fullName,
+        registeredBySignature: registeredByUser.systemSignature,
       })
       .from(safeTransactions)
       .leftJoin(users, eq(safeTransactions.userId, users.id))
@@ -115,6 +118,7 @@ export default async function SafeDetailPage({
         difference: safeClosings.difference,
         isClosed: safeClosings.isClosed,
         closedByName: users.fullName,
+        closedBySignature: users.systemSignature,
       })
       .from(safeClosings)
       .leftJoin(users, eq(safeClosings.closedById, users.id))
@@ -126,13 +130,36 @@ export default async function SafeDetailPage({
     db.select().from(expenseCategories).orderBy(asc(expenseCategories.name)),
   ]);
 
+  const mappedTransactions = transactionsRows.map((tx) => ({
+    ...tx,
+    userName: getUserSystemSignature(
+      { fullName: tx.userName, systemSignature: tx.userSignature },
+      ""
+    ) || null,
+    registeredByName: tx.registeredById
+      ? getUserSystemSignature(
+          { fullName: tx.registeredByName, systemSignature: tx.registeredBySignature },
+          ""
+        ) || null
+      : null,
+  }));
+
+  const mappedClosings = closingsRows.map((c) => ({
+    ...c,
+    closedByName:
+      getUserSystemSignature(
+        { fullName: c.closedByName, systemSignature: c.closedBySignature },
+        ""
+      ) || null,
+  }));
+
   return (
     <SafeDetailClient
       initialSafe={JSON.parse(JSON.stringify(safe))}
-      transactions={JSON.parse(JSON.stringify(transactionsRows))}
+      transactions={JSON.parse(JSON.stringify(mappedTransactions))}
       expenses={JSON.parse(JSON.stringify(expensesRows))}
       payments={JSON.parse(JSON.stringify(paymentsRows))}
-      closings={JSON.parse(JSON.stringify(closingsRows))}
+      closings={JSON.parse(JSON.stringify(mappedClosings))}
       allSafes={JSON.parse(JSON.stringify(otherSafesRows))}
       expenseCategories={JSON.parse(JSON.stringify(categoryRows))}
     />

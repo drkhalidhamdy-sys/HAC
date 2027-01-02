@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { db } from '@/db/index.ts';
 import {
@@ -33,7 +33,11 @@ export async function GET(req: Request) {
         with: { patient: true, doctor: true, specialty: true },
         orderBy: [desc(invoices.createdAt)],
       }),
-      db.select().from(safes).where(eq(safes.isActive, true)).orderBy(safes.name),
+      db
+        .select()
+        .from(safes)
+        .where(and(eq(safes.isActive, true), eq(safes.isLinkedToAccounts, true)))
+        .orderBy(safes.name),
       db.select().from(paymentMethods).where(eq(paymentMethods.isActive, true)),
     ]);
 
@@ -137,6 +141,12 @@ export async function POST(req: Request) {
     const [targetSafe] = await db.select().from(safes).where(eq(safes.id, safeId));
     if (!targetSafe || !targetSafe.isActive) {
       return NextResponse.json({ error: 'الخزينة المحددة غير متاحة' }, { status: 404 });
+    }
+    if (!targetSafe.isLinkedToAccounts) {
+      return NextResponse.json(
+        { error: 'لا يمكن تحصيل فاتورة في خزينة غير مرتبطة بالحسابات' },
+        { status: 400 }
+      );
     }
 
     let methodId = requestedMethodId;

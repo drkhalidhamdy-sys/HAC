@@ -19,10 +19,32 @@ interface DailyReportResponse {
     priorDayRefundCount?: number;
     totalOutstandingToday: number;
     netDay: number;
+    storeSafeRemittanceTotal?: number;
   };
   storeSupplySummary?: {
+    storeSafeName?: string;
     totalAmount: number;
+    autoServiceSuppliesTotal?: number;
+    autoServiceSuppliesCount?: number;
+    autoServiceSuppliesReversalsTotal?: number;
+    doctorDisbursementsTotal?: number;
+    doctorDisbursementsCount?: number;
     count: number;
+    bySourceSafe?: {
+      safeName: string;
+      autoAmount: number;
+      disbursementAmount: number;
+      totalAmount: number;
+    }[];
+    autoServiceSupplyItems?: {
+      id: string;
+      referenceId: string;
+      invoiceNumber: string;
+      safeName: string;
+      amount: number;
+      description: string;
+      createdAt: string;
+    }[];
     items: {
       id: string;
       expenseVoucherNo: string;
@@ -126,6 +148,22 @@ export default function DailyReportPage() {
     data?.summary.totalOutflow ??
     (data ? data.summary.totalExpenses + data.summary.totalRefunds : 0);
   const netDay = data?.summary.netDay ?? 0;
+  const storeSafeName = data?.storeSupplySummary?.storeSafeName || 'خزينة المخزن';
+  const storeRemittanceTotal =
+    data?.storeSupplySummary?.totalAmount ??
+    data?.summary.storeSafeRemittanceTotal ??
+    0;
+  const autoSuppliesTotal = data?.storeSupplySummary?.autoServiceSuppliesTotal ?? 0;
+  const autoSuppliesCount = data?.storeSupplySummary?.autoServiceSuppliesCount ?? 0;
+  const doctorDisbursementsTotal =
+    data?.storeSupplySummary?.doctorDisbursementsTotal ?? 0;
+  const doctorDisbursementsCount =
+    data?.storeSupplySummary?.doctorDisbursementsCount ??
+    data?.storeSupplySummary?.items?.length ??
+    0;
+  const autoSupplyItems = data?.storeSupplySummary?.autoServiceSupplyItems ?? [];
+  const disbursementItems = data?.storeSupplySummary?.items ?? [];
+  const remittanceBySourceSafe = data?.storeSupplySummary?.bySourceSafe ?? [];
 
   const byDoctor = data?.byDoctor ?? [];
   const expensesByCategory = data?.expensesByCategory ?? [];
@@ -195,9 +233,9 @@ export default function DailyReportPage() {
         </div>
       ) : (
         <>
-          {/* Summary 3 Pastel KPI Cards */}
+          {/* Summary 4 Pastel KPI Cards */}
           <div className="bg-white rounded-2xl border border-slate-200/70 shadow-xs p-4 space-y-3.5">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <PastelKpiCard
                 label="إجمالي الإيرادات"
                 value={fmtEgp(totalRevenue)}
@@ -215,6 +253,16 @@ export default function DailyReportPage() {
                 value={fmtEgp(netDay)}
                 tone={netDay >= 0 ? 'sky' : 'rose'}
                 subtitle={netDay >= 0 ? 'فائض نقدي موجب' : 'عجز نقدي عن اليوم'}
+              />
+              <PastelKpiCard
+                label={`المطلوب توريده لـ ${storeSafeName}`}
+                value={fmtEgp(storeRemittanceTotal)}
+                tone="amber"
+                subtitle={
+                  storeRemittanceTotal > 0
+                    ? `تلقائي: ${fmtMoney(autoSuppliesTotal)}${doctorDisbursementsTotal > 0 ? ` · أطباء: ${fmtMoney(doctorDisbursementsTotal)}` : ''}`
+                    : 'لا توجد مستلزمات مطلوبة للتوريد اليوم'
+                }
               />
             </div>
           </div>
@@ -306,78 +354,172 @@ export default function DailyReportPage() {
             )}
           </div>
 
-          {/* 1.5. مستحقات المخزن المصروفة للتحصيل الفعلي من العيادات */}
-          {data.storeSupplySummary && data.storeSupplySummary.totalAmount > 0 && (
-            <div className="bg-emerald-50/80 rounded-2xl border border-emerald-200 shadow-sm overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-emerald-200/80 flex flex-wrap items-center justify-between gap-2 bg-emerald-100/50">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                    <ArrowLeftRight className="w-4 h-4" />
+          {/* 1.5. المبلغ المطلوب توريده لخزنة المخزن (المستلزمات المخصومة تلقائياً + صرف مستلزمات الأطباء) */}
+          {(storeRemittanceTotal > 0 || autoSupplyItems.length > 0 || disbursementItems.length > 0) && (
+            <div className="bg-amber-50/70 rounded-2xl border border-amber-200 shadow-sm overflow-hidden">
+              <div className="px-5 py-4 border-b border-amber-200/80 flex flex-wrap items-center justify-between gap-3 bg-amber-100/50">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+                    <ArrowLeftRight className="w-4.5 h-4.5" />
                   </div>
                   <div>
-                    <h2 className="text-[15px] font-bold text-emerald-950">
-                      مبالغ مصروفة لصالح المخزن (للتحصيل الفعلي من العيادات)
+                    <h2 className="text-[15px] font-bold text-amber-950">
+                      المبلغ المطلوب توريده لـ {storeSafeName}
                     </h2>
-                    <p className="text-xs text-emerald-800 mt-0.5">
-                      تم صرف مبلغ{' '}
-                      <span className="font-mono font-black text-emerald-950" dir="ltr">
-                        {fmtEgp(data.storeSupplySummary.totalAmount)}
-                      </span>{' '}
-                      لصالح خزينة المخزن — ليقوم موظف المخزن بتحصيله نقداً في الواقع من خزينة العيادات
+                    <p className="text-xs text-amber-900/90 mt-0.5">
+                      يشمل قيمة المستلزمات المخصومة تلقائياً من فواتير الخدمات
+                      {doctorDisbursementsTotal > 0
+                        ? ' بالإضافة إلى فواتير صرف مستلزمات الأطباء'
+                        : ''}{' '}
+                      — ليتم تسليمها نقداً إلى {storeSafeName}.
                     </p>
                   </div>
                 </div>
                 <div
-                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white font-mono font-black text-sm tabular-nums"
+                  className="px-4 py-2 rounded-xl bg-amber-600 text-white font-mono font-black text-base tabular-nums shadow-xs"
                   dir="ltr"
                 >
-                  {fmtEgp(data.storeSupplySummary.totalAmount)}
+                  {fmtEgp(storeRemittanceTotal)}
                 </div>
               </div>
 
-              <div className="overflow-x-auto bg-white/80">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-emerald-100 text-emerald-800">
-                      <th className="text-right font-bold px-5 py-2.5 whitespace-nowrap">
-                        خزينة العيادات
-                      </th>
-                      <th className="text-right font-bold px-4 py-2.5 whitespace-nowrap">
-                        البيان / الطبيب
-                      </th>
-                      <th className="text-center font-bold px-4 py-2.5 whitespace-nowrap">
-                        رقم فاتورة الصرف
-                      </th>
-                      <th className="text-left font-bold px-5 py-2.5 whitespace-nowrap">
-                        المبلغ المستحق للمخزن
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-emerald-100/70">
-                    {data.storeSupplySummary.items.map((item) => (
-                      <tr key={item.id} className="hover:bg-emerald-50/40">
-                        <td className="px-5 py-2.5 font-bold text-slate-800 whitespace-nowrap">
-                          {item.safeName}
-                        </td>
-                        <td className="px-4 py-2.5 text-slate-700">
-                          {item.doctorName
-                            ? `حصة المركز (${item.storePct || ''}) — د. ${item.doctorName}`
-                            : item.description}
-                        </td>
-                        <td className="px-4 py-2.5 text-center font-mono font-semibold text-slate-600 whitespace-nowrap">
-                          {item.disbursementVoucherNo || item.expenseVoucherNo}
-                        </td>
-                        <td
-                          className="px-5 py-2.5 text-left font-mono font-black text-emerald-700 tabular-nums whitespace-nowrap"
-                          dir="ltr"
-                        >
-                          {fmtEgp(item.amount)}
-                        </td>
-                      </tr>
+              {/* Breakdown summary bar */}
+              <div className="px-5 py-3 bg-white/90 border-b border-amber-100 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-50 border border-amber-200/80 text-amber-900 font-bold">
+                    <span>مستلزمات مخصومة تلقائياً ({autoSuppliesCount} فاتورة):</span>
+                    <span className="font-mono font-black" dir="ltr">
+                      {fmtEgp(autoSuppliesTotal)}
+                    </span>
+                  </span>
+                  {doctorDisbursementsTotal > 0 && (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-900 font-bold">
+                      <span>صرف مستلزمات أطباء ({doctorDisbursementsCount}):</span>
+                      <span className="font-mono font-black" dir="ltr">
+                        {fmtEgp(doctorDisbursementsTotal)}
+                      </span>
+                    </span>
+                  )}
+                </div>
+
+                {remittanceBySourceSafe.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 text-slate-700">
+                    <span className="font-bold text-slate-500">خزينة السحب:</span>
+                    {remittanceBySourceSafe.map((s) => (
+                      <span
+                        key={s.safeName}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 font-bold"
+                      >
+                        <span>{s.safeName}:</span>
+                        <span className="font-mono text-amber-800" dir="ltr">
+                          {fmtEgp(s.totalAmount)}
+                        </span>
+                      </span>
                     ))}
-                  </tbody>
-                </table>
+                  </div>
+                )}
               </div>
+
+              {/* Auto-deducted service supplies table */}
+              {autoSupplyItems.length > 0 && (
+                <div className="overflow-x-auto bg-white/80">
+                  <div className="px-5 py-2 bg-slate-50/80 border-b border-slate-100 text-[11px] font-black text-slate-600">
+                    تفاصيل المستلزمات المخصومة تلقائياً من فواتير اليوم ({autoSupplyItems.length})
+                  </div>
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-amber-100 text-amber-900">
+                        <th className="text-right font-bold px-5 py-2.5 whitespace-nowrap">
+                          رقم الفاتورة
+                        </th>
+                        <th className="text-right font-bold px-4 py-2.5 whitespace-nowrap">
+                          خزينة الخصم
+                        </th>
+                        <th className="text-right font-bold px-4 py-2.5 whitespace-nowrap">
+                          الخدمة / تفاصيل المستلزمات
+                        </th>
+                        <th className="text-left font-bold px-5 py-2.5 whitespace-nowrap">
+                          قيمة المستلزمات
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-amber-100/70">
+                      {autoSupplyItems.map((item) => (
+                        <tr key={item.id} className="hover:bg-amber-50/40">
+                          <td
+                            className="px-5 py-2.5 font-mono font-bold text-slate-800 whitespace-nowrap text-right"
+                            dir="ltr"
+                          >
+                            {item.invoiceNumber}
+                          </td>
+                          <td className="px-4 py-2.5 font-semibold text-slate-700 whitespace-nowrap">
+                            {item.safeName}
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-700">
+                            {item.description}
+                          </td>
+                          <td
+                            className="px-5 py-2.5 text-left font-mono font-black text-amber-700 tabular-nums whitespace-nowrap"
+                            dir="ltr"
+                          >
+                            {fmtEgp(item.amount)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {/* Doctor disbursements table (if any) */}
+              {disbursementItems.length > 0 && (
+                <div className="overflow-x-auto bg-white/80 border-t border-amber-100">
+                  <div className="px-5 py-2 bg-slate-50/80 border-b border-slate-100 text-[11px] font-black text-slate-600">
+                    فواتير صرف مستلزمات الأطباء لصالح المخزن ({disbursementItems.length})
+                  </div>
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-emerald-100 text-emerald-800">
+                        <th className="text-right font-bold px-5 py-2.5 whitespace-nowrap">
+                          خزينة العيادات
+                        </th>
+                        <th className="text-right font-bold px-4 py-2.5 whitespace-nowrap">
+                          البيان / الطبيب
+                        </th>
+                        <th className="text-center font-bold px-4 py-2.5 whitespace-nowrap">
+                          رقم فاتورة الصرف
+                        </th>
+                        <th className="text-left font-bold px-5 py-2.5 whitespace-nowrap">
+                          المبلغ المستحق للمخزن
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-emerald-100/70">
+                      {disbursementItems.map((item) => (
+                        <tr key={item.id} className="hover:bg-emerald-50/40">
+                          <td className="px-5 py-2.5 font-bold text-slate-800 whitespace-nowrap">
+                            {item.safeName}
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-700">
+                            {item.doctorName
+                              ? `حصة المركز (${item.storePct || ''}) — د. ${item.doctorName}`
+                              : item.description}
+                          </td>
+                          <td className="px-4 py-2.5 text-center font-mono font-semibold text-slate-600 whitespace-nowrap">
+                            {item.disbursementVoucherNo || item.expenseVoucherNo}
+                          </td>
+                          <td
+                            className="px-5 py-2.5 text-left font-mono font-black text-emerald-700 tabular-nums whitespace-nowrap"
+                            dir="ltr"
+                          >
+                            {fmtEgp(item.amount)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
 

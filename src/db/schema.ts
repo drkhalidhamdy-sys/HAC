@@ -22,6 +22,7 @@ export const users = pgTable('users', {
   email: text('email'),
   passwordHash: text('password_hash').notNull().default(''),
   fullName: text('full_name').notNull(),
+  systemSignature: text('system_signature'),
   phone: text('phone'),
   role: text('role').notNull().default('RECEPTIONIST'),
   jobTitle: text('job_title'),
@@ -1653,6 +1654,10 @@ export const invoicesRelations = relations(invoices, ({ one, many }) => ({
   specialty: one(specialties, {
     fields: [invoices.specialtyId],
     references: [specialties.id],
+  }),
+  createdBy: one(users, {
+    fields: [invoices.createdById],
+    references: [users.id],
   }),
   items: many(invoiceItems),
   payments: many(payments),

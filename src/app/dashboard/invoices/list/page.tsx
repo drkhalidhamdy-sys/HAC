@@ -1,6 +1,6 @@
 import { db } from "@/db/index.ts";
 import { invoices, safes } from "@/db/schema.ts";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import InvoicesListClient from "./InvoicesListClient";
 
 export const dynamic = "force-dynamic";
@@ -16,13 +16,23 @@ export default async function InvoicesListPage() {
           patient: true,
           doctor: true,
           specialty: true,
+          createdBy: {
+            columns: {
+              id: true,
+              fullName: true,
+              systemSignature: true,
+            },
+          },
           items: { with: { service: true } },
           payments: { with: { safe: true, paymentMethod: true } },
         },
         orderBy: [desc(invoices.createdAt)],
         limit: 200,
       }),
-      db.select().from(safes).where(eq(safes.isActive, true)),
+      db
+        .select()
+        .from(safes)
+        .where(and(eq(safes.isActive, true), eq(safes.isLinkedToAccounts, true))),
     ]);
   } catch (error) {
     console.error("InvoicesListPage query error:", error);

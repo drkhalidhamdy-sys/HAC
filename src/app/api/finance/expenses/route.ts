@@ -122,6 +122,7 @@ async function fetchExpensesList(
       retroactiveRequestId: expenses.retroactiveRequestId,
       recordedById: expenses.recordedById,
       recordedByName: users.fullName,
+      recordedBySignature: users.systemSignature,
       createdAt: expenses.createdAt,
     })
     .from(expenses)
@@ -137,6 +138,8 @@ async function fetchExpensesList(
       : null;
     return {
       ...row,
+      recordedByName:
+        row.recordedBySignature?.trim() || row.recordedByName || null,
       mainCategoryId: parentCat ? parentCat.id : row.categoryId,
       mainCategoryName: parentCat
         ? parentCat.name

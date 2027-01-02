@@ -38,7 +38,12 @@ export async function GET(req: Request) {
         .orderBy(desc(auditLogs.createdAt))
         .limit(80),
       db
-        .select({ id: users.id, fullName: users.fullName, role: users.role })
+        .select({
+          id: users.id,
+          fullName: users.fullName,
+          systemSignature: users.systemSignature,
+          role: users.role,
+        })
         .from(users),
     ]);
 
@@ -47,11 +52,14 @@ export async function GET(req: Request) {
     return NextResponse.json({
       policy,
       canManageLock: isPeriodLockAdmin(auth.dbUser),
-      auditTrail: logs.map((l) => ({
-        ...l,
-        userName: userMap.get(l.userId)?.fullName || 'مستخدم',
-        userRole: userMap.get(l.userId)?.role || '',
-      })),
+      auditTrail: logs.map((l) => {
+        const u = userMap.get(l.userId);
+        return {
+          ...l,
+          userName: u?.systemSignature?.trim() || u?.fullName || 'مستخدم',
+          userRole: u?.role || '',
+        };
+      }),
     });
   } catch (error: any) {
     console.error('GET /api/finance/period-lock error:', error);

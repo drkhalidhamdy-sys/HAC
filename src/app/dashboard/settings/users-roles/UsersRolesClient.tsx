@@ -48,7 +48,12 @@ import {
   Layers,
   KeyRound,
   Globe,
+  PenLine,
 } from 'lucide-react';
+import {
+  generateSignatureSuggestions,
+  MAX_SYSTEM_SIGNATURE_LENGTH,
+} from '@/lib/user-signature';
 import RoleTemplatesEditor, {
   type RoleTemplateDto,
 } from '@/components/settings/RoleTemplatesEditor';
@@ -61,6 +66,7 @@ interface ManagedUser {
   uid: string | null;
   email: string | null;
   fullName: string;
+  systemSignature?: string | null;
   phone: string | null;
   role: string;
   jobTitle: string | null;
@@ -178,6 +184,8 @@ export default function UsersRolesClient() {
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [draftRole, setDraftRole] = useState<string>('RECEPTIONIST');
   const [draftIsActive, setDraftIsActive] = useState<boolean>(true);
+  const [draftSignature, setDraftSignature] = useState<string>('');
+  const [savingSignature, setSavingSignature] = useState<boolean>(false);
   const [draftPermissions, setDraftPermissions] = useState<UserPermissions>(() =>
     getDefaultPermissionsForRole('RECEPTIONIST')
   );
@@ -197,6 +205,7 @@ export default function UsersRolesClient() {
   const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [formFullName, setFormFullName] = useState('');
+  const [formSystemSignature, setFormSystemSignature] = useState('');
   const [formUsername, setFormUsername] = useState('');
   const [formPassword, setFormPassword] = useState('');
   const [formEmail, setFormEmail] = useState('');
@@ -211,6 +220,7 @@ export default function UsersRolesClient() {
     setSelectedUserId(u.id);
     setDraftRole(u.role);
     setDraftIsActive(u.isActive);
+    setDraftSignature(u.systemSignature || '');
     setDraftPermissions(JSON.parse(JSON.stringify(u.permissions)));
     setIsDirty(false);
     setConfirmDeleteId(null);
@@ -330,7 +340,7 @@ export default function UsersRolesClient() {
     return filterAndRankByName(
       base,
       searchQuery,
-      (u) => [u.fullName],
+      (u) => [u.fullName, u.systemSignature],
       (u) => [u.email, u.phone, u.department, u.jobTitle, getRoleMeta(u.role).label]
     );
   }, [usersList, searchQuery, roleFilter, statusFilter]);
@@ -707,6 +717,7 @@ export default function UsersRolesClient() {
           id: selectedUser.id,
           role: draftRole,
           isActive: draftIsActive,
+          systemSignature: draftSignature,
           permissions: draftPermissions,
         }),
       });
@@ -723,7 +734,7 @@ export default function UsersRolesClient() {
       }
       setFeedback({
         type: 'success',
-        text: `تم حفظ صلاحيات الأقسام الرئيسية والفرعية للمستخدم "${updated.fullName}" بنجاح.`,
+        text: `تم حفظ بيانات وصلاحيات المستخدم "${updated.fullName}" بنجاح.`,
       });
     } catch (err: any) {
       setFeedback({
@@ -732,6 +743,50 @@ export default function UsersRolesClient() {
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleQuickSaveSignature = async (valueOverride?: string) => {
+    if (!selectedUser || isTargetSuperAdminLocked) return;
+    const sigValue = valueOverride !== undefined ? valueOverride : draftSignature;
+    setSavingSignature(true);
+    setFeedback(null);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/settings/users-roles', {
+        method: 'PATCH',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          id: selectedUser.id,
+          systemSignature: sigValue,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'تعذر حفظ إمضاء الموظف');
+      }
+      const updated: ManagedUser = data.user;
+      setUsersList((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      setDraftSignature(updated.systemSignature || '');
+      if (updated.id === currentUserId) {
+        await refreshDbUser();
+      }
+      setFeedback({
+        type: 'success',
+        text: updated.systemSignature
+          ? `تم حفظ إمضاء الموظف "${updated.fullName}" في النظام باسم "${updated.systemSignature}".`
+          : `تمت إعادة إمضاء الموظف "${updated.fullName}" لاستخدام الاسم الكامل الافتراضي.`,
+      });
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        text: err?.message || 'حدث خطأ أثناء حفظ إمضاء الموظف',
+      });
+    } finally {
+      setSavingSignature(false);
     }
   };
 
@@ -996,6 +1051,7 @@ export default function UsersRolesClient() {
     setModalMode('create');
     setEditingUserId(null);
     setFormFullName('');
+    setFormSystemSignature('');
     setFormUsername('');
     setFormPassword('');
     setFormEmail('');
@@ -1011,6 +1067,7 @@ export default function UsersRolesClient() {
     setModalMode('edit');
     setEditingUserId(target.id);
     setFormFullName(target.fullName);
+    setFormSystemSignature(target.systemSignature || '');
     setFormUsername(target.username || '');
     setFormPassword('');
     setFormEmail(target.email || '');
@@ -1038,6 +1095,7 @@ export default function UsersRolesClient() {
           },
           body: JSON.stringify({
             fullName: formFullName,
+            systemSignature: formSystemSignature,
             username: formUsername || undefined,
             password: formPassword || undefined,
             email: formEmail || undefined,
@@ -1069,6 +1127,7 @@ export default function UsersRolesClient() {
           body: JSON.stringify({
             id: editingUserId,
             fullName: formFullName,
+            systemSignature: formSystemSignature,
             username: formUsername,
             password: formPassword || undefined,
             email: formEmail,
@@ -1680,6 +1739,12 @@ export default function UsersRolesClient() {
                                 بانتظار أول دخول
                               </span>
                             )}
+                            {u.systemSignature && (
+                              <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200/70 px-1.5 py-0.5 rounded inline-flex items-center gap-1">
+                                <PenLine className="w-2.5 h-2.5" />
+                                {u.systemSignature}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1742,6 +1807,12 @@ export default function UsersRolesClient() {
                       >
                         {getRoleMeta(draftRole).label}
                       </span>
+                      {selectedUser.systemSignature && (
+                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-md border bg-indigo-50 text-indigo-700 border-indigo-200 inline-flex items-center gap-1">
+                          <PenLine className="w-3 h-3" />
+                          إمضاء النظام: {selectedUser.systemSignature}
+                        </span>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
                       {selectedUser.email && (
@@ -1903,6 +1974,94 @@ export default function UsersRolesClient() {
                         </strong>
                       </span>
                     </div>
+                  </div>
+
+                  {/* System Signature (Short Display Name) Selector */}
+                  <div className="md:col-span-2 pt-3 border-t border-slate-200/80 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-[11px] font-black text-slate-700 flex items-center gap-1.5">
+                        <PenLine className="w-3.5 h-3.5 text-[#0284c7]" />
+                        <span>إمضاء الموظف في النظام (الاسم المختصر)</span>
+                      </label>
+                      <span className="text-[11px] text-slate-500">
+                        الاسم الظاهر في الإيصالات والسجلات:{' '}
+                        <strong className="text-indigo-700">
+                          {draftSignature.trim() || selectedUser.fullName}
+                        </strong>
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        maxLength={MAX_SYSTEM_SIGNATURE_LENGTH}
+                        disabled={isTargetSuperAdminLocked || savingSignature}
+                        value={draftSignature}
+                        onChange={(e) => {
+                          setDraftSignature(e.target.value);
+                          setIsDirty(true);
+                        }}
+                        placeholder="اكتب اسماً مختصراً (مثال: سارة م. أو أ. سارة) أو اختر من الاقتراحات أدناه"
+                        className="flex-1 min-w-[200px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-[#0284c7] disabled:opacity-60"
+                      />
+                      {draftSignature.trim() !== (selectedUser.systemSignature || '').trim() && (
+                        <button
+                          type="button"
+                          disabled={isTargetSuperAdminLocked || savingSignature}
+                          onClick={() => handleQuickSaveSignature()}
+                          className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black inline-flex items-center gap-1.5 transition shadow-xs disabled:opacity-60 cursor-pointer shrink-0"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          {savingSignature ? 'جاري الحفظ...' : 'حفظ الإمضاء'}
+                        </button>
+                      )}
+                      {draftSignature.trim() && (
+                        <button
+                          type="button"
+                          disabled={isTargetSuperAdminLocked || savingSignature}
+                          onClick={() => {
+                            setDraftSignature('');
+                            setIsDirty(true);
+                          }}
+                          className="px-2.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-bold transition disabled:opacity-60 cursor-pointer shrink-0"
+                        >
+                          الاسم الكامل
+                        </button>
+                      )}
+                    </div>
+
+                    {(() => {
+                      const suggestions = generateSignatureSuggestions(selectedUser.fullName);
+                      if (suggestions.length === 0) return null;
+                      return (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-bold text-slate-500">
+                            اختيار سريع:
+                          </span>
+                          {suggestions.map((sug) => {
+                            const active = draftSignature.trim() === sug;
+                            return (
+                              <button
+                                key={sug}
+                                type="button"
+                                disabled={isTargetSuperAdminLocked || savingSignature}
+                                onClick={() => {
+                                  setDraftSignature(sug);
+                                  setIsDirty(true);
+                                }}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer disabled:opacity-60 ${
+                                  active
+                                    ? 'bg-[#0284c7] text-white border-[#0284c7]'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:border-[#0284c7] hover:text-[#0284c7]'
+                                }`}
+                              >
+                                {sug}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -2352,6 +2511,57 @@ export default function UsersRolesClient() {
                     placeholder="مثال: سارة محمود أحمد"
                     className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#0284c7]"
                   />
+                </div>
+
+                <div className="sm:col-span-2 space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-700">
+                    إمضاء الموظف في النظام (اسم مختصر - اختياري)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={MAX_SYSTEM_SIGNATURE_LENGTH}
+                    value={formSystemSignature}
+                    onChange={(e) => setFormSystemSignature(e.target.value)}
+                    placeholder="مثال: سارة م. أو أ. سارة (يظهر في الإيصالات وسجلات النظام)"
+                    className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#0284c7]"
+                  />
+                  {(() => {
+                    const modalSuggestions = generateSignatureSuggestions(formFullName);
+                    if (modalSuggestions.length === 0) return null;
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <span className="text-[10px] font-bold text-slate-500">
+                          اقتراحات:
+                        </span>
+                        {modalSuggestions.map((sug) => {
+                          const active = formSystemSignature.trim() === sug;
+                          return (
+                            <button
+                              key={sug}
+                              type="button"
+                              onClick={() => setFormSystemSignature(sug)}
+                              className={`px-2 py-0.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                active
+                                  ? 'bg-[#0284c7] text-white border-[#0284c7]'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-[#0284c7] hover:text-[#0284c7]'
+                              }`}
+                            >
+                              {sug}
+                            </button>
+                          );
+                        })}
+                        {formSystemSignature.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setFormSystemSignature('')}
+                            className="px-2 py-0.5 rounded-md text-[11px] font-bold text-slate-500 hover:text-rose-600 cursor-pointer"
+                          >
+                            مسح
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="sm:col-span-2">

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { and, desc, gte, lt } from 'drizzle-orm';
+import { and, desc, gte, like, lt, or } from 'drizzle-orm';
 import { db } from '@/db/index.ts';
 import {
   expenseCategories,
@@ -9,6 +9,7 @@ import {
   payments,
   refunds,
   safes,
+  safeTransactions,
 } from '@/db/schema.ts';
 import { requireApiAuth } from '@/lib/api-auth';
 import { canAccessModule, canAccessSubModule } from '@/lib/permissions';
@@ -67,6 +68,7 @@ export async function GET(req: Request) {
       dayPayments,
       dayExpenses,
       dayRefunds,
+      dayAutoSupplyTxs,
       safeRows,
       categoryRows,
       methodRows,
@@ -105,12 +107,33 @@ export async function GET(req: Request) {
         .from(refunds)
         .where(and(gte(refunds.createdAt, dayStart), lt(refunds.createdAt, dayEnd)))
         .orderBy(desc(refunds.createdAt)),
+      db
+        .select()
+        .from(safeTransactions)
+        .where(
+          and(
+            gte(safeTransactions.createdAt, dayStart),
+            lt(safeTransactions.createdAt, dayEnd),
+            or(
+              like(safeTransactions.referenceId, 'SRV-SUP-%'),
+              like(safeTransactions.referenceId, 'REV-SRV-SUP-%')
+            )
+          )
+        )
+        .orderBy(desc(safeTransactions.createdAt)),
       db.select().from(safes),
       db.select().from(expenseCategories),
       db.select().from(paymentMethods),
     ]);
 
     const safeMap = new Map(safeRows.map((s) => [s.id, s.name]));
+    const storeSafeIds = new Set(
+      safeRows.filter((s) => s.type === 'STORE').map((s) => s.id)
+    );
+    const storeSafeName =
+      safeRows.find((s) => s.type === 'STORE' && s.isActive)?.name ||
+      safeRows.find((s) => s.type === 'STORE')?.name ||
+      'خزينة المخزن';
     const categoryMap = new Map(categoryRows.map((c) => [c.id, c.name]));
     const methodMap = new Map(methodRows.map((m) => [m.id, m.name]));
 
@@ -354,8 +377,9 @@ export async function GET(req: Request) {
       .filter((r) => r.collected !== 0 || r.spent !== 0)
       .sort((a, b) => Math.abs(b.collected) + Math.abs(b.spent) - (Math.abs(a.collected) + Math.abs(a.spent)));
 
-    // 2.5) مبالغ مصروفة لصالح خزينة المخزن للتحصيل الفعلي من العيادات
-    const storeSupplyItems = dayExpenses
+    // 2.5) المبلغ المطلوب توريده لخزنة المخزن (يشمل المستلزمات المخصومة تلقائياً من الفواتير + فواتير صرف مستلزمات الأطباء)
+    // أ) فواتير صرف مستلزمات الأطباء المسجلة في المصروفات
+    const doctorDisbursementStoreItems = dayExpenses
       .filter((exp) => {
         const categoryName =
           (exp.categoryId ? categoryMap.get(exp.categoryId) : null) || '';
@@ -380,10 +404,139 @@ export async function GET(req: Request) {
         };
       });
 
-    const storeSupplyTotal =
+    const doctorDisbursementsTotal =
       Math.round(
-        storeSupplyItems.reduce((sum, item) => sum + item.amount, 0) * 100
+        doctorDisbursementStoreItems.reduce((sum, item) => sum + item.amount, 0) * 100
       ) / 100;
+
+    // ب) المستلزمات المخصومة تلقائياً من فواتير الخدمات (SRV-SUP-* صافي بعد استبعاد أي عكس REV-SRV-SUP-*)
+    const sourceSafeByRef = new Map<string, string>();
+    for (const tx of dayAutoSupplyTxs) {
+      const ref = (tx.referenceId || '').trim();
+      if (!ref) continue;
+      if (ref.startsWith('SRV-SUP-') && tx.type === 'TRANSFER_OUT' && !storeSafeIds.has(tx.safeId)) {
+        sourceSafeByRef.set(ref, safeMap.get(tx.safeId) || 'الخزنة النقدية الرئيسية');
+      } else if (
+        ref.startsWith('REV-SRV-SUP-') &&
+        tx.type === 'TRANSFER_IN' &&
+        !storeSafeIds.has(tx.safeId)
+      ) {
+        sourceSafeByRef.set(ref, safeMap.get(tx.safeId) || 'الخزنة النقدية الرئيسية');
+      }
+    }
+
+    const sameDaySupplyInTxs = dayAutoSupplyTxs.filter(
+      (tx) =>
+        storeSafeIds.has(tx.safeId) &&
+        tx.type === 'TRANSFER_IN' &&
+        (tx.referenceId || '').startsWith('SRV-SUP-')
+    );
+    const sameDaySupplyRevTxs = dayAutoSupplyTxs.filter(
+      (tx) =>
+        storeSafeIds.has(tx.safeId) &&
+        tx.type === 'TRANSFER_OUT' &&
+        (tx.referenceId || '').startsWith('REV-SRV-SUP-')
+    );
+
+    const sameDayInInvoiceNumbers = new Set(
+      sameDaySupplyInTxs.map((tx) => (tx.referenceId || '').replace(/^SRV-SUP-/, ''))
+    );
+    const sameDayRevInvoiceNumbers = new Set(
+      sameDaySupplyRevTxs.map((tx) => (tx.referenceId || '').replace(/^REV-SRV-SUP-/, ''))
+    );
+
+    // الفواتير التي خُصمت مستلزماتها وأُرجعت في نفس اليوم تلغي بعضها البعض
+    const activeAutoSupplyTxs = sameDaySupplyInTxs.filter((tx) => {
+      const invNo = (tx.referenceId || '').replace(/^SRV-SUP-/, '');
+      return !sameDayRevInvoiceNumbers.has(invNo);
+    });
+    const priorDayAutoSupplyReversals = sameDaySupplyRevTxs.filter((tx) => {
+      const invNo = (tx.referenceId || '').replace(/^REV-SRV-SUP-/, '');
+      return !sameDayInInvoiceNumbers.has(invNo);
+    });
+
+    const autoServiceSupplyItems = activeAutoSupplyTxs.map((tx) => {
+      const ref = (tx.referenceId || '').trim();
+      const invoiceNumber = ref.replace(/^SRV-SUP-/, '');
+      const rawNotes = (tx.notes || '').trim();
+      const dashIdx = rawNotes.indexOf(' — ');
+      const serviceSummary =
+        dashIdx >= 0 ? rawNotes.slice(dashIdx + 3).trim() : rawNotes || `مستلزمات فاتورة ${invoiceNumber}`;
+      return {
+        id: tx.id,
+        referenceId: ref,
+        invoiceNumber,
+        safeName: sourceSafeByRef.get(ref) || 'الخزنة النقدية الرئيسية',
+        amount: Math.round(Number(tx.amount ?? 0) * 100) / 100,
+        description: serviceSummary,
+        createdAt: tx.createdAt ? tx.createdAt.toISOString() : '',
+      };
+    });
+
+    const autoServiceSuppliesGross =
+      Math.round(
+        autoServiceSupplyItems.reduce((sum, item) => sum + item.amount, 0) * 100
+      ) / 100;
+    const autoServiceSuppliesReversalsTotal =
+      Math.round(
+        priorDayAutoSupplyReversals.reduce((sum, tx) => sum + Number(tx.amount ?? 0), 0) * 100
+      ) / 100;
+    const autoServiceSuppliesTotal =
+      Math.round(
+        Math.max(0, autoServiceSuppliesGross - autoServiceSuppliesReversalsTotal) * 100
+      ) / 100;
+
+    // تجميع المطلوب توريده حسب خزينة السحب
+    const remittanceBySafeMap = new Map<
+      string,
+      { safeName: string; autoAmount: number; disbursementAmount: number; totalAmount: number }
+    >();
+    const addRemittanceSafe = (
+      safeName: string,
+      kind: 'auto' | 'disbursement',
+      delta: number
+    ) => {
+      if (delta === 0) return;
+      const entry = remittanceBySafeMap.get(safeName) ?? {
+        safeName,
+        autoAmount: 0,
+        disbursementAmount: 0,
+        totalAmount: 0,
+      };
+      if (kind === 'auto') {
+        entry.autoAmount = Math.round((entry.autoAmount + delta) * 100) / 100;
+      } else {
+        entry.disbursementAmount =
+          Math.round((entry.disbursementAmount + delta) * 100) / 100;
+      }
+      entry.totalAmount =
+        Math.round((entry.autoAmount + entry.disbursementAmount) * 100) / 100;
+      remittanceBySafeMap.set(safeName, entry);
+    };
+
+    for (const item of autoServiceSupplyItems) {
+      addRemittanceSafe(item.safeName, 'auto', item.amount);
+    }
+    for (const revTx of priorDayAutoSupplyReversals) {
+      const ref = (revTx.referenceId || '').trim();
+      const sName = sourceSafeByRef.get(ref) || 'الخزنة النقدية الرئيسية';
+      addRemittanceSafe(sName, 'auto', -Math.abs(Number(revTx.amount ?? 0)));
+    }
+    for (const item of doctorDisbursementStoreItems) {
+      addRemittanceSafe(item.safeName, 'disbursement', item.amount);
+    }
+
+    const remittanceBySourceSafe = Array.from(remittanceBySafeMap.values())
+      .map((entry) => ({
+        ...entry,
+        autoAmount: Math.max(0, entry.autoAmount),
+        totalAmount: Math.max(0, entry.totalAmount),
+      }))
+      .filter((entry) => entry.totalAmount > 0)
+      .sort((a, b) => b.totalAmount - a.totalAmount);
+
+    const storeSupplyTotal =
+      Math.round((autoServiceSuppliesTotal + doctorDisbursementsTotal) * 100) / 100;
 
     // نص جاهز للنسخ والإرسال عبر واتساب
     const lines = [
@@ -392,6 +545,7 @@ export async function GET(req: Request) {
       `• إجمالي الإيرادات: EGP ${fmtMoney(totalCollected)}`,
       `• إجمالي المصروفات: EGP ${fmtMoney(totalOutflow)}`,
       `• الصافي: EGP ${fmtMoney(netDay)}`,
+      `• المطلوب توريده لـ ${storeSafeName}: EGP ${fmtMoney(storeSupplyTotal)}`,
     ];
     if (totalRefunds > 0) {
       lines.push(
@@ -401,10 +555,24 @@ export async function GET(req: Request) {
     if (storeSupplyTotal > 0) {
       lines.push(
         '',
-        `مستحقات المخزن المصروفة للتحصيل من العيادات:`,
-        `• تم صرف مبلغ EGP ${fmtMoney(storeSupplyTotal)} لصالح خزينة المخزن ليقوم موظف المخزن بتحصيله فعلياً من العيادات:`
+        `المبلغ المطلوب توريده لـ ${storeSafeName}: EGP ${fmtMoney(storeSupplyTotal)}`
       );
-      for (const item of storeSupplyItems) {
+      if (autoServiceSuppliesTotal > 0) {
+        lines.push(
+          `• مستلزمات خدمات مخصومة تلقائياً (${autoServiceSupplyItems.length} فاتورة): EGP ${fmtMoney(autoServiceSuppliesTotal)}`
+        );
+      }
+      if (doctorDisbursementsTotal > 0) {
+        lines.push(
+          `• فواتير صرف مستلزمات للأطباء (${doctorDisbursementStoreItems.length}): EGP ${fmtMoney(doctorDisbursementsTotal)}`
+        );
+      }
+      if (remittanceBySourceSafe.length > 0) {
+        for (const s of remittanceBySourceSafe) {
+          lines.push(`- يُسحب من ${s.safeName}: EGP ${fmtMoney(s.totalAmount)}`);
+        }
+      }
+      for (const item of doctorDisbursementStoreItems) {
         const docPart = item.doctorName ? ` — د. ${item.doctorName}` : '';
         const refPart = item.disbursementVoucherNo
           ? ` (${item.disbursementVoucherNo})`
@@ -414,7 +582,7 @@ export async function GET(req: Request) {
             ? ` [مركز ${fmtMoney(item.centerAmount)} + طبيب ${fmtMoney(item.doctorAmount)}]`
             : '';
         lines.push(
-          `- ${item.safeName}${docPart}${refPart}: EGP ${fmtMoney(item.amount)}${splitPart}`
+          `  • صرف أطباء: ${item.safeName}${docPart}${refPart}: EGP ${fmtMoney(item.amount)}${splitPart}`
         );
       }
     }
@@ -454,11 +622,20 @@ export async function GET(req: Request) {
         priorDayRefundCount: priorDayRefunds.length,
         totalOutstandingToday: Math.round(totalOutstandingToday * 100) / 100,
         netDay,
+        storeSafeRemittanceTotal: storeSupplyTotal,
       },
       storeSupplySummary: {
+        storeSafeName,
         totalAmount: storeSupplyTotal,
-        count: storeSupplyItems.length,
-        items: storeSupplyItems,
+        autoServiceSuppliesTotal,
+        autoServiceSuppliesCount: autoServiceSupplyItems.length,
+        autoServiceSuppliesReversalsTotal,
+        doctorDisbursementsTotal,
+        doctorDisbursementsCount: doctorDisbursementStoreItems.length,
+        count: autoServiceSupplyItems.length + doctorDisbursementStoreItems.length,
+        bySourceSafe: remittanceBySourceSafe,
+        autoServiceSupplyItems,
+        items: doctorDisbursementStoreItems,
       },
       byDoctor,
       expensesByCategory,

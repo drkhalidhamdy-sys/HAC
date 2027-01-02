@@ -87,6 +87,7 @@ async function toClientUser(dbUser: typeof users.$inferSelect) {
     username: dbUser.username,
     email: dbUser.email,
     fullName: dbUser.fullName,
+    systemSignature: dbUser.systemSignature ?? null,
     role: dbUser.role,
     department: dbUser.department,
     jobTitle: dbUser.jobTitle,

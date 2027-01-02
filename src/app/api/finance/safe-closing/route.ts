@@ -11,6 +11,7 @@ import {
   resolveEffectivePermissions,
 } from '@/lib/permissions';
 import { logAudit } from '@/lib/security';
+import { getUserSystemSignature } from '@/lib/user-signature';
 
 export async function GET(req: Request) {
   const auth = await requireApiAuth(req);
@@ -31,7 +32,13 @@ export async function GET(req: Request) {
       db.select().from(safes).where(eq(safes.isActive, true)).orderBy(safes.name),
       db.select().from(safeClosings).orderBy(desc(safeClosings.closingDate)).limit(100),
       db.select().from(safeTransactions).orderBy(desc(safeTransactions.createdAt)).limit(500),
-      db.select({ id: users.id, fullName: users.fullName }).from(users),
+      db
+        .select({
+          id: users.id,
+          fullName: users.fullName,
+          systemSignature: users.systemSignature,
+        })
+        .from(users),
     ]);
 
     const allowedSafeRows = safeRows.filter((s) =>
@@ -39,7 +46,9 @@ export async function GET(req: Request) {
     );
     const allowedSafeIds = new Set(allowedSafeRows.map((s) => s.id));
     const safeMap = new Map(safeRows.map((s) => [s.id, s.name]));
-    const userMap = new Map(userRows.map((u) => [u.id, u.fullName]));
+    const userMap = new Map(
+      userRows.map((u) => [u.id, getUserSystemSignature(u, 'مستخدم')])
+    );
 
     const todayStr = new Date().toISOString().slice(0, 10);
     const dailyBySafe = new Map<string, { income: number; expense: number; count: number }>();

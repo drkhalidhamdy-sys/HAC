@@ -32,6 +32,7 @@ import {
   setRequireNewUserApproval,
   updatePendingAccessRequestStatus,
 } from '@/lib/user-onboarding';
+import { normalizeSystemSignature } from '@/lib/user-signature';
 
 interface SafeUserDto {
   id: string;
@@ -39,6 +40,7 @@ interface SafeUserDto {
   username: string | null;
   email: string | null;
   fullName: string;
+  systemSignature: string | null;
   phone: string | null;
   role: string;
   jobTitle: string | null;
@@ -63,6 +65,7 @@ function toSafeUserDto(
     username: row.username ?? null,
     email: row.email ?? null,
     fullName: row.fullName,
+    systemSignature: row.systemSignature ?? null,
     phone: row.phone ?? null,
     role: row.role,
     jobTitle: row.jobTitle ?? null,
@@ -226,6 +229,7 @@ export async function POST(req: Request) {
     }
 
     const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+    const systemSignature = normalizeSystemSignature(body.systemSignature);
     const username =
       typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -320,6 +324,7 @@ export async function POST(req: Request) {
       .insert(users)
       .values({
         fullName: fullName.slice(0, 120),
+        systemSignature,
         username: username || null,
         email: email || `${username}@clinic.local`,
         phone: phone || null,
@@ -339,6 +344,7 @@ export async function POST(req: Request) {
       entityId: created.id,
       newData: {
         fullName: created.fullName,
+        systemSignature: created.systemSignature,
         email: created.email,
         role: created.role,
         department: created.department,
@@ -917,6 +923,11 @@ export async function PATCH(req: Request) {
         ? body.fullName.trim().slice(0, 120)
         : target.fullName;
 
+    const nextSystemSignature =
+      body.systemSignature !== undefined
+        ? normalizeSystemSignature(body.systemSignature)
+        : target.systemSignature;
+
     const nextPhone =
       typeof body.phone === 'string' ? body.phone.trim().slice(0, 40) : target.phone;
 
@@ -1013,6 +1024,7 @@ export async function PATCH(req: Request) {
       .update(users)
       .set({
         fullName: nextFullName,
+        systemSignature: nextSystemSignature,
         username: nextUsername,
         email: nextEmail,
         phone: nextPhone,
@@ -1037,12 +1049,14 @@ export async function PATCH(req: Request) {
         isActive: target.isActive,
         department: target.department,
         jobTitle: target.jobTitle,
+        systemSignature: target.systemSignature,
       },
       newData: {
         role: updated.role,
         isActive: updated.isActive,
         department: updated.department,
         jobTitle: updated.jobTitle,
+        systemSignature: updated.systemSignature,
       },
     });
 

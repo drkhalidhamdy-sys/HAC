@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { count, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq } from 'drizzle-orm';
 import { db } from '@/db/index.ts';
 import {
   invoiceItems,
@@ -351,10 +351,17 @@ export async function POST(req: Request) {
         const requestedSafeId = body.safeId ? String(body.safeId).trim() : '';
         let [targetSafe] = requestedSafeId
           ? await tx.select().from(safes).where(eq(safes.id, requestedSafeId)).limit(1)
-          : await tx.select().from(safes).where(eq(safes.isActive, true)).limit(1);
+          : await tx
+              .select()
+              .from(safes)
+              .where(and(eq(safes.isActive, true), eq(safes.isLinkedToAccounts, true)))
+              .limit(1);
 
         if (requestedSafeId && !targetSafe) {
           throw new Error('الخزينة المختارة غير موجودة');
+        }
+        if (targetSafe && !targetSafe.isLinkedToAccounts) {
+          throw new Error('لا يمكن التحصيل في خزينة غير مرتبطة بالحسابات');
         }
 
         if (targetSafe) {
@@ -864,10 +871,17 @@ export async function PATCH(req: Request) {
 
       let [targetSafe] = safeId
         ? await tx.select().from(safes).where(eq(safes.id, safeId)).limit(1)
-        : await tx.select().from(safes).where(eq(safes.isActive, true)).limit(1);
+        : await tx
+            .select()
+            .from(safes)
+            .where(and(eq(safes.isActive, true), eq(safes.isLinkedToAccounts, true)))
+            .limit(1);
 
       if (safeId && !targetSafe) {
         throw new Error('الخزينة المختارة غير موجودة');
+      }
+      if (targetSafe && !targetSafe.isLinkedToAccounts) {
+        throw new Error('لا يمكن التحصيل في خزينة غير مرتبطة بالحسابات');
       }
 
       if (targetSafe) {
